@@ -51,14 +51,16 @@
 ### شروط ضمان التحديث فوق النسخة القديمة بدون حذف
 
 1. **إبقاء `applicationId` ثابتاً:** `com.aistudio.redcounter.vfnmrx`.
-2. **إبقاء `debug.keystore.base64` داخل جذر المستودع وعدم حذفه أو إعادة توليده:** يقوم مسار العمل `.github/workflows/blank.yml` بفك تشفيره قبل البناء عبر:
-   ```bash
-   base64 -d debug.keystore.base64 > debug.keystore
-   ```
-   (ويستخدم Secret باسم `DEBUG_KEYSTORE_BASE64` كخيار بديل فقط إذا غاب الملف).
+2. **استراتيجية التوقيع الحتمية رباعية المراحل في `.github/workflows/blank.yml`:** يختار مسار العمل `debug.keystore` بالترتيب التالي دون إفشال البناء عند غياب السر أو الملف ما دام الكاش مفعّلاً:
+   1. سر GitHub Actions باسم `DEBUG_KEYSTORE_BASE64` (مع تنظيف المسافات والأسطر عبر `tr -d '[:space:]'` قبل `base64 -d`).
+   2. ملف `debug.keystore.base64` في جذر المستودع إن وُجد (مع `tr -d '[:space:]'` قبل `base64 -d`).
+   3. استعادة `.ci-cache/debug.keystore` عبر `actions/cache/restore@v5` بمفتاح ثابت خاص بالمشروع (`vodafone-numbers-debug-keystore-v1`).
+   4. التوليد لمرة واحدة عند الغياب (`keytool -genkeypair`؛ `PKCS12`، `RSA` `2048`، صلاحية `10000` يوم، `CN=Android Debug,O=Android,C=US`) مع الحفظ الفوري في الكاش عبر `actions/cache/save@v5` عند `save_cache == 'true'`.
+   - **إبقاء الكاش نشطاً:** يعمل جدول `schedule: - cron: '0 3 */5 * *'` ومهمة مستقلة `keep-keystore-cache` (`if: github.event_name == 'schedule'`) لاستدعاء `actions/cache/restore@v5` فقط وتجديد صلاحية الكاش قبل مهلة 7 أيام، بينما تُحرَس مهمة البناء بشرط `if: github.event_name != 'schedule'`.
+   - **قيود الكاش المهمة:** قد يُحذف كاش GitHub Actions إذا توقّفت الجدولة بعد **60 يوماً بلا نشاط** في المستودع أو عند امتلاء سعة الكاش البالغة **`10 GB`**؛ لذلك يبقى السر **`DEBUG_KEYSTORE_BASE64`** هو الضمان الدائم على المدى الطويل.
 3. **عدم تعديل `signingConfigs` (`release` / `debugConfig`) أو إسنادها في `buildTypes` داخل `app/build.gradle.kts`.**
 4. **عدم تخفيض `versionCode`** (لا مشكلة في بقائه `1` طالما التطبيق مثبّت بنفس التوقيع، ولكن يُفضَّل زيادته تدريجياً عند إصدار نسخ رسمية).
-5. **سبب رسالة «لم يتم تثبيت التطبيق لأن حزمة التثبيت تتعارض مع حزمة حالية»:** تظهر هذه الرسالة في أندرويد عند محاولة التثبيت فوق نسخة سابقة موقَّعة بمفتاح **مختلف**. بعد حذف النسخة القديمة ذات التوقيع المختلف لمرة واحدة فقط وتثبيت نسخة موقَّعة بهذه الشهادة الموحَّدة، ستُثبَّت جميع التحديثات اللاحقة فوقها مباشرة دون حذف أو فقدان بيانات.
+5. **سبب رسالة «لم يتم تثبيت التطبيق لأن حزمة التثبيت تتعارض مع حزمة حالية»:** تظهر هذه الرسالة في أندرويد عند محاولة التثبيت فوق نسخة سابقة موقَّعة بمفتاح **مختلف**. عند اختلاف التوقيع، احذف النسخة القديمة **مرة واحدة فقط (بعد أخذ نسخة احتياطية)** ثم ثبّت النسخة الموقَّعة بالمفتاح الموحَّد؛ وبعدها ستُثبَّت جميع التحديثات اللاحقة فوقها مباشرة دون حذف أو فقدان بيانات.
 6. **توافق إعداد `release`:** يعتمد `signingConfigs.release` على متغيرات البيئة `KEYSTORE_PATH` (أو `${rootDir}/my-upload-key.jks`) و`STORE_PASSWORD` و`KEY_PASSWORD` مع `keyAlias = "upload"`.
 
 ### التحقق اليدوي من تطابق البصمة
@@ -272,13 +274,16 @@ if [ ! -f debug.keystore ]; then base64 -d debug.keystore.base64 > debug.keystor
 
 **سير العمل الفعلي في GitHub Actions (`.github/workflows/blank.yml`):**
 - الاسم: `Build Vodafone Numbers APK`
-- يعمل عند كل `push` أو تشغيل يدوي `workflow_dispatch`.
-- يُعدّ **JDK 21 (Temurin)** و**Gradle 9.3.1**.
-- ينسخ `.env.example` إلى `.env` إن وُجد الأول وغاب الثاني.
-- يفك `debug.keystore.base64` إلى `debug.keystore` (أو يستخدم `secrets.DEBUG_KEYSTORE_BASE64`؛ وإن غابا معاً يُظهر تحذيراً ويولّد مفتاحاً جديداً — **احرص دائماً على بقاء `debug.keystore.base64` لتجنّب ذلك**).
-- يشغّل `:app:testDebugUnitTest --no-daemon`.
-- يبني `:app:assembleDebug --no-daemon`.
-- ينسخ الناتج إلى `dist/Vodafone-Numbers.apk` ويرفعه كـ Artifact باسم `Vodafone-Numbers-APK` لمدة `31` يوماً.
+- يعمل عند كل `push` أو تشغيل يدوي `workflow_dispatch` أو جدول `schedule: - cron: '0 3 */5 * *'` (لتجديد كاش مفتاح التوقيع كل 5 أيام قبل مهلة 7 أيام).
+- مهمة `keep-keystore-cache` (`if: github.event_name == 'schedule'`): تستدعي `actions/cache/restore@v5` فقط لإبقاء `.ci-cache/debug.keystore` حيّاً بمفتاح `vodafone-numbers-debug-keystore-v1`.
+- مهمة `build` (`if: github.event_name != 'schedule'`):
+  - تُعدّ **JDK 21 (Temurin)** و**Gradle 9.3.1**.
+  - تستعيد `.ci-cache/debug.keystore` عبر `actions/cache/restore@v5` بمفتاح `vodafone-numbers-debug-keystore-v1`.
+  - تنسخ `.env.example` إلى `.env` إن وُجد الأول وغاب الثاني.
+  - تحلّ `debug.keystore` بالترتيب الحتمي: (1) `secrets.DEBUG_KEYSTORE_BASE64` ← (2) `debug.keystore.base64` ← (3) `.ci-cache/debug.keystore` ← (4) توليد مرة واحدة (`PKCS12` / `RSA 2048` / `10000` يوم / `CN=Android Debug,O=Android,C=US`) مع الحفظ عبر `actions/cache/save@v5` فقط عند `save_cache == 'true'`.
+  - تفصل الفحص الصارم (`keytool -list >/dev/null`) عن طباعة البصمة العامة (`keytool -list -v | grep -E 'Alias name:|SHA256:' || true`) لتجنّب فشل `pipefail` الكاذب.
+  - تشغّل `:app:testDebugUnitTest --no-daemon` وتبني `:app:assembleDebug --no-daemon` دون `continue-on-error`.
+  - تنسخ الناتج إلى `dist/Vodafone-Numbers.apk` ويرفعه كـ Artifact باسم `Vodafone-Numbers-APK` لمدة `31` يوماً.
 
 ---
 
@@ -309,6 +314,12 @@ if [ ! -f debug.keystore ]; then base64 -d debug.keystore.base64 > debug.keystor
 ## 8. سجل التغييرات التفصيلي (Changelog)
 
 ### 2026-12-22
+- **تهيئة توقيع GitHub Actions الحتمي رباعي المراحل مع الكاش التلقائي والتجديد الدوري (`.github/workflows/blank.yml` و`.gitignore`):**
+  - تطبيق الترتيب الحتمي لـ `debug.keystore`: (1) `secrets.DEBUG_KEYSTORE_BASE64` ← (2) `debug.keystore.base64` ← (3) استعادة `.ci-cache/debug.keystore` عبر `actions/cache/restore@v5` بمفتاح `vodafone-numbers-debug-keystore-v1` ← (4) توليد مرة واحدة (`PKCS12`, `RSA 2048`, `10000` يوم, `CN=Android Debug,O=Android,C=US`) وحفظه عبر `actions/cache/save@v5` عند `save_cache == 'true'`.
+  - إضافة `schedule: - cron: '0 3 */5 * *'` ومهمة `keep-keystore-cache` (`if: github.event_name == 'schedule'`) لتنفيذ `actions/cache/restore@v5` فقط وتجديد الكاش قبل 7 أيام، وحراسة مهمة `build` بـ `if: github.event_name != 'schedule'`.
+  - فصل فحص `keytool -list >/dev/null` عن طباعة البصمة العامة (`grep -E 'Alias name:|SHA256:' || true`) وتفعيل `set -eo pipefail`، وإضافة `.ci-cache/` إلى `.gitignore` مع إبقاء `!debug.keystore.base64`.
+  - محاكاة السكربت في مجلد مؤقت (`cache miss` ← `save_cache=true` ثم `cache hit` ← `save_cache=false`) مع تطابق `SHA256`، والتحقق من خلو ملف YAML من `Tab` واستخدام `LF`، والتحقق من توافق Gradle `9.3.1` / JDK `21` / AGP `9.1.1` / Kotlin `2.4.21` / KSP `2.3.6` دون أي `continue-on-error`.
+  - الإبقاء على `applicationId` (`com.aistudio.redcounter.vfnmrx`) و`namespace` (`com.example`) و`versionCode` (`1`) و`signingConfigs` دون أي تعديل ودون نشر أي أسرار أو قيم Base64 خام.
 - **تحديث اسم التطبيق إلى `Vodafone Numbers` في المشروع والمنصة وCI، وإلى `أرقام فودافون` على شاشة المستخدم:**
   - ضبط `metadata.json` (`"name": "Vodafone Numbers"`) و`settings.gradle.kts` (`rootProject.name = "Vodafone Numbers"`) ومسار العمل `.github/workflows/blank.yml` (`Build Vodafone Numbers APK` و`dist/Vodafone-Numbers.apk` و`Vodafone-Numbers-APK`)، وتحديث ترويسة `RedCounterApp.kt`.
   - ضبط اسم التطبيق الظاهر للمستخدم في `app/src/main/res/values/strings.xml` (`app_name` و`quick_tile_label` وتسميات الويدجت المدمج/الكبير/الشامل)، وفي `MonitorQuickTileService.kt`، و`MonitorMorningSummaryHelper.kt` إلى **`أرقام فودافون`**.

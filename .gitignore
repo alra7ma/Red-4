@@ -1,6 +1,7 @@
 # Gradle & Kotlin caches
 .gradle/
 .kotlin/
+.ci-cache/
 **/build/
 /build/
 .build-outputs/

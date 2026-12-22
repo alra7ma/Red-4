@@ -1,16 +1,30 @@
-
 name: Build Vodafone Numbers APK
 
 on:
   push:
   workflow_dispatch:
+  schedule:
+    - cron: '0 3 */5 * *'
 
 permissions:
   contents: read
 
 jobs:
+  keep-keystore-cache:
+    name: Keep Keystore Cache Warm
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Restore Debug Keystore Cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .ci-cache/debug.keystore
+          key: vodafone-numbers-debug-keystore-v1
+
   build:
     name: Build Android APK
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -29,32 +43,69 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Prepare Build Environment
+      - name: Restore Debug Keystore Cache
+        id: restore_keystore_cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .ci-cache/debug.keystore
+          key: vodafone-numbers-debug-keystore-v1
+
+      - name: Prepare Build Environment and Fixed Debug Keystore
+        id: keystore
         shell: bash
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
+          set -eo pipefail
           if [ -f .env.example ] && [ ! -f .env ]; then
             cp .env.example .env
           fi
 
-          if [ ! -f debug.keystore ]; then
-            if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-              printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
-              echo "Decoded debug.keystore from GitHub Actions secret DEBUG_KEYSTORE_BASE64."
-            elif [ -f debug.keystore.base64 ]; then
-              tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
-              echo "Decoded debug.keystore from debug.keystore.base64."
-            else
-              echo "::error::No fixed signing keystore found. Set secrets.DEBUG_KEYSTORE_BASE64 (recommended) or restore debug.keystore.base64 so updates install cleanly over previous versions."
-              exit 1
-            fi
+          SAVE_CACHE=false
+          if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
+            echo "Keystore source: GitHub Actions secret DEBUG_KEYSTORE_BASE64."
+          elif [ -f debug.keystore.base64 ]; then
+            tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "Keystore source: repository file debug.keystore.base64."
+          elif [ -f .ci-cache/debug.keystore ]; then
+            cp .ci-cache/debug.keystore debug.keystore
+            echo "Keystore source: GitHub Actions cache (.ci-cache/debug.keystore)."
+          else
+            mkdir -p .ci-cache
+            keytool -genkeypair \
+              -storetype PKCS12 \
+              -keystore .ci-cache/debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
+            cp .ci-cache/debug.keystore debug.keystore
+            SAVE_CACHE=true
+            echo "Keystore source: generated new fixed keystore and queued for cache save."
           fi
+
+          echo "save_cache=${SAVE_CACHE}" >> "$GITHUB_OUTPUT"
 
           keytool -list \
             -keystore debug.keystore \
             -storepass android \
             -alias androiddebugkey >/dev/null
+
+          keytool -list -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey | grep -E 'Alias name:|SHA256:' || true
+
+      - name: Save Debug Keystore Cache
+        if: steps.keystore.outputs.save_cache == 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: .ci-cache/debug.keystore
+          key: vodafone-numbers-debug-keystore-v1
 
       - name: Run Unit Tests
         shell: bash
