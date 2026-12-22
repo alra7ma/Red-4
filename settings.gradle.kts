@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "RedCounterMonitor"
+rootProject.name = "Vodafone Numbers"
 
 include(":app")

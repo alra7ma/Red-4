@@ -1,5 +1,5 @@
 
-name: Build Red3 APK
+name: Build Vodafone Numbers APK
 
 on:
   push:
@@ -67,7 +67,7 @@ jobs:
             gradle :app:testDebugUnitTest --no-daemon
           fi
 
-      - name: Build Red3 APK
+      - name: Build Vodafone Numbers APK
         shell: bash
         run: |
           chmod +x gradlew
@@ -91,13 +91,13 @@ jobs:
             exit 1
           fi
 
-          cp "$APK_PATH" dist/Red3.apk
+          cp "$APK_PATH" dist/Vodafone-Numbers.apk
           ls -lh dist/
 
       - name: Upload APK
         uses: actions/upload-artifact@v6
         with:
-          name: Red3-APK
-          path: dist/Red3.apk
+          name: Vodafone-Numbers-APK
+          path: dist/Vodafone-Numbers.apk
           if-no-files-found: error
           retention-days: 31

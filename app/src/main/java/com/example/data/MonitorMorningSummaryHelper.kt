@@ -35,7 +35,7 @@ internal object MonitorMorningSummaryHelper {
         val allCounters = getCounters()
 
         val timeText = QuietHoursHelper.formatMinutes12h(prefs.quietEndMinutes)
-        val title = "ملخص الصباح ($timeText) • عداد الأرقام"
+        val title = "ملخص الصباح ($timeText) • أرقام فودافون"
 
         val lines = mutableListOf<String>()
         if (queuedEvents.isNotEmpty()) {

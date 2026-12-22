@@ -100,10 +100,10 @@ class MonitorQuickTileService : TileService() {
 
             tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                tile.label = if (active) "مراقبة نشطة ($countStr)" else "مراقب الأرقام"
+                tile.label = if (active) "مراقبة نشطة ($countStr)" else "أرقام فودافون"
                 tile.subtitle = "$shortName • ${if (active) "يعمل" else "متوقف"}"
             } else {
-                tile.label = if (active) "$shortName: $countStr" else "مراقب الأرقام (متوقف)"
+                tile.label = if (active) "$shortName: $countStr" else "أرقام فودافون (متوقف)"
             }
             tile.updateTile()
         }

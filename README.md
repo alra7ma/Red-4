@@ -1,4 +1,4 @@
-# عداد الأرقام (RedCounterMonitor / Red3)
+# أرقام فودافون (Vodafone Numbers)
 
 تطبيق أندرويد مبني بلغة **Kotlin** و**Jetpack Compose (Material Design 3)** لمراقبة العداد الإجمالي للأرقام (فودافون ريد وغيرها)، واستخراج وفرز الأرقام المميزة، مع تنبيهات فورية تتخطى الوضع الصامت وعدم الإزعاج (عدا وقت النوم)، ومخططات بيانية تفاعلية، وزر عائم، وويدجت متعددة، ونسخ احتياطي واسترجاع تلقائي ويدوي.
 
@@ -12,8 +12,9 @@
 
 | البند | القيمة الحالية | المرجع في المشروع |
 |---|---|---|
-| اسم التطبيق الظاهر (`app_name`) | `عداد الأرقام` | `app/src/main/res/values/strings.xml` و`metadata.json` |
-| اسم المشروع (`rootProject.name`) | `RedCounterMonitor` | `settings.gradle.kts` |
+| اسم التطبيق الظاهر على شاشة المستخدم (`app_name`) | `أرقام فودافون` | `app/src/main/res/values/strings.xml` |
+| اسم التطبيق في المنصة (`metadata.json`) | `Vodafone Numbers` | `metadata.json` |
+| اسم المشروع (`rootProject.name`) | `Vodafone Numbers` | `settings.gradle.kts` |
 | معرّف الحزمة (`applicationId`) | `com.aistudio.redcounter.vfnmrx` | `app/build.gradle.kts` |
 | مساحة الأسماء (`namespace`) | `com.example` | `app/build.gradle.kts` |
 | رقم الإصدار الداخلي (`versionCode`) | `1` (يجب زيادته فقط عند الحاجة، ولا يُخفَّض أبداً) | `app/build.gradle.kts` |
@@ -23,7 +24,7 @@
 | لغة التجميع / JVM | Java `11` (`sourceCompatibility` / `targetCompatibility`) | `app/build.gradle.kts` |
 | اللغات المُضمَّنة (`localeFilters`) | `ar`, `en` | `app/build.gradle.kts` |
 | ملف البناء الناتج محلياً | `app/build/outputs/apk/debug/` (وفي AI Studio: `.build-outputs/app-debug.apk` بحجم **~4.7 MB** / `4,877,287` بايت) | Gradle / AI Studio |
-| ملف البناء في GitHub Actions | `dist/Red3.apk` (يُرفع كـ Artifact باسم `Red3-APK` لمدة 31 يوماً) | `.github/workflows/blank.yml` |
+| ملف البناء في GitHub Actions | `dist/Vodafone-Numbers.apk` (يُرفع كـ Artifact باسم `Vodafone-Numbers-APK` لمدة 31 يوماً) | `.github/workflows/blank.yml` |
 
 ### بصمات التوقيع الرسمية (`debug.keystore` / `debug.keystore.base64`)
 
@@ -214,7 +215,7 @@ rm -f "$TMPKS"
 ```text
 .
 ├── .github/workflows/
-│   └── blank.yml              # Build Red3 APK (JDK 21, Gradle 9.3.1, فك keystore, اختبار, بناء, رفع Artifact)
+│   └── blank.yml              # Build Vodafone Numbers APK (JDK 21, Gradle 9.3.1, فك keystore, اختبار, بناء, رفع Artifact)
 ├── app/
 │   ├── build.gradle.kts       # إعدادات التطبيق والاعتماديات والتوقيع
 │   ├── proguard-rules.pro
@@ -270,14 +271,14 @@ if [ ! -f debug.keystore ]; then base64 -d debug.keystore.base64 > debug.keystor
 ```
 
 **سير العمل الفعلي في GitHub Actions (`.github/workflows/blank.yml`):**
-- الاسم: `Build Red3 APK`
+- الاسم: `Build Vodafone Numbers APK`
 - يعمل عند كل `push` أو تشغيل يدوي `workflow_dispatch`.
 - يُعدّ **JDK 21 (Temurin)** و**Gradle 9.3.1**.
 - ينسخ `.env.example` إلى `.env` إن وُجد الأول وغاب الثاني.
 - يفك `debug.keystore.base64` إلى `debug.keystore` (أو يستخدم `secrets.DEBUG_KEYSTORE_BASE64`؛ وإن غابا معاً يُظهر تحذيراً ويولّد مفتاحاً جديداً — **احرص دائماً على بقاء `debug.keystore.base64` لتجنّب ذلك**).
 - يشغّل `:app:testDebugUnitTest --no-daemon`.
 - يبني `:app:assembleDebug --no-daemon`.
-- ينسخ الناتج إلى `dist/Red3.apk` ويرفعه كـ Artifact باسم `Red3-APK` لمدة `31` يوماً.
+- ينسخ الناتج إلى `dist/Vodafone-Numbers.apk` ويرفعه كـ Artifact باسم `Vodafone-Numbers-APK` لمدة `31` يوماً.
 
 ---
 
@@ -308,6 +309,11 @@ if [ ! -f debug.keystore ]; then base64 -d debug.keystore.base64 > debug.keystor
 ## 8. سجل التغييرات التفصيلي (Changelog)
 
 ### 2026-12-22
+- **تحديث اسم التطبيق إلى `Vodafone Numbers` في المشروع والمنصة وCI، وإلى `أرقام فودافون` على شاشة المستخدم:**
+  - ضبط `metadata.json` (`"name": "Vodafone Numbers"`) و`settings.gradle.kts` (`rootProject.name = "Vodafone Numbers"`) ومسار العمل `.github/workflows/blank.yml` (`Build Vodafone Numbers APK` و`dist/Vodafone-Numbers.apk` و`Vodafone-Numbers-APK`)، وتحديث ترويسة `RedCounterApp.kt`.
+  - ضبط اسم التطبيق الظاهر للمستخدم في `app/src/main/res/values/strings.xml` (`app_name` و`quick_tile_label` وتسميات الويدجت المدمج/الكبير/الشامل)، وفي `MonitorQuickTileService.kt`، و`MonitorMorningSummaryHelper.kt` إلى **`أرقام فودافون`**.
+  - تحديث اختبار `ExampleRobolectricTest.kt` (`read app name from context`) لتوقّع `"أرقام فودافون"`.
+  - الإبقاء على `applicationId` (`com.aistudio.redcounter.vfnmrx`) و`namespace` (`com.example`) و`versionCode` (`1`) ومجلد النسخ الاحتياطي الحالي `BACKUP_FOLDER_NAME = "عداد الأرقام"` كما هي لحماية التحديث فوق النسخة القديمة وعدم كسر اكتشاف النسخ الاحتياطية السابقة.
 - **إصلاح خطأ KSP وخطوة التحقق من التوقيع في GitHub Actions (`.github/workflows/blank.yml` و`gradle/libs.versions.toml`):**
   - ترقية `googleDevtoolsKsp` من `2.3.5` إلى **`2.3.6`** في `gradle/libs.versions.toml` (دون أي تكرار أو تعارض في التعريفات)، مما أصلح جذرياً خطأ `AWT-EventQueue-0 NullPointerException` (`ApplicationManager.getApplication() is null` في `BinaryFileTypeDecompilers.lambda$notifyDecompilerSetChange$1`)؛ وتأكّد اختفاؤه تماماً عند إعادة تشغيل `:app:kspDebugKotlin` و`:app:kspDebugUnitTestKotlin` و`:app:testDebugUnitTest --no-daemon`.
   - تحسين خطوة `Prepare Build Environment` في `.github/workflows/blank.yml`: إعطاء الأولوية لسر GitHub `DEBUG_KEYSTORE_BASE64` مع تنظيف المسافات/الأسطر الجديدة قبل فك الترميز، والإبقاء على `debug.keystore.base64` كخيار بديل لحماية التحديث فوق النسخة السابقة، وإلغاء توليد مفتاح عشوائي مع إصدار `::error::` صريح عند غياب كلا المصدرين، والتحقق من سلامة مخزن المفاتيح عبر `keytool -list`.

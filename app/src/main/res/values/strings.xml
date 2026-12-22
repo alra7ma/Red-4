@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">عداد الأرقام</string>
+    <string name="app_name">أرقام فودافون</string>
 
     <!-- Navigation & TopBar -->
     <string name="nav_dashboard">الرئيسية</string>
@@ -193,11 +193,11 @@
     <string name="notif_action_check">فحص</string>
 
     <!-- Widgets -->
-    <string name="widget_compact_label">عداد الأرقام (مدمج)</string>
+    <string name="widget_compact_label">أرقام فودافون (مدمج)</string>
     <string name="widget_compact_desc">القراءة الحالية والتشغيل السريع</string>
-    <string name="widget_large_label">عداد الأرقام (كبير)</string>
+    <string name="widget_large_label">أرقام فودافون (كبير)</string>
     <string name="widget_large_desc">القراءة وأعلى وأقل رقم</string>
-    <string name="widget_xlarge_label">عداد الأرقام (شامل)</string>
+    <string name="widget_xlarge_label">أرقام فودافون (شامل)</string>
     <string name="widget_xlarge_desc">التبديل بين العدادات وآخر التغيرات</string>
     <string name="widget_rate_label">رادار السرعة</string>
     <string name="widget_rate_desc">القراءة الحالية ومعدل التغير</string>
@@ -205,7 +205,7 @@
     <string name="widget_multiboard_desc">ريد وفليكس معاً</string>
 
     <!-- Quick Settings Tile -->
-    <string name="quick_tile_label">مراقب الأرقام</string>
+    <string name="quick_tile_label">أرقام فودافون</string>
 
     <!-- Launcher App Shortcuts -->
     <string name="shortcut_export_backup_short">تصدير نسخة احتياطي</string>

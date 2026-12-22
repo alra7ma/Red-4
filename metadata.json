@@ -1,5 +1,5 @@
 {
-  "name": "عداد الأرقام",
+  "name": "Vodafone Numbers",
   "description": "تطبيق أندرويد لمراقبة العداد الإجمالي للأرقام أسفل الصفحة ومتابعة زيادته وتناقصه مع تنبيه فوري.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
