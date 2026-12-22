@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">عداد الأرقام</string>
+
+    <!-- Navigation & TopBar -->
+    <string name="nav_dashboard">الرئيسية</string>
+    <string name="nav_live_page">الصفحة</string>
+    <string name="nav_vip">المميزة</string>
+    <string name="nav_history">السجل</string>
+    <string name="nav_settings">الإعدادات</string>
+
+    <!-- Dashboard -->
+    <string name="status_monitoring_idle">متوقف</string>
+    <string name="status_scanning_now">جاري الفحص…</string>
+    <string name="status_paused_no_internet">متوقف لعدم وجود إنترنت</string>
+    <string name="no_reading_yet">—</string>
+    <string name="no_reading_hint">اضغط «فحص فوري» للقراءة</string>
+    <string name="btn_start_monitoring">بدء المراقبة</string>
+    <string name="btn_stop_monitoring">إيقاف المراقبة</string>
+    <string name="btn_check_now">فحص فوري</string>
+    <string name="hero_next_check_chip">%1$s</string>
+    <string name="hero_quiet_active_chip">كتم النوم</string>
+
+    <!-- Stats -->
+    <string name="stat_decreased_since_sudden">النقص منذ آخر زيادة</string>
+    <string name="stat_last_check">توقيت آخر فحص مكتمل</string>
+    <string name="trend_chart_title">مخطط العداد</string>
+    <string name="empty_history_title">لا توجد تغيرات بعد</string>
+    <string name="empty_history_tip">تُحفظ هنا كل زيادة أو تناقص تلقائياً</string>
+
+    <!-- Charts -->
+    <string name="chart_style_smooth">منحني</string>
+    <string name="chart_style_line">خط</string>
+    <string name="chart_hide_dots">بدون نقاط</string>
+    <string name="chart_day_dividers">فواصل الأيام</string>
+    <string name="chart_sudden_increase">ضخ مفاجئ</string>
+    <string name="chart_custom_title">تخصيص عرض المخطط</string>
+    <string name="chart_custom_subtitle">اختر نطاق العرض حسب عدد الأيام أو الساعات أو عدد القراءات.</string>
+    <string name="chart_custom_unit_days">الأيام</string>
+    <string name="chart_custom_unit_hours">الساعات</string>
+    <string name="chart_custom_unit_readings">عدد القراءات</string>
+    <string name="chart_custom_value_label">القيمة</string>
+    <string name="chart_custom_apply">تطبيق</string>
+    <string name="chart_custom_cancel">إلغاء</string>
+    <string name="chart_custom_invalid">أدخل رقماً صحيحاً أكبر من 0 (حد أقصى %1$s)</string>
+    <string name="chart_custom_preview">المطابق حالياً: %1$s قراءة</string>
+    <string name="chart_zoom_in">تكبير المخطط</string>
+    <string name="chart_zoom_out">تصغير المخطط</string>
+    <string name="chart_expand_size">تكبير حجم المخطط</string>
+    <string name="chart_shrink_size">تصغير حجم المخطط</string>
+    <string name="chart_expand_short">توسيع</string>
+    <string name="chart_shrink_short">تصغير</string>
+    <string name="chart_hint_default">اسحب للمعاينة • اضغط مرتين أو باعد إصبعين للتكبير</string>
+    <string name="chart_hint_zoomed">اسحب يميناً أو يساراً للتمرير • اضغط على نقطة للمعاينة</string>
+
+    <!-- Live Page -->
+    <string name="btn_reload_page">إعادة التحميل</string>
+
+    <!-- History -->
+    <string name="history_clear_confirm_title">مسح السجل</string>
+    <string name="history_clear_confirm_body">حذف جميع قراءات %1$s السابقة نهائياً مع الإبقاء على القراءة الأخيرة؟</string>
+    <string name="history_delete_unchanged_title">حذف القراءات الثابتة</string>
+    <string name="history_delete_unchanged_body">هل تريد حذف جميع القراءات الثابتة (%1$s) من سجل %2$s نهائياً؟</string>
+    <string name="history_delete_errors_title">حذف قراءات الأخطاء</string>
+    <string name="history_delete_errors_body">هل تريد حذف جميع قراءات الأخطاء (%1$s) من سجل %2$s نهائياً؟</string>
+    <string name="dashboard_delete_unchanged">حذف الثابت</string>
+    <string name="dashboard_delete_errors">حذف الأخطاء</string>
+    <string name="dashboard_delete_small_increases">حذف الزيادات</string>
+    <string name="dashboard_delete_small_increases_title">حذف الزيادات البسيطة (1 إلى 9)</string>
+    <string name="dashboard_delete_small_increases_body">هل تريد حذف جميع الزيادات البسيطة بمقدار 1 إلى 9 (%1$s) من سجل %2$s؟ ستظل زيادات الضخ المفاجئ (10 فأكثر) محفوظة ولن تُمس.</string>
+    <string name="dashboard_delete_all_cleanup">حذف الكل</string>
+    <string name="history_delete_all_cleanup_title">حذف الزيادات والثابت والأخطاء</string>
+    <string name="history_delete_all_cleanup_body">هل تريد حذف جميع القراءات الثابتة والأخطاء والزيادات البسيطة بمقدار 1 إلى 9 (%1$s) من سجل %2$s؟ ستظل قراءات التناقص وزيادات الضخ المفاجئ (10 فأكثر) محفوظة ولن تُمس.</string>
+    <string name="history_empty_for_filter">لا توجد سجلات مطابقة</string>
+    <string name="filter_all">الكل</string>
+    <string name="filter_increase">الزيادات</string>
+    <string name="filter_decrease">التناقص</string>
+    <string name="filter_error">الأخطاء والثوابت</string>
+    <string name="btn_clear_history">مسح</string>
+    <string name="snapshot_delete_cd">حذف السجل نهائياً</string>
+    <string name="snapshot_delete_confirm_title">حذف السجل نهائياً</string>
+    <string name="snapshot_delete_confirm_body">هل تريد حذف سجل (%1$s) بتاريخ %2$s نهائياً؟ سيُزال من السجل والمخطط والإحصائيات وكأنه لم يكن.</string>
+    <string name="btn_delete_forever">حذف نهائي</string>
+    <string name="dir_baseline">مرجعية</string>
+    <string name="dir_increased">زيادة</string>
+    <string name="dir_decreased">تناقص</string>
+    <string name="dir_unchanged">ثابت</string>
+    <string name="dir_error">خطأ</string>
+
+    <!-- Dashboard Permissions & Backup -->
+    <string name="dashboard_unified_permissions_title">صلاحيات مطلوبة للعمل في الخلفية والزر العائم</string>
+    <string name="dashboard_unified_permissions_subtitle">اضغط على كل زر لتفعيل الإذن والعودة تلقائياً إلى الرئيسية</string>
+    <string name="dashboard_background_activity_chip">العمل في الخلفية</string>
+    <string name="dashboard_overlay_permission_chip">الزر العائم</string>
+    <string name="dashboard_unrestricted_data_chip">الاستخدام غير المقيد للبيانات</string>
+    <string name="settings_import_all_backups_in_folder">استيراد كل النسخ في المجلد</string>
+    <string name="dashboard_backup_folder_permissions_title">صلاحيات الوصول إلى مجلد النسخ الاحتياطي</string>
+    <string name="dashboard_backup_folder_permission_chip">ربط مجلد «عداد الأرقام»</string>
+    <string name="dashboard_pick_alert_tone_button">اختيار نغمة تنبيه الزيادة</string>
+
+    <!-- Settings Details -->
+    <string name="interval_unit_second">ثانية</string>
+    <string name="interval_unit_minute">دقيقة</string>
+    <string name="interval_unit_hour">ساعة</string>
+    <string name="interval_unit_day">يوم</string>
+    <string name="settings_persistent_notification">الإشعار الدائم أثناء المراقبة</string>
+    <string name="settings_vibration">الاهتزاز</string>
+    <string name="settings_tone_title">نغمة التنبيه</string>
+    <string name="settings_background_title">البطارية والبيانات</string>
+    <string name="btn_test_alert">تجربة التنبيه</string>
+    <string name="settings_open_app_settings">فتح إعدادات التطبيق</string>
+    <string name="settings_unused_app_restrictions">منع إيقاف النشاط عند عدم الاستخدام</string>
+    <string name="settings_unused_app_restrictions_done">منع إيقاف النشاط ✓</string>
+    <string name="dashboard_unused_app_restrictions_chip">منع إيقاف النشاط</string>
+    <string name="unused_app_restrictions_dialog_title">منع إيقاف نشاط التطبيق مؤقتاً</string>
+    <string name="unused_app_restrictions_dialog_message">في الصفحة التالية، قم بإيقاف خيار «إيقاف نشاط التطبيق مؤقتاً عند عدم استخدامه» حتى يستمر التطبيق في المراقبة وعدم حذف أذوناته.</string>
+    <string name="unused_app_restrictions_dialog_confirm">فتح الإعدادات</string>
+    <string name="unused_app_restrictions_dialog_cancel">إلغاء</string>
+    <string name="settings_replay_onboarding">إعادة جولة التعريف</string>
+
+    <!-- Per-Counter Interval Label -->
+    <string name="counter_config_interval">فترة الفحص</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_skip">تخطي</string>
+    <string name="onboarding_previous">السابق</string>
+    <string name="onboarding_next">التالي</string>
+    <string name="onboarding_finish">ابدأ الاستخدام الآن</string>
+    <string name="onboarding_step_badge">الخطوة %1$d من %2$d</string>
+    <string name="onboarding_tip_label">نصيحة عملية</string>
+
+    <string name="onboarding_step1_tag">الرئيسية والمراقبة</string>
+    <string name="onboarding_step1_title">مراقبة لحظية ذكية للعدادات</string>
+    <string name="onboarding_step1_summary">راقب عدادي فودافون ريد وفودافون فليكس بدقة عالية واستقرار مستمر في الخلفية بواجهة هادئة ومرتبة.</string>
+    <string name="onboarding_step1_p1_title">متابعة دقيقة ومسمّيات أوضح</string>
+    <string name="onboarding_step1_p1_desc">بدّل بين ريد وفليكس بسهولة مع متابعة بطاقات «المدة منذ آخر تغيير» و«المدة منذ آخر زيادة» و«توقيت آخر فحص» وزر «النقص منذ آخر زيادة».</string>
+    <string name="onboarding_step1_p2_title">العمل بالخلفية والعداد العائم</string>
+    <string name="onboarding_step1_p2_desc">تابع القراءة لحظياً عبر الإشعار الدائم أو العداد العائم فوق التطبيقات، واستخدم أدوات الويدجت من الشاشة الرئيسية للهاتف.</string>
+    <string name="onboarding_step1_p3_title">إدارة ذكية للإنترنت والأخطاء</string>
+    <string name="onboarding_step1_p3_desc">يتوقف الفحص مؤقتاً عند انقطاع البيانات أو الواي فاي ويُستأنف تلقائياً فور عودتها، مع استبعاد قراءات الصفر غير الصالحة.</string>
+    <string name="onboarding_step1_tip">لضمان عدم توقف المراقبة، فعّل استثناء البطارية وبيانات الخلفية غير المقيدة وخيار «منع إيقاف النشاط» (ويوجد زر «فتح إعدادات التطبيق» أسفله مباشرة).</string>
+
+    <string name="onboarding_step2_tag">تبويب الصفحة</string>
+    <string name="onboarding_step2_title">معاينة صفحة فودافون مباشرة</string>
+    <string name="onboarding_step2_summary">افتح صفحة عدادات فودافون ريد أو فليكس مباشرة داخل التطبيق بملء الشاشة مع قراءة تلقائية ومظهر يتبع ثيم التطبيق.</string>
+    <string name="onboarding_step2_p1_title">الاكتشاف التلقائي للعداد</string>
+    <string name="onboarding_step2_p1_desc">يرصد التطبيق عداد الأرقام في صفحة فودافون ريد أو فليكس تلقائياً أثناء التصفح ويحدّث القراءة الفورية.</string>
+    <string name="onboarding_step2_p2_title">توافق كامل مع الفاتح والداكن والأسود</string>
+    <string name="onboarding_step2_p2_desc">يتكيّف تبويب الصفحة الحية ومحتوى الموقع تلقائياً مع المظهر المختار (فاتح أو داكن أو أسود OLED) مع الحفاظ على ألوان الأزرار والصور والأيقونات.</string>
+    <string name="onboarding_step2_p3_title">عرض ملء الشاشة التلقائي</string>
+    <string name="onboarding_step2_p3_desc">يفتح تبويب الصفحة بملء الشاشة دون وميض أبيض وبأيقونات شريط حالة متناسقة مع المظهر، مع زر الرجوع للعودة بأي لحظة.</string>
+    <string name="onboarding_step2_tip">انتظر بضع ثوانٍ حتى يكتمل تحميل صفحة فودافون لالتقاط القراءة تلقائياً، وسيتغير مظهر الصفحة فوراً عند تبديل الثيم من الإعدادات.</string>
+
+    <string name="onboarding_step3_tag">التحليل والسجل</string>
+    <string name="onboarding_step3_title">مخطط بياني دقيق وسجل تغيرات متكامل</string>
+    <string name="onboarding_step3_summary">حلّل تحركات الأرقام لحظة بلحظة عبر مخطط تفاعلي عالي الدقة وخريطة للساعات الذهبية وسجل قابل للإدارة.</string>
+    <string name="onboarding_step3_p1_title">تكبير حتى 1000x وبداية تلقائية ذكية</string>
+    <string name="onboarding_step3_p1_desc">كبّر المخطط بإصبعين أو بأزرار التوسيع حتى 1000x، واختر نطاقاً مخصصاً بالأيام أو الساعات أو القراءات مع إخفاء النقاط؛ وعند عدم وجود ضخ مفاجئ يُعتبر أول تسجيل بداية الضخ المفاجئ تلقائياً.</string>
+    <string name="onboarding_step3_p2_title">خريطة الساعات الذهبية</string>
+    <string name="onboarding_step3_p2_desc">ترصد الساعات الذهبية أوقات الزيادات المفاجئة الفعلية وتستبعد التغيرات البسيطة لتكشف أوقات النزول بدقة.</string>
+    <string name="onboarding_step3_p3_title">تنظيف وحذف مرن للسجل</string>
+    <string name="onboarding_step3_p3_desc">احذف القراءات الثابتة أو الأخطاء أو الزيادات البسيطة (1–9) دفعة واحدة من الرئيسية أو السجل، أو احذف أي قراءة نهائياً لتختفي من المخطط والإحصائيات.</string>
+    <string name="onboarding_step3_tip">بدّل شكل المخطط بين «منحني» و«خط» واضغط أي قراءة للمعاينة الدقيقة بالتاريخ والوقت.</string>
+
+    <string name="onboarding_step4_tag">المميزة VIP المستقلة</string>
+    <string name="onboarding_step4_title">صفحة مستقلة لفرز المميزة بفصل تام</string>
+    <string name="onboarding_step4_summary">يفتح تبويب «المميزة» كصفحة مستقلة بالكامل بشريط سفلي خاص (الاستخراج، السجل، الخزنة، الإحصاءات) مع فصل تام بين ريد وفليكس.</string>
+    <string name="onboarding_step4_p1_title">شريط تنقل سفلي مستقل وتصنيف ذكي</string>
+    <string name="onboarding_step4_p1_desc">تنقّل بين «الاستخراج» و«السجل» و«الخزنة» و«الإحصاءات» أسفل الشاشة مباشرةً مع فرز الأرقام إلى أنماط متكررة ومتسلسلة ومزدوجة وثلاثية ورباعية.</string>
+    <string name="onboarding_step4_p2_title">فصل كامل بين فودافون ريد وفليكس</string>
+    <string name="onboarding_step4_p2_desc">لكل من ريد وفليكس خزنته وأرشيف جولاته وجلسة استخراجه ومقارناته المستقلة تماماً دون أي تداخل؛ وحذف أرشيف أحدهما لا يؤثر على الآخر.</string>
+    <string name="onboarding_step4_p3_title">خزنة المفضلة ومقارنة الجولات</string>
+    <string name="onboarding_step4_p3_desc">احفظ الأرقام المميزة مع ملاحظاتك وتابع توافرها وقارن كل جولة بالجولة السابقة، مع زر رجوع يعيدك مباشرة إلى التبويب السابق.</string>
+    <string name="onboarding_step4_tip">بدّل بين «فودافون ريد» و«فودافون فليكس» من أعلى صفحة المميزة أو من اختصارات أيقونة التطبيق، وفعّل «الفرز التلقائي عند القفزات» من الإعدادات.</string>
+
+    <string name="onboarding_step5_tag">التنبيهات والنسخ الاحتياطي</string>
+    <string name="onboarding_step5_title">واجهة هادئة وتنبيهات ونسخ احتياطي مرن</string>
+    <string name="onboarding_step5_summary">تجربة استخدام هادئة خالية من الرسائل المنبثقة بالأسفل، مع إشعارات نظام دقيقة عند الزيادة وكتم ساعات النوم ونسخ احتياطي انتقائي شامل.</string>
+    <string name="onboarding_step5_p1_title">تنبيهات النظام فقط وإعدادات مبسّطة</string>
+    <string name="onboarding_step5_p1_desc">تمت إزالة رسائل التأكيد المنبثقة بالأسفل مع الإبقاء على إشعارات النظام العلوية (تنبيه الزيادة وملخص الصباح والإشعار الدائم)، وتبسيط خيارات الإعدادات للوصول الأسرع.</string>
+    <string name="onboarding_step5_p2_title">ساعات كتم النوم والملخص الصباحي</string>
+    <string name="onboarding_step5_p2_desc">فعّل «كتم التنبيهات في وقت النوم» مباشرة من مفتاح التبديل لإيقاف الإزعاج ليلاً مع تقرير صباحي يلخّص ما فاتك أثناء النوم.</string>
+    <string name="onboarding_step5_p3_title">النسخ الاحتياطي الانتقائي</string>
+    <string name="onboarding_step5_p3_desc">صدّر الإعدادات والقراءات وبيانات المميزة، وعند الاستيراد اختر ملفاً أو عدة نسخ وحدد الدمج أو الاستبدال والأقسام المطلوبة بدقة.</string>
+    <string name="onboarding_step5_tip">عند تفعيل العداد العائم يحاول التطبيق فتح صفحة الإذن الخاصة به مباشرة، واحرص على تصدير نسخة احتياطية دورياً لحفظ سجل القراءات والخزنة.</string>
+
+    <!-- Notifications -->
+    <string name="notif_channel_status_name">حالة المراقبة</string>
+    <string name="notif_channel_status_desc">عرض آخر قراءة وحالة المراقبة في الخلفية</string>
+    <string name="notif_channel_alert_name">تنبيهات الزيادة الفورية</string>
+    <string name="notif_channel_alert_desc">تنبيه فوري بالصوت والاهتزاز عند زيادة العداد</string>
+    <string name="notif_action_stop">إيقاف</string>
+    <string name="notif_action_check">فحص</string>
+
+    <!-- Widgets -->
+    <string name="widget_compact_label">عداد الأرقام (مدمج)</string>
+    <string name="widget_compact_desc">القراءة الحالية والتشغيل السريع</string>
+    <string name="widget_large_label">عداد الأرقام (كبير)</string>
+    <string name="widget_large_desc">القراءة وأعلى وأقل رقم</string>
+    <string name="widget_xlarge_label">عداد الأرقام (شامل)</string>
+    <string name="widget_xlarge_desc">التبديل بين العدادات وآخر التغيرات</string>
+    <string name="widget_rate_label">رادار السرعة</string>
+    <string name="widget_rate_desc">القراءة الحالية ومعدل التغير</string>
+    <string name="widget_multiboard_label">لوحة العدادات</string>
+    <string name="widget_multiboard_desc">ريد وفليكس معاً</string>
+
+    <!-- Quick Settings Tile -->
+    <string name="quick_tile_label">مراقب الأرقام</string>
+
+    <!-- Launcher App Shortcuts -->
+    <string name="shortcut_export_backup_short">تصدير نسخة احتياطي</string>
+    <string name="shortcut_export_backup_long">تصدير نسخة احتياطي</string>
+    <string name="shortcut_vip_red_short">فرز أرقام ريد</string>
+    <string name="shortcut_vip_red_long">فرز أرقام ريد</string>
+</resources>

@@ -1,0 +1,612 @@
+package com.example.ui.vip
+
+import com.example.ui.icons.AppIcons
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.view.ViewGroup
+import android.webkit.ConsoleMessage
+import android.webkit.JsResult
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.web.WebResourceBlocker
+import com.example.model.MonitorTarget
+import com.example.vip.AnalyzedNumber
+import com.example.vip.VipNumbersViewModel
+import com.example.vip.VipTab
+import com.example.vip.normalizeVipSourceUrl
+
+private const val VIP_MOBILE_USER_AGENT =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
+@SuppressLint("SetJavaScriptEnabled")
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VipNumbersOverlay(
+    initialUrl: String,
+    counterTitle: String,
+    autoStartOnOpen: Boolean,
+    launchNonce: Long,
+    expectedTargetCount: Long? = null,
+    redTargetCount: Long? = null,
+    flexTargetCount: Long? = null,
+    isEmbeddedTab: Boolean = false,
+    onClose: () -> Unit = {},
+    onReserveNumber: (number: String, sourceUrl: String) -> Unit = { _, _ -> },
+    vipViewModel: VipNumbersViewModel = viewModel(),
+) {
+    val context = LocalContext.current
+    val uiState by vipViewModel.uiState.collectAsStateWithLifecycle()
+
+    var webViewGeneration by remember { mutableIntStateOf(0) }
+    val pageHost = remember(uiState.targetUrl) {
+        runCatching { Uri.parse(uiState.targetUrl).host?.lowercase() }.getOrNull()
+    }
+    val starredNumbers = remember(uiState.vaultEntries) {
+        uiState.vaultEntries.map { it.number }.toSet()
+    }
+    val toggleStar: (AnalyzedNumber) -> Unit = remember(vipViewModel) {
+        { item ->
+            vipViewModel.toggleVaultItem(item)
+        }
+    }
+
+    val backgroundWebView = remember(context, webViewGeneration) {
+        WebView(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+            }
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = android.view.View.OVER_SCROLL_NEVER
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                useWideViewPort = true
+                loadWithOverviewMode = true
+                loadsImagesAutomatically = false
+                blockNetworkImage = true
+                cacheMode = WebSettings.LOAD_DEFAULT
+                userAgentString = VIP_MOBILE_USER_AGENT
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                mediaPlaybackRequiresUserGesture = true
+                setSupportZoom(false)
+                builtInZoomControls = false
+                javaScriptCanOpenWindowsAutomatically = false
+                setSupportMultipleWindows(false)
+                databaseEnabled = false
+                @Suppress("DEPRECATION")
+                setGeolocationEnabled(false)
+                allowFileAccess = false
+                allowContentAccess = false
+            }
+            addJavascriptInterface(vipViewModel.WebExtractorJsBridge(), "VipExtractorBridge")
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    vipViewModel.onWebProgressChanged(newProgress, view?.url)
+                }
+
+                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean = true
+
+                override fun onJsAlert(
+                    view: WebView?,
+                    url: String?,
+                    message: String?,
+                    result: JsResult?,
+                ): Boolean {
+                    result?.cancel()
+                    return true
+                }
+
+                override fun onJsConfirm(
+                    view: WebView?,
+                    url: String?,
+                    message: String?,
+                    result: JsResult?,
+                ): Boolean {
+                    result?.cancel()
+                    return true
+                }
+            }
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                ): Boolean {
+                    val scheme = request?.url?.scheme?.lowercase()
+                    return scheme != "https"
+                }
+
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                ): WebResourceResponse? {
+                    val reqUri = request?.url
+                    val currentHost = pageHost ?: runCatching { Uri.parse(view?.url ?: "").host?.lowercase() }.getOrNull()
+                    if (request?.isForMainFrame == false &&
+                        WebResourceBlocker.shouldBlockForHeadless(reqUri, currentHost)
+                    ) {
+                        return WebResourceBlocker.emptyResponse()
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    if (url != "about:blank") {
+                        vipViewModel.onWebPageStarted(url)
+                    }
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    if (url != null && url != "about:blank") {
+                        vipViewModel.onWebPageFinished(url)
+                    }
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?,
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        val desc = error?.description?.toString()?.takeIf { it.isNotBlank() }
+                            ?: "تعذر الاتصال بالموقع"
+                        vipViewModel.onWebPageError(desc)
+                    }
+                }
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?,
+                ): Boolean {
+                    vipViewModel.detachWebView(view ?: return true)
+                    vipViewModel.onWebPageError("توقف محرك الصفحة مؤقتًا، تم تجهيز محرك جديد.")
+                    if (webViewGeneration < 3) {
+                        webViewGeneration += 1
+                    }
+                    return true
+                }
+            }
+        }
+    }
+
+    DisposableEffect(backgroundWebView) {
+        vipViewModel.attachWebView(backgroundWebView)
+        onDispose {
+            vipViewModel.detachWebView(backgroundWebView)
+            runCatching {
+                backgroundWebView.removeJavascriptInterface("VipExtractorBridge")
+                backgroundWebView.webViewClient = WebViewClient()
+                backgroundWebView.stopLoading()
+                backgroundWebView.destroy()
+            }
+        }
+    }
+
+    LaunchedEffect(launchNonce, initialUrl) {
+        val normalizedInitial = normalizeVipSourceUrl(initialUrl)
+        val resolvedTarget = when (normalizedInitial) {
+            MonitorTarget.RED_URL -> redTargetCount ?: expectedTargetCount
+            MonitorTarget.FLEX_URL -> flexTargetCount ?: expectedTargetCount
+            else -> expectedTargetCount
+        }
+        if (launchNonce > 0L && normalizeVipSourceUrl(uiState.targetUrl) == normalizedInitial) {
+            vipViewModel.prepareLaunchIfNeeded(
+                launchNonce = launchNonce,
+                initialUrl = normalizedInitial,
+                autoStartOnOpen = autoStartOnOpen,
+                targetCount = resolvedTarget,
+            )
+        } else if (normalizeVipSourceUrl(uiState.targetUrl) != normalizedInitial) {
+            vipViewModel.prepareLaunch(
+                initialUrl = normalizedInitial,
+                autoStartOnOpen = autoStartOnOpen,
+                targetCount = resolvedTarget,
+            )
+        } else {
+            vipViewModel.prepareLaunchIfNeeded(
+                launchNonce = launchNonce,
+                initialUrl = normalizedInitial,
+                autoStartOnOpen = autoStartOnOpen,
+                targetCount = resolvedTarget,
+            )
+        }
+    }
+
+    LaunchedEffect(expectedTargetCount, redTargetCount, flexTargetCount, uiState.targetUrl) {
+        val resolvedTarget = when (uiState.targetUrl) {
+            MonitorTarget.RED_URL -> redTargetCount ?: expectedTargetCount
+            MonitorTarget.FLEX_URL -> flexTargetCount ?: expectedTargetCount
+            else -> expectedTargetCount
+        }
+        vipViewModel.updateExpectedTargetCount(resolvedTarget)
+    }
+
+    LaunchedEffect(uiState.targetUrl, uiState.webReloadToken, webViewGeneration) {
+        if (uiState.targetUrl.startsWith("https://")) {
+            backgroundWebView.onResume()
+            backgroundWebView.loadUrl(uiState.targetUrl)
+        }
+    }
+
+    BackHandler(enabled = !isEmbeddedTab || uiState.activeTab != VipTab.EXTRACT) {
+        if (uiState.activeTab != VipTab.EXTRACT) {
+            vipViewModel.setActiveTab(VipTab.EXTRACT)
+        } else {
+            onClose()
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = !isEmbeddedTab && maxWidth >= 680.dp
+        val vaultBadge = uiState.vaultEntries.size
+
+        Scaffold(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("vip_numbers_overlay_screen"),
+            contentWindowInsets = if (isEmbeddedTab) WindowInsets(0.dp) else WindowInsets.safeDrawing,
+            topBar = {
+                if (isEmbeddedTab) {
+                    VipEmbeddedTopHeader(
+                        activeTab = uiState.activeTab,
+                        vaultBadge = vaultBadge,
+                        onSelectTab = vipViewModel::setActiveTab,
+                    )
+                } else {
+                    val resolvedTitle = when (uiState.targetUrl) {
+                        MonitorTarget.FLEX_URL -> "فودافون فليكس"
+                        MonitorTarget.RED_URL -> "فودافون ريد"
+                        else -> counterTitle
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp,
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            CenterAlignedTopAppBar(
+                                title = {
+                                    Text(
+                                        text = resolvedTitle,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                navigationIcon = {
+                                    IconButton(
+                                        onClick = onClose,
+                                        modifier = Modifier.testTag("vip_close_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                            contentDescription = "رجوع",
+                                        )
+                                    }
+                                },
+                                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                ),
+                            )
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+                            )
+                        }
+                    }
+                }
+            },
+            bottomBar = {
+                if (!isEmbeddedTab && !useRail) {
+                    NavigationBar(tonalElevation = 2.dp) {
+                        VipTab.entries.forEach { tab ->
+                            val badgeCount = when (tab) {
+                                VipTab.VAULT -> vaultBadge
+                                else -> 0
+                            }
+                            NavigationBarItem(
+                                selected = uiState.activeTab == tab,
+                                onClick = { vipViewModel.setActiveTab(tab) },
+                                icon = {
+                                    if (badgeCount > 0) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge {
+                                                    Text(text = if (badgeCount > 999) "999+" else badgeCount.toString())
+                                                }
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = tab.iconVector(),
+                                                contentDescription = tab.arabicTitle,
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            imageVector = tab.iconVector(),
+                                            contentDescription = tab.arabicTitle,
+                                        )
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        text = tab.arabicTitle,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                modifier = Modifier.testTag("vip_tab_${tab.name}"),
+                            )
+                        }
+                    }
+                }
+            },
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                if (!isEmbeddedTab && useRail) {
+                    NavigationRail(modifier = Modifier.fillMaxHeight()) {
+                        VipTab.entries.forEach { tab ->
+                            val badgeCount = when (tab) {
+                                VipTab.VAULT -> vaultBadge
+                                else -> 0
+                            }
+                            NavigationRailItem(
+                                selected = uiState.activeTab == tab,
+                                onClick = { vipViewModel.setActiveTab(tab) },
+                                icon = {
+                                    if (badgeCount > 0) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge {
+                                                    Text(text = if (badgeCount > 999) "999+" else badgeCount.toString())
+                                                }
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = tab.iconVector(),
+                                                contentDescription = tab.arabicTitle,
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            imageVector = tab.iconVector(),
+                                            contentDescription = tab.arabicTitle,
+                                        )
+                                    }
+                                },
+                                label = { Text(tab.arabicTitle, maxLines = 1) },
+                                modifier = Modifier.testTag("vip_tab_${tab.name}"),
+                            )
+                        }
+                    }
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    // Keep active WebView non-zero opacity behind opaque UI so Chromium runs IntersectionObserver & JS timers at full speed
+                    key(webViewGeneration) {
+                        AndroidView(
+                            factory = { backgroundWebView },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(0.01f),
+                        )
+                    }
+
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background,
+                    ) {
+                        key(normalizeVipSourceUrl(uiState.targetUrl)) {
+                            AnimatedContent(
+                                targetState = uiState.activeTab,
+                                transitionSpec = {
+                                    fadeIn(tween(60)) togetherWith fadeOut(tween(45))
+                                },
+                                label = "vip_tab_transition",
+                            ) { current ->
+                                when (current) {
+                                    VipTab.EXTRACT -> ExtractTabScreen(
+                                        uiState = uiState,
+                                        viewModel = vipViewModel,
+                                    )
+
+                                    VipTab.REGISTRY -> RegistryTabScreen(
+                                        analysisResult = uiState.analysisResult,
+                                        newlyArrivedNumbers = uiState.newlyArrivedNumbers,
+                                        baselineRunTimestampMs = uiState.baselineRunTimestampMs,
+                                        baselineRunTitle = uiState.baselineRunTitle,
+                                        starredNumbers = starredNumbers,
+                                        onToggleStar = toggleStar,
+                                        onAddAllToVault = { items ->
+                                            vipViewModel.addAllAcceptedToVault(items)
+                                        },
+                                        onReserveNumber = { number ->
+                                            onReserveNumber(number, uiState.targetUrl)
+                                        },
+                                        onCopied = {},
+                                    )
+
+                                    VipTab.FAMILIES -> FamiliesTabScreen(
+                                        analysisResult = uiState.analysisResult,
+                                        newlyArrivedNumbers = uiState.newlyArrivedNumbers,
+                                        starredNumbers = starredNumbers,
+                                        onToggleStar = toggleStar,
+                                        onReserveNumber = { number ->
+                                            onReserveNumber(number, uiState.targetUrl)
+                                        },
+                                        onCopied = {},
+                                    )
+
+                                    VipTab.STATS -> StatsTabScreen(
+                                        analysisResult = uiState.analysisResult,
+                                        newlyArrivedNumbers = uiState.newlyArrivedNumbers,
+                                        starredNumbers = starredNumbers,
+                                        onToggleStar = toggleStar,
+                                        onReserveNumber = { number ->
+                                            onReserveNumber(number, uiState.targetUrl)
+                                        },
+                                        onCopiedReport = {},
+                                    )
+
+                                    VipTab.VAULT -> VaultTabScreen(
+                                        vaultEntries = uiState.vaultEntries,
+                                        analysisResult = uiState.analysisResult,
+                                        onUpdateNote = vipViewModel::updateVaultNote,
+                                        onRemoveEntry = { number ->
+                                            vipViewModel.removeFromVault(number)
+                                        },
+                                        onClearVault = vipViewModel::clearVault,
+                                        onReserveNumber = { number, sourceUrl ->
+                                            onReserveNumber(number, sourceUrl)
+                                        },
+                                        onCopied = {},
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun VipEmbeddedTopHeader(
+    activeTab: VipTab,
+    vaultBadge: Int,
+    onSelectTab: (VipTab) -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+
+            PrimaryTabRow(
+                selectedTabIndex = VipTab.entries.indexOf(activeTab).coerceAtLeast(0),
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
+                VipTab.entries.forEach { tab ->
+                    val badgeCount = when (tab) {
+                        VipTab.VAULT -> vaultBadge
+                        else -> 0
+                    }
+                    Tab(
+                        selected = activeTab == tab,
+                        onClick = { onSelectTab(tab) },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("vip_tab_${tab.name}"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = tab.arabicTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (badgeCount > 0) {
+                                Badge {
+                                    Text(
+                                        text = if (badgeCount > 999) "999+" else badgeCount.toString(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+        }
+    }
+}
+
+private fun VipTab.iconVector() = when (this) {
+    VipTab.EXTRACT -> AppIcons.Filled.TravelExplore
+    VipTab.REGISTRY -> AppIcons.AutoMirrored.Filled.ListAlt
+    VipTab.FAMILIES -> AppIcons.Filled.Layers
+    VipTab.STATS -> AppIcons.Filled.Analytics
+    VipTab.VAULT -> AppIcons.Filled.Bookmarks
+}
