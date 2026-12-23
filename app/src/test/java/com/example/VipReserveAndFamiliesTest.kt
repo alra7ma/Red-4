@@ -339,7 +339,7 @@ class VipReserveAndFamiliesTest {
     }
 
     @Test
-    fun `reserve script sanitizes digits and stops at WAITING_USER_MYSELF after opening dropdown`() {
+    fun `reserve script sanitizes digits and auto selects myself with fallback`() {
         val js = VodafoneReserveScript.buildReserveNumberJs(
             phoneNumber = "010 4333-3506",
             attemptNonce = 7L,
@@ -349,7 +349,7 @@ class VipReserveAndFamiliesTest {
         assertTrue(js.contains("043333506"))
         assertTrue(js.contains("43333506"))
         assertTrue(js.contains("01043333506_7"))
-        assertTrue(js.contains("2000"))
+        assertTrue(js.contains("350"))
         assertTrue(js.contains("عدد الخطوط"))
         assertTrue(js.contains("CARD_CLICKED_WAITING_DELAY"))
         assertTrue(js.contains("اختر هذا الخط"))
@@ -361,14 +361,20 @@ class VipReserveAndFamiliesTest {
         assertTrue(js.contains("AFTER_PLAN_CHOSEN"))
         assertTrue(js.contains("queryAllDeep"))
         assertTrue(js.contains("isMyselfConfirmedInDom"))
+        assertTrue(js.contains("MYSELF_SELECTED"))
+        assertTrue(js.contains("DROPDOWN_OPENED_WAITING_MYSELF"))
+        assertTrue(js.contains("VERIFYING_MYSELF_SELECTION"))
+        assertTrue(js.contains("selectNativeOption("))
+        assertTrue(js.contains("findMyselfOptionInPopup("))
+        assertTrue(js.contains("needsRealTap"))
+        assertTrue(js.contains("setFrameworkValue"))
+        assertTrue(js.contains("dispatchKey"))
         assertTrue(js.contains("WAITING_USER_MYSELF"))
         assertTrue(js.contains("who_dropdown_clicked"))
         assertTrue(js.contains("LINE_NOT_FOUND"))
         assertTrue(js.contains("getLineAvailabilityState"))
         assertTrue(js.contains("isNoNumbersText"))
         assertTrue(js.contains("parseCounterCount"))
-        assertTrue(!js.contains("DROPDOWN_OPENED_WAITING_DELAY"))
-        assertTrue(!js.contains("VERIFYING_MYSELF_SELECTION"))
     }
 
     @Test
@@ -391,7 +397,7 @@ class VipReserveAndFamiliesTest {
         assertTrue(js.contains("الاسم الاول"))
         assertTrue(js.contains("الاسم الاخير"))
         assertTrue(js.contains("fieldsFilledAt"))
-        assertTrue(js.contains("preNextDelayMs = 1200"))
+        assertTrue(js.contains("preNextDelayMs = 250"))
         assertTrue(!js.contains("scrollBy(0, 360)"))
         assertTrue(!js.contains("scrollBy(0, 280)"))
         assertTrue(!js.contains("nextBtn.scrollIntoView"))

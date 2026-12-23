@@ -7,17 +7,24 @@ import org.json.JSONObject
  * automated reservation flow:
  * 1. Paste the target phone number into the "الرقم يشمل" search/filter input.
  * 2. Click the matching line chip/card located above the "عدد الخطوط" counter.
- * 3. Wait 2 seconds (2000ms) after selecting the line.
+ * 3. Wait a short settle delay ([POST_CARD_CLICK_DELAY_MS]) after selecting the line and dynamically
+ *    click as soon as "إختر هذا الخط" is enabled.
  * 4. Click the sticky "إختر هذا الخط" button at the bottom of the page.
  * 5. Wait for the "الباقات" page and click "إختار باقة" (preferring RED+ ESSENTIAL).
- * 6. On the "الملخص" page, scroll to "بتشتري لمين؟", click "إختر" once, then STOP and return
- *    WAITING_USER_MYSELF so the user selects "لنفسي" manually and taps "إتمام العملية".
+ * 6. On the "الملخص" page, scroll instantly to "بتشتري لمين؟" and auto-select "لنفسي" using:
+ *    - Direct native <select> mutation (including hidden/opacity-0 selects, never popping OS picker).
+ *    - Already-rendered option/radio/chip matching across Shadow DOM & same-origin iframes.
+ *    - Custom dropdown open + instant same-tick option click + React/Angular event dispatch.
+ *    - Real viewport coordinate return ([needsRealTap]) so Android WebView dispatches an
+ *      isTrusted MotionEvent tap when synthetic clicks are ignored.
+ *    - Keyboard ArrowDown/Enter fallback for ARIA/Angular Material/ng-select comboboxes.
+ *    Only after exhausting all automated strategies does it fall back to WAITING_USER_MYSELF.
  * 7. [buildFillUserDetailsJs] fills National ID, first name, and last name from the chosen user profile.
  */
 object VodafoneReserveScript {
 
-    const val POST_CARD_CLICK_DELAY_MS = 2_000L
-    const val PRE_NEXT_CLICK_DELAY_MS = 1_200L
+    const val POST_CARD_CLICK_DELAY_MS = 350L
+    const val PRE_NEXT_CLICK_DELAY_MS = 250L
 
     const val STAGE_START = "START"
     const val STAGE_AFTER_LINE_CHOSEN = "AFTER_LINE_CHOSEN"
@@ -276,9 +283,15 @@ object VodafoneReserveScript {
                     whoDropdownClicked: false,
                     whoDropdownClickedAt: 0,
                     whoDropdownClicks: 0,
+                    whoAttemptCount: 0,
                     myselfClicked: false,
                     myselfClickedAt: 0,
+                    myselfClicks: 0,
+                    keyboardTried: false,
                     scrollDownCount: 0,
+                    bottomBtnRetries: 0,
+                    planBtnRetries: 0,
+                    lineCardRetries: 0,
                     myselfSelected: false
                 };
             }
@@ -307,8 +320,14 @@ object VodafoneReserveScript {
                             }
                             var all = node.querySelectorAll("*");
                             for (var j = 0; j < all.length; j++) {
-                                if (all[j].shadowRoot) {
-                                    walk(all[j].shadowRoot);
+                                var child = all[j];
+                                if (child.shadowRoot) {
+                                    walk(child.shadowRoot);
+                                }
+                                if (child.tagName === "IFRAME") {
+                                    try {
+                                        if (child.contentDocument) walk(child.contentDocument);
+                                    } catch (e) {}
                                 }
                             }
                         }
@@ -373,7 +392,28 @@ object VodafoneReserveScript {
                 return false;
             }
 
-            function makeResponse(status, remainingMs, detail) {
+            function getViewportTapPoint(el) {
+                if (!el) return null;
+                try {
+                    var rect = el.getBoundingClientRect();
+                    var vw = window.innerWidth || document.documentElement.clientWidth || 0;
+                    var vh = window.innerHeight || document.documentElement.clientHeight || 0;
+                    if (vw <= 0 || vh <= 0 || rect.width <= 0 || rect.height <= 0) return null;
+                    var cx = rect.left + rect.width / 2;
+                    var cy = rect.top + rect.height / 2;
+                    if (cx < 0 || cx > vw || cy < 0 || cy > vh) return null;
+                    return {
+                        x: Math.round(cx),
+                        y: Math.round(cy),
+                        vw: Math.round(vw),
+                        vh: Math.round(vh)
+                    };
+                } catch (e) {
+                    return null;
+                }
+            }
+
+            function makeResponse(status, remainingMs, detail, tapPoint) {
                 return JSON.stringify({
                     status: status,
                     inputFilled: state.inputFilled,
@@ -384,7 +424,12 @@ object VodafoneReserveScript {
                     myselfClicked: state.myselfClicked,
                     myselfSelected: state.myselfSelected,
                     remainingMs: remainingMs || 0,
-                    detail: detail || ""
+                    detail: detail || "",
+                    needsRealTap: !!tapPoint,
+                    tapX: tapPoint ? tapPoint.x : -1,
+                    tapY: tapPoint ? tapPoint.y : -1,
+                    viewportW: tapPoint ? tapPoint.vw : 0,
+                    viewportH: tapPoint ? tapPoint.vh : 0
                 });
             }
 
@@ -444,20 +489,31 @@ object VodafoneReserveScript {
 
             function isMyselfOptionText(rawText) {
                 var t = normArabic(rawText);
-                if (!t || t.length > 40) return false;
-                if (t.indexOf("بتشتري لمين") !== -1 || t.indexOf("لغيري") !== -1 || t.indexOf("لشخص اخر") !== -1) {
+                if (!t || t.length > 42) return false;
+                if (t.indexOf("بتشتري لمين") !== -1 ||
+                    t.indexOf("لغيري") !== -1 ||
+                    t.indexOf("لشخص اخر") !== -1 ||
+                    t.indexOf("someone else") !== -1 ||
+                    t.indexOf("for other") !== -1 ||
+                    t.indexOf("لطفل") !== -1 ||
+                    t.indexOf("لحد تاني") !== -1 ||
+                    t.indexOf("هديه") !== -1 ||
+                    t.indexOf("gift") !== -1) {
                     return false;
                 }
                 return t === "لنفسي" ||
+                    t === "نفسي" ||
                     t === "myself" ||
+                    t === "self" ||
                     t === "for myself" ||
+                    t === "for me" ||
                     t.indexOf("لنفسي") !== -1 ||
                     t.indexOf("for myself") !== -1;
             }
 
             function isMyselfOptionValue(rawVal) {
                 var v = (rawVal || "").toLowerCase().trim();
-                return v === "myself" || v === "self" || v === "me" || v === "for_myself" || v === "formyself";
+                return v === "myself" || v === "self" || v === "me" || v === "for_myself" || v === "formyself" || v === "for-myself" || v === "own";
             }
 
             function isSelectPlaceholderText(rawText) {
@@ -520,11 +576,26 @@ object VodafoneReserveScript {
             function dispatchTapClick(el, shouldScroll, shouldFocus) {
                 if (!el) return false;
                 if (shouldScroll) {
-                    try { el.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) {}
+                    try { el.scrollIntoView({ behavior: "auto", block: "center" }); } catch (e) {}
                 }
                 if (shouldFocus !== false) {
                     try { el.focus(); } catch (e) {}
                 }
+                try {
+                    if (typeof TouchEvent === "function" && typeof Touch === "function") {
+                        var tr = el.getBoundingClientRect();
+                        var touch = new Touch({
+                            identifier: Date.now() % 100000,
+                            target: el,
+                            clientX: tr.left + tr.width / 2,
+                            clientY: tr.top + tr.height / 2,
+                            pageX: tr.left + tr.width / 2,
+                            pageY: tr.top + tr.height / 2
+                        });
+                        el.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, composed: true, touches: [touch], targetTouches: [touch], changedTouches: [touch] }));
+                        el.dispatchEvent(new TouchEvent("touchend", { bubbles: true, cancelable: true, composed: true, touches: [], targetTouches: [], changedTouches: [touch] }));
+                    }
+                } catch (e) {}
                 try {
                     if (typeof PointerEvent === "function") {
                         el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, composed: true, view: window }));
@@ -544,13 +615,23 @@ object VodafoneReserveScript {
                 return dispatchSimpleClick(el);
             }
 
-            function setNativeInputValue(input, val) {
-                var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value");
+            function setFrameworkValue(proto, el, val) {
+                var prevVal = el.value;
+                var setter = Object.getOwnPropertyDescriptor(proto, "value");
                 if (setter && setter.set) {
-                    setter.set.call(input, val);
+                    setter.set.call(el, val);
                 } else {
-                    input.value = val;
+                    el.value = val;
                 }
+                try {
+                    if (el._valueTracker && typeof el._valueTracker.setValue === "function") {
+                        el._valueTracker.setValue(prevVal);
+                    }
+                } catch (e) {}
+            }
+
+            function setNativeInputValue(input, val) {
+                setFrameworkValue(window.HTMLInputElement.prototype, input, val);
                 input.dispatchEvent(new Event("focus", { bubbles: true, composed: true }));
                 input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
                 input.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
@@ -564,24 +645,18 @@ object VodafoneReserveScript {
                 for (var oi = 0; oi < opts.length; oi++) {
                     var opt = opts[oi];
                     var optLabel = opt.text || opt.label || opt.textContent || "";
-                    if (isMyselfOptionText(optLabel) || isMyselfOptionValue(opt.value)) {
-                        if (selectEl.selectedIndex === oi) {
+                    var optDataVal = opt.getAttribute ? (opt.getAttribute("data-value") || "") : "";
+                    if (isMyselfOptionText(optLabel) || isMyselfOptionValue(opt.value) || isMyselfOptionValue(optDataVal)) {
+                        if (selectEl.selectedIndex === oi && opt.selected) {
                             return { found: true, alreadySelected: true, applied: true };
                         }
-                        try {
-                            selectEl.focus();
-                        } catch (e) {}
+                        try { selectEl.focus(); } catch (e) {}
                         try {
                             opt.selected = true;
                             selectEl.selectedIndex = oi;
                         } catch (e) {}
                         try {
-                            var selSetter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value");
-                            if (selSetter && selSetter.set) {
-                                selSetter.set.call(selectEl, opt.value);
-                            } else {
-                                selectEl.value = opt.value;
-                            }
+                            setFrameworkValue(window.HTMLSelectElement.prototype, selectEl, opt.value);
                         } catch (e) {
                             selectEl.value = opt.value;
                         }
@@ -592,6 +667,14 @@ object VodafoneReserveScript {
                     }
                 }
                 return { found: false, alreadySelected: false, applied: false };
+            }
+
+            function dispatchKey(el, key, code, keyCode) {
+                if (!el) return;
+                try {
+                    el.dispatchEvent(new KeyboardEvent("keydown", { key: key, code: code, keyCode: keyCode, which: keyCode, bubbles: true, cancelable: true, composed: true }));
+                    el.dispatchEvent(new KeyboardEvent("keyup", { key: key, code: code, keyCode: keyCode, which: keyCode, bubbles: true, cancelable: true, composed: true }));
+                } catch (e) {}
             }
 
             function findBestSearchInput() {
@@ -1016,12 +1099,13 @@ object VodafoneReserveScript {
 
             function findMyselfOptionInPopup(triggerEl, labelEl) {
                 var triggerRect = triggerEl ? triggerEl.getBoundingClientRect() : null;
-                var nodes = queryAllDeep("li, [role='option'], [role='menuitem'], [role='radio'], button, a, label, div, span, p, input[type='radio']");
+                var nodes = queryAllDeep("li, [role='option'], [role='menuitem'], [role='radio'], [role='tab'], .mat-option, .mat-mdc-option, .ng-option, .p-dropdown-item, .dropdown-item, [data-value], button, a, label, div, span, p, input[type='radio']");
                 var best = null;
                 var bestScore = -1e9;
 
                 for (var i = 0; i < nodes.length; i++) {
                     var el = nodes[i];
+                    if (el.tagName === "OPTION") continue;
                     if (el.tagName === "INPUT" && el.type === "radio") {
                         var assocLabel = "";
                         if (el.id) {
@@ -1034,32 +1118,38 @@ object VodafoneReserveScript {
                         }
                         continue;
                     }
-                    if (el.children.length > 4 || !isVisibleAllowZeroOpacity(el) || isDisabled(el, true)) continue;
+                    if (el.children.length > 5 || !isVisibleAllowZeroOpacity(el) || isDisabled(el, true)) continue;
                     if (labelEl && (el === labelEl || labelEl.contains(el))) continue;
                     if (triggerEl && el === triggerEl) continue;
 
-                    var raw = norm(el.textContent || el.innerText || "");
-                    if (!isMyselfOptionText(raw)) continue;
+                    var raw = norm(el.textContent || el.innerText || el.getAttribute("aria-label") || "");
+                    var dataVal = el.getAttribute("data-value") || el.getAttribute("value") || "";
+                    var textMatches = isMyselfOptionText(raw);
+                    var valMatches = isMyselfOptionValue(dataVal);
+                    if (!textMatches && !valMatches) continue;
 
-                    // Ignore the closed trigger text if it already shows placeholder-replaced text
+                    // Ignore the closed trigger text unless it sits inside an open popup menu
                     if (triggerEl && triggerEl.contains(el)) {
-                        var insidePopup = el.closest && el.closest("[role='listbox'], [role='menu'], ul, .dropdown-menu, .ng-dropdown-panel, .cdk-overlay-pane, [class*='options'], [class*='menu']");
+                        var insidePopup = el.closest && el.closest("[role='listbox'], [role='menu'], ul, .dropdown-menu, .ng-dropdown-panel, .p-dropdown-panel, .cdk-overlay-pane, [class*='options'], [class*='menu']");
                         if (!insidePopup) continue;
                     }
 
                     var normText = normArabic(raw);
                     var score = 0;
-                    if (normText === "لنفسي") score += 260;
-                    else score += 120;
+                    if (normText === "لنفسي") score += 320;
+                    else if (textMatches) score += 160;
+                    if (valMatches) score += 120;
 
                     var role = (el.getAttribute("role") || "").toLowerCase();
-                    if (el.tagName === "LI" || role === "option" || role === "menuitem" || role === "radio") score += 180;
+                    var cls = typeof el.className === "string" ? el.className : "";
+                    if (el.tagName === "LI" || role === "option" || role === "menuitem" || role === "radio" || role === "tab") score += 200;
+                    if (/\b(mat-option|mat-mdc-option|ng-option|p-dropdown-item|dropdown-item|option)\b/i.test(cls)) score += 160;
                     if (el.tagName === "BUTTON" || el.tagName === "LABEL" || el.tagName === "A") score += 90;
-                    if (el.closest && el.closest("[role='listbox'], [role='menu'], [class*='dropdown'], [class*='menu'], [class*='option'], [class*='list'], .cdk-overlay-pane, .ng-dropdown-panel, ul")) score += 150;
-                    if (el.children.length === 0) score += 40;
+                    if (el.closest && el.closest("[role='listbox'], [role='menu'], [class*='dropdown'], [class*='menu'], [class*='option'], [class*='list'], .cdk-overlay-pane, .ng-dropdown-panel, .p-dropdown-panel, ul")) score += 160;
+                    if (el.children.length === 0) score += 45;
                     if (triggerRect) {
                         var rect = el.getBoundingClientRect();
-                        if (rect.top >= triggerRect.top - 10) score += 60;
+                        if (rect.top >= triggerRect.top - 16) score += 60;
                     }
                     if (score > bestScore) {
                         bestScore = score;
@@ -1067,6 +1157,21 @@ object VodafoneReserveScript {
                     }
                 }
                 return resolveClickableMyselfOption(best, labelEl, triggerEl);
+            }
+
+            function selectPopupMyselfOption(optionEl) {
+                if (!optionEl) return false;
+                try { optionEl.scrollIntoView({ behavior: "auto", block: "center" }); } catch (e) {}
+                if (optionEl.tagName === "INPUT" && optionEl.type === "radio") {
+                    try {
+                        var chkSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "checked");
+                        if (chkSetter && chkSetter.set) chkSetter.set.call(optionEl, true);
+                        else optionEl.checked = true;
+                    } catch (e) { optionEl.checked = true; }
+                    optionEl.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+                    optionEl.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+                }
+                return dispatchTapClick(optionEl, false, true);
             }
 
             function isMyselfConfirmedInDom(whoLabel, whoCard) {
@@ -1080,6 +1185,28 @@ object VodafoneReserveScript {
                 var info = findCustomDropdownUnderLabel(whoLabel, whoCard);
                 if (info.rawText && isMyselfOptionText(info.rawText)) {
                     return true;
+                }
+                var nidInputs = queryAllDeep("input");
+                for (var i = 0; i < nidInputs.length; i++) {
+                    var inp = nidInputs[i];
+                    if (!isVisible(inp) || inp.disabled) continue;
+                    var meta = normArabic((inp.getAttribute("placeholder") || "") + " " + (inp.getAttribute("aria-label") || "") + " " + (inp.getAttribute("name") || "") + " " + (inp.getAttribute("id") || ""));
+                    if (inp.maxLength === 14 || meta.indexOf("الرقم القومي") !== -1 || meta.indexOf("national") !== -1) {
+                        if (!info.rawText || !isSelectPlaceholderText(info.rawText)) {
+                            return true;
+                        }
+                    }
+                }
+                var radios = queryAllDeep("input[type='radio'], [role='radio'], [aria-pressed='true']");
+                for (var r = 0; r < radios.length; r++) {
+                    var rad = radios[r];
+                    var checked = rad.checked === true ||
+                        (rad.getAttribute("aria-checked") || "").toLowerCase() === "true" ||
+                        (rad.getAttribute("aria-pressed") || "").toLowerCase() === "true";
+                    if (!checked) continue;
+                    var rText = norm(rad.textContent || "");
+                    if (!rText && rad.parentElement) rText = norm(rad.parentElement.textContent || "");
+                    if (isMyselfOptionText(rText)) return true;
                 }
                 var bodyText = normArabic(document.body ? (document.body.innerText || document.body.textContent || "") : "");
                 if (bodyText.indexOf("ادخل الرقم القومي") !== -1 && (!info.rawText || !isSelectPlaceholderText(info.rawText))) {
@@ -1108,7 +1235,7 @@ object VodafoneReserveScript {
                 var alreadyFilled = isValueAlreadyTarget(currentDigits);
                 state.inputFilled = true;
                 if (!alreadyFilled) {
-                    try { input.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) {}
+                    try { input.scrollIntoView({ behavior: "auto", block: "center" }); } catch (e) {}
                     try { input.focus(); } catch (e) {}
                     setNativeInputValue(input, expectedValue);
                     var wrapper = input.parentElement;
@@ -1140,14 +1267,14 @@ object VodafoneReserveScript {
                 }
                 var tappedCard = dispatchTapClick(lineChip, true, true);
                 if (!tappedCard) {
-                    return makeResponse("INPUT_FILLED_WAITING_CARD", 0, "line_card_click_failed");
+                    return makeResponse("INPUT_FILLED_WAITING_CARD", 0, "line_card_click_failed", getViewportTapPoint(lineChip));
                 }
                 state.cardClicked = true;
                 state.cardClickedAt = Date.now();
                 return makeResponse("CARD_CLICKED_WAITING_DELAY", requiredDelayMs, "card_clicked");
             }
 
-            // Step 3: Wait 2 seconds after clicking the line chip
+            // Step 3: Short settle delay after clicking the line chip, then click as soon as enabled
             if (!state.buttonClicked) {
                 var elapsedMs = Date.now() - state.cardClickedAt;
                 if (elapsedMs < requiredDelayMs) {
@@ -1157,11 +1284,19 @@ object VodafoneReserveScript {
                 // Step 4: Click the "إختر هذا الخط" button anchored at the bottom of the page
                 var bottomBtn = findBottomChooseButton();
                 if (!bottomBtn) {
+                    state.bottomBtnRetries++;
+                    if (state.bottomBtnRetries === 4 || state.bottomBtnRetries === 8) {
+                        var retryChip = findLineChipAboveCounter();
+                        if (retryChip) {
+                            dispatchTapClick(retryChip, true, true);
+                            return makeResponse("WAITING_BOTTOM_BUTTON", 0, "retry_line_chip", getViewportTapPoint(retryChip));
+                        }
+                    }
                     return makeResponse("WAITING_BOTTOM_BUTTON", 0, "waiting_bottom_choose_button");
                 }
                 var clickedBottom = dispatchTapClick(bottomBtn, !isFixedOrSticky(bottomBtn), true);
                 if (!clickedBottom) {
-                    return makeResponse("WAITING_BOTTOM_BUTTON", 0, "bottom_choose_click_failed");
+                    return makeResponse("WAITING_BOTTOM_BUTTON", 0, "bottom_choose_click_failed", getViewportTapPoint(bottomBtn));
                 }
                 state.buttonClicked = true;
                 return makeResponse("LINE_CHOSEN_WAITING_PLAN", 0, "bottom_choose_clicked");
@@ -1178,52 +1313,141 @@ object VodafoneReserveScript {
                     }
                     var clickedPlan = dispatchTapClick(planBtn, true, true);
                     if (!clickedPlan) {
-                        return makeResponse("WAITING_PLAN_BUTTON", 0, "plan_button_click_failed");
+                        return makeResponse("WAITING_PLAN_BUTTON", 0, "plan_button_click_failed", getViewportTapPoint(planBtn));
                     }
                     state.planClicked = true;
                     return makeResponse("PLAN_CLICKED_WAITING_SUMMARY", 0, "plan_clicked");
                 }
             }
 
-            // Step 6: On the summary page, scroll to "بتشتري لمين؟", click "إختر" once, then stop
-            // and let the user manually pick "لنفسي" and tap "إتمام العملية".
+            // Step 6: On the summary page, scroll instantly to "بتشتري لمين؟" and aggressively
+            // auto-select "لنفسي" using every available mechanism:
+            // (1) Direct native <select> mutation (no OS dialog)
+            // (2) Open popup / radio / pill click across Shadow DOM & same-origin iframes
+            // (3) Custom dropdown trigger click + immediate same-tick option lookup
+            // (4) Real isTrusted MotionEvent tap coordinates returned to Android WebView
+            // (5) Keyboard navigation (ArrowDown + Enter / Space)
             var whoLabel = findBuyingForWhoLabel();
             if (!whoLabel) {
-                if (state.scrollDownCount < 6) {
+                if (state.scrollDownCount < 8) {
                     state.scrollDownCount++;
-                    try { window.scrollBy({ top: 320, behavior: "smooth" }); } catch (e) { window.scrollBy(0, 320); }
+                    window.scrollBy(0, 480);
                 }
                 return makeResponse("WAITING_BUYING_FOR_WHO", 0, "waiting_buying_for_who");
             }
 
-            if (state.whoDropdownClicked) {
-                return makeResponse("WAITING_USER_MYSELF", 0, "waiting_user_myself");
+            try { whoLabel.scrollIntoView({ behavior: "auto", block: "center" }); } catch (e) {}
+            var whoCard = findBuyingForWhoCard(whoLabel);
+
+            // Confirm immediately if "لنفسي" is already selected or NID field is visible
+            if (isMyselfConfirmedInDom(whoLabel, whoCard)) {
+                state.myselfSelected = true;
+                state.myselfClicked = true;
+                state.whoDropdownClicked = true;
+                return makeResponse("MYSELF_SELECTED", 0, "myself_confirmed");
             }
 
-            var whoCard = findBuyingForWhoCard(whoLabel);
-            try { whoLabel.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) {}
+            state.whoAttemptCount++;
 
-            // If "لنفسي" is already selected, immediately prompt the user to tap "إتمام العملية"
-            if (isMyselfConfirmedInDom(whoLabel, whoCard)) {
-                state.whoDropdownClicked = true;
-                return makeResponse("WAITING_USER_MYSELF", 0, "already_myself_ready");
+            // Strategy 1: Native <select> (including hidden/opacity-0 styled overlays) — NEVER click it!
+            var nativeSelect = findAnyNativeSelectForMyself(whoLabel, whoCard);
+            if (nativeSelect) {
+                var selResult = selectNativeOption(nativeSelect);
+                if (selResult.found) {
+                    state.whoDropdownClicked = true;
+                    state.myselfClicked = true;
+                    state.myselfClickedAt = Date.now();
+                    if (isMyselfConfirmedInDom(whoLabel, whoCard)) {
+                        state.myselfSelected = true;
+                        return makeResponse("MYSELF_SELECTED", 0, "native_select_confirmed");
+                    }
+                    return makeResponse("VERIFYING_MYSELF_SELECTION", 0, "native_select_applied");
+                }
             }
 
             var dropdownInfo = findCustomDropdownUnderLabel(whoLabel, whoCard);
             var dropdownEl = dropdownInfo.el;
-            if (dropdownEl) {
-                dispatchSimpleClick(dropdownEl);
-                state.whoDropdownClicked = true;
-                return makeResponse("WAITING_USER_MYSELF", 0, "who_dropdown_clicked");
+
+            // Strategy 2: Look for an already-rendered "لنفسي" option (open menu, radio, pill, list item)
+            var popupOption = findMyselfOptionInPopup(dropdownEl, whoLabel);
+            if (popupOption) {
+                selectPopupMyselfOption(popupOption);
+                state.myselfClicked = true;
+                state.myselfClicks++;
+                state.myselfClickedAt = Date.now();
+                if (isMyselfConfirmedInDom(whoLabel, whoCard)) {
+                    state.myselfSelected = true;
+                    return makeResponse("MYSELF_SELECTED", 0, "popup_option_confirmed");
+                }
+                // Request genuine isTrusted MotionEvent tap if JS click didn't confirm immediately
+                var optTapPoint = (state.myselfClicks >= 1) ? getViewportTapPoint(popupOption) : null;
+                if (state.whoAttemptCount >= 12) {
+                    return makeResponse("WAITING_USER_MYSELF", 0, "myself_exhausted_after_option");
+                }
+                return makeResponse("VERIFYING_MYSELF_SELECTION", 0, "popup_option_clicked", optTapPoint);
             }
 
-            var nativeSelect = findAnyNativeSelectForMyself(whoLabel, whoCard);
-            if (nativeSelect) {
-                dispatchSimpleClick(nativeSelect);
-                state.whoDropdownClicked = true;
-                return makeResponse("WAITING_USER_MYSELF", 0, "native_select_ready");
+            // Strategy 3: Open the custom dropdown trigger and check synchronously for "لنفسي"
+            if (dropdownEl && dropdownEl.tagName !== "SELECT") {
+                var shouldClickTrigger = state.whoDropdownClicks === 0 || (Date.now() - state.whoDropdownClickedAt >= 260);
+                var triggerTapPoint = null;
+                if (shouldClickTrigger) {
+                    try { dropdownEl.scrollIntoView({ behavior: "auto", block: "center" }); } catch (e) {}
+                    dispatchTapClick(dropdownEl, false, true);
+                    state.whoDropdownClicked = true;
+                    state.whoDropdownClicks++;
+                    state.whoDropdownClickedAt = Date.now();
+
+                    // Re-check synchronously in case opening mounted a <select> or popup immediately
+                    var lateNative = findAnyNativeSelectForMyself(whoLabel, whoCard);
+                    if (lateNative && selectNativeOption(lateNative).found) {
+                        state.myselfClicked = true;
+                        if (isMyselfConfirmedInDom(whoLabel, whoCard)) {
+                            state.myselfSelected = true;
+                            return makeResponse("MYSELF_SELECTED", 0, "late_native_confirmed");
+                        }
+                        return makeResponse("VERIFYING_MYSELF_SELECTION", 0, "late_native_applied");
+                    }
+                    var syncOption = findMyselfOptionInPopup(dropdownEl, whoLabel);
+                    if (syncOption) {
+                        selectPopupMyselfOption(syncOption);
+                        state.myselfClicked = true;
+                        state.myselfClicks++;
+                        if (isMyselfConfirmedInDom(whoLabel, whoCard)) {
+                            state.myselfSelected = true;
+                            return makeResponse("MYSELF_SELECTED", 0, "sync_option_confirmed");
+                        }
+                        return makeResponse("VERIFYING_MYSELF_SELECTION", 0, "sync_option_clicked", getViewportTapPoint(syncOption));
+                    }
+
+                    // If first JS click didn't open anything, ask Android WebView for a genuine isTrusted tap!
+                    if (state.whoDropdownClicks >= 2 && state.whoDropdownClicks <= 4) {
+                        triggerTapPoint = getViewportTapPoint(dropdownEl);
+                    }
+                }
+
+                // Strategy 4: Keyboard fallback (ArrowDown + Enter) after repeated opens fail to show DOM popup
+                if (state.whoDropdownClicks >= 3 && !state.keyboardTried) {
+                    state.keyboardTried = true;
+                    try { dropdownEl.focus(); } catch (e) {}
+                    dispatchKey(dropdownEl, " ", "Space", 32);
+                    dispatchKey(dropdownEl, "ArrowDown", "ArrowDown", 40);
+                    dispatchKey(dropdownEl, "Enter", "Enter", 13);
+                    if (isMyselfConfirmedInDom(whoLabel, whoCard)) {
+                        state.myselfSelected = true;
+                        return makeResponse("MYSELF_SELECTED", 0, "keyboard_confirmed");
+                    }
+                }
+
+                if (state.whoAttemptCount >= 12) {
+                    return makeResponse("WAITING_USER_MYSELF", 0, "who_dropdown_exhausted");
+                }
+                return makeResponse("DROPDOWN_OPENED_WAITING_MYSELF", 0, "who_dropdown_clicked", triggerTapPoint);
             }
 
+            if (state.whoAttemptCount >= 12) {
+                return makeResponse("WAITING_USER_MYSELF", 0, "waiting_who_dropdown_exhausted");
+            }
             return makeResponse("WAITING_BUYING_FOR_WHO", 0, "waiting_who_dropdown");
         })();
         """.trimIndent()
@@ -1378,14 +1602,20 @@ object VodafoneReserveScript {
 
             function setNativeValue(el, value) {
                 var proto = el.tagName === "TEXTAREA" ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+                var prevVal = el.value;
                 var setter = Object.getOwnPropertyDescriptor(proto, "value");
-                try { el.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) {}
+                try { el.scrollIntoView({ behavior: "auto", block: "center" }); } catch (e) {}
                 try { el.focus(); } catch (e) {}
                 if (setter && setter.set) {
                     setter.set.call(el, value);
                 } else {
                     el.value = value;
                 }
+                try {
+                    if (el._valueTracker && typeof el._valueTracker.setValue === "function") {
+                        el._valueTracker.setValue(prevVal);
+                    }
+                } catch (e) {}
                 el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
                 el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
                 el.dispatchEvent(new Event("blur", { bubbles: true, composed: true }));
@@ -1394,7 +1624,7 @@ object VodafoneReserveScript {
             function dispatchTapClick(el, shouldScroll) {
                 if (!el) return false;
                 if (shouldScroll) {
-                    try { el.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) {}
+                    try { el.scrollIntoView({ behavior: "auto", block: "center" }); } catch (e) {}
                 }
                 try {
                     if (typeof PointerEvent === "function") {
@@ -1823,9 +2053,9 @@ object VodafoneReserveScript {
                     (!firstName || state.firstNameFilled) &&
                     (!lastName || state.lastNameFilled);
                 if (!allFilled) {
-                    if (state.scrollDownCount < 4) {
+                    if (state.scrollDownCount < 5) {
                         state.scrollDownCount++;
-                        try { window.scrollBy({ top: 320, behavior: "smooth" }); } catch (e) { window.scrollBy(0, 320); }
+                        window.scrollBy(0, 480);
                     }
                     return makeResponse("WAITING_FIELDS");
                 }
@@ -1868,7 +2098,7 @@ object VodafoneReserveScript {
                 if (isRadioChecked(target)) {
                     state.paymentSelected = true;
                 } else if (!state.paymentClicked) {
-                    try { (target.clickTarget || target.radio).scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) {}
+                    try { (target.clickTarget || target.radio).scrollIntoView({ behavior: "auto", block: "center" }); } catch (e) {}
                     if (target.radio && target.radio.tagName === "INPUT" && target.radio.type === "radio") {
                         try {
                             var chkSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "checked");
@@ -1904,7 +2134,7 @@ object VodafoneReserveScript {
                 if (!consentTarget) {
                     if (state.consentScrollCount < 6) {
                         state.consentScrollCount++;
-                        try { window.scrollBy({ top: 320, behavior: "smooth" }); } catch (e) { window.scrollBy(0, 320); }
+                        window.scrollBy(0, 480);
                     }
                     return makeResponse("WAITING_CONSENT_CHECKBOX");
                 }
@@ -1912,7 +2142,7 @@ object VodafoneReserveScript {
                 if (isCheckboxChecked(consentTarget)) {
                     state.consentChecked = true;
                 } else {
-                    try { (consentTarget.box || consentTarget.clickTarget).scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) {}
+                    try { (consentTarget.box || consentTarget.clickTarget).scrollIntoView({ behavior: "auto", block: "center" }); } catch (e) {}
                     // Click first so native checkbox toggle doesn't flip a pre-set checked=true back to false
                     dispatchTapClick(consentTarget.box || consentTarget.clickTarget, false);
                     if (consentTarget.box && consentTarget.box.tagName === "INPUT" && consentTarget.box.type === "checkbox" && !consentTarget.box.checked) {
@@ -1939,7 +2169,7 @@ object VodafoneReserveScript {
             if (!goToPayBtn) {
                 if (state.consentScrollCount < 8) {
                     state.consentScrollCount++;
-                    try { window.scrollBy({ top: 320, behavior: "smooth" }); } catch (e) { window.scrollBy(0, 320); }
+                    window.scrollBy(0, 480);
                 }
                 return makeResponse("WAITING_GO_TO_PAYMENT");
             }

@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -156,6 +158,10 @@ fun LiveWebViewScreen(
     var showChooseMyselfPrompt by remember { mutableStateOf(false) }
     var showNoUsersBanner by remember { mutableStateOf(false) }
     var pickerUsers by remember { mutableStateOf<List<ReserveUserProfile>?>(null) }
+    var selectedReserveUser by remember { mutableStateOf<ReserveUserProfile?>(null) }
+    var myselfReadyForFill by remember { mutableStateOf(false) }
+    var pickerDismissedForNonce by remember { mutableLongStateOf(0L) }
+    var pendingAutoFillUser by remember { mutableStateOf<ReserveUserProfile?>(null) }
     var fillDetailsJob by remember { mutableStateOf<Job?>(null) }
     var keepScreenOn by remember { mutableStateOf(false) }
     val hostView = LocalView.current
@@ -265,6 +271,7 @@ fun LiveWebViewScreen(
             )
         ) {
             ReserveBackAction.DISMISS_USER_PICKER -> {
+                pickerDismissedForNonce = if (reserveRequestNonce > 0L) reserveRequestNonce else manualReserveNonce
                 pickerUsers = null
             }
             ReserveBackAction.WEBVIEW_GO_BACK -> {
@@ -272,6 +279,9 @@ fun LiveWebViewScreen(
                 fillDetailsJob = null
                 manualReserveNumber = null
                 manualReserveNonce = 0L
+                selectedReserveUser = null
+                myselfReadyForFill = false
+                pendingAutoFillUser = null
                 showChooseMyselfPrompt = false
                 reserveStatusText = null
                 runCatching { webView.goBack() }
@@ -281,6 +291,9 @@ fun LiveWebViewScreen(
                 fillDetailsJob = null
                 manualReserveNumber = null
                 manualReserveNonce = 0L
+                selectedReserveUser = null
+                myselfReadyForFill = false
+                pendingAutoFillUser = null
                 showChooseMyselfPrompt = false
                 onExitReserveFlow()
             }
@@ -335,17 +348,25 @@ fun LiveWebViewScreen(
         }
 
         isReserveRunnerActive = true
+        showChooseMyselfPrompt = false
+        showNoUsersBanner = false
+        selectedReserveUser = null
+        myselfReadyForFill = false
+        pendingAutoFillUser = null
         var finished = false
+        var myselfConfirmed = false
         var lineNotFoundAborted = false
+        var buyerPromptAttempted = false
         var notFoundConsecutive = 0
         var cardEverClicked = false
         var lineButtonClicked = false
         var planEverClicked = false
         var whoDropdownOpened = false
+        var lastRealTapAtMs = 0L
         var resumeStage = VodafoneReserveScript.STAGE_START
         var attempt = 0
         try {
-            while (attempt < 90 && !finished && webViewAlive && currentPageTrusted) {
+            while (attempt < 150 && !finished && webViewAlive && currentPageTrusted) {
                 attempt += 1
                 val js = VodafoneReserveScript.buildReserveNumberJs(
                     phoneNumber = numberToReserve,
@@ -361,7 +382,7 @@ fun LiveWebViewScreen(
                         if (cont.isActive) cont.resumeWith(Result.success(null))
                     }
                 }
-                var nextDelayMs = 600L
+                var nextDelayMs = 180L
                 if (rawResult != null && rawResult != "null") {
                     val parsed = runCatching {
                         val unquoted = JSONObject("{\"v\":$rawResult}").getString("v")
@@ -371,6 +392,16 @@ fun LiveWebViewScreen(
                     val remainingMs = parsed?.optLong("remainingMs", 0L) ?: 0L
                     if (parsed?.optBoolean("cardClicked") == true) {
                         cardEverClicked = true
+                        // Open buyer picker in parallel once line existence is confirmed, so the user
+                        // only picks who buys the line with zero idle wait!
+                        if (!buyerPromptAttempted && selectedReserveUser == null && pickerUsers == null && pickerDismissedForNonce != activeNonce) {
+                            buyerPromptAttempted = true
+                            val users = loadReserveUsers?.invoke() ?: usersStore.loadUsers()
+                            when {
+                                users.size == 1 -> selectedReserveUser = users.first()
+                                users.size > 1 -> pickerUsers = users
+                            }
+                        }
                     }
                     if (parsed?.optBoolean("buttonClicked") == true) {
                         lineButtonClicked = true
@@ -385,39 +416,87 @@ fun LiveWebViewScreen(
                     if (parsed?.optBoolean("whoDropdownClicked") == true) {
                         whoDropdownOpened = true
                     }
+                    // Dispatch genuine OS-level isTrusted MotionEvent tap if JS requests it
+                    if (parsed?.optBoolean("needsRealTap") == true && webViewAlive) {
+                        val nowMs = SystemClock.uptimeMillis()
+                        if (nowMs - lastRealTapAtMs >= 160L) {
+                            lastRealTapAtMs = nowMs
+                            val tapX = parsed.optDouble("tapX", -1.0).toFloat()
+                            val tapY = parsed.optDouble("tapY", -1.0).toFloat()
+                            val vpW = parsed.optDouble("viewportW", 0.0).toFloat()
+                            val vpH = parsed.optDouble("viewportH", 0.0).toFloat()
+                            dispatchRealWebViewTap(webView, tapX, tapY, vpW, vpH)
+                        }
+                    }
                     when (status) {
                         "LINE_NOT_FOUND" -> {
                             notFoundConsecutive += 1
                             reserveStatusText = null
-                            val maxNotFound = if (isManual) 2 else 6
+                            val maxNotFound = if (isManual) 3 else 10
                             if (!cardEverClicked && notFoundConsecutive >= maxNotFound) {
                                 lineNotFoundAborted = true
                                 break
                             }
-                            nextDelayMs = 600L
+                            nextDelayMs = 220L
                         }
                         "INPUT_FILLED_WAITING_CARD" -> {
                             notFoundConsecutive = 0
-                            // Keep badge hidden until the line card is actually confirmed & clicked.
                             reserveStatusText = null
-                            nextDelayMs = 650L
+                            nextDelayMs = 180L
                         }
                         "CARD_CLICKED_WAITING_DELAY" -> {
                             notFoundConsecutive = 0
-                            reserveStatusText = "تم اختيار الخط $numberToReserve • انتظار ثانيتين…"
-                            nextDelayMs = remainingMs.coerceIn(100L, VodafoneReserveScript.POST_CARD_CLICK_DELAY_MS) + 60L
+                            reserveStatusText = selectedReserveUser?.let {
+                                "تم اختيار الخط $numberToReserve لـ ${it.fullName}…"
+                            } ?: "تم اختيار الخط $numberToReserve • جاري المتابعة…"
+                            nextDelayMs = remainingMs.coerceIn(50L, VodafoneReserveScript.POST_CARD_CLICK_DELAY_MS) + 25L
                         }
                         "WAITING_BOTTOM_BUTTON" -> {
-                            reserveStatusText = "جاري الضغط على «إختر هذا الخط» أسفل الصفحة…"
-                            nextDelayMs = 450L
+                            reserveStatusText = "جاري الضغط على «إختر هذا الخط»…"
+                            nextDelayMs = 150L
                         }
                         "LINE_CHOSEN_WAITING_PLAN", "WAITING_PLAN_BUTTON" -> {
-                            reserveStatusText = "تم اختيار الخط $numberToReserve • بانتظار زر «إختار باقة»…"
-                            nextDelayMs = 650L
+                            reserveStatusText = "تم اختيار الخط • جاري اختيار الباقة…"
+                            nextDelayMs = 180L
                         }
                         "PLAN_CLICKED_WAITING_SUMMARY", "WAITING_BUYING_FOR_WHO" -> {
-                            reserveStatusText = "تم اختيار الباقة • جاري الوصول إلى «بتشتري لمين؟»…"
-                            nextDelayMs = 650L
+                            reserveStatusText = "تم اختيار الباقة • جاري اختيار «لنفسي» تلقائياً…"
+                            nextDelayMs = 180L
+                        }
+                        "DROPDOWN_OPENED_WAITING_MYSELF", "VERIFYING_MYSELF_SELECTION" -> {
+                            reserveStatusText = "جاري اختيار «لنفسي» تلقائياً…"
+                            nextDelayMs = 110L
+                        }
+                        "MYSELF_SELECTED", "DONE" -> {
+                            finished = true
+                            myselfConfirmed = true
+                            myselfReadyForFill = true
+                            showChooseMyselfPrompt = false
+                            val chosen = selectedReserveUser
+                            if (chosen != null) {
+                                reserveStatusText = "تم اختيار «لنفسي» • جاري إدخال بيانات ${chosen.fullName}…"
+                                pendingAutoFillUser = chosen
+                            } else {
+                                val users = loadReserveUsers?.invoke() ?: usersStore.loadUsers()
+                                when {
+                                    users.isEmpty() -> {
+                                        reserveStatusText = null
+                                        showNoUsersBanner = true
+                                    }
+                                    users.size == 1 -> {
+                                        val single = users.first()
+                                        selectedReserveUser = single
+                                        reserveStatusText = "تم اختيار «لنفسي» • جاري إدخال بيانات ${single.fullName}…"
+                                        pendingAutoFillUser = single
+                                    }
+                                    else -> {
+                                        showNoUsersBanner = false
+                                        pickerUsers = users
+                                        reserveStatusText = "تم اختيار «لنفسي» • اختر المستخدم لشراء الخط"
+                                    }
+                                }
+                            }
+                            break
                         }
                         "WAITING_USER_MYSELF" -> {
                             finished = true
@@ -426,16 +505,6 @@ fun LiveWebViewScreen(
                             showChooseMyselfPrompt = true
                             break
                         }
-                        "DONE" -> {
-                            finished = true
-                            reserveStatusText = "تم تجهيز $numberToReserve"
-                            break
-                        }
-                    }
-                    if (parsed?.optBoolean("whoDropdownClicked") == true && status == "WAITING_USER_MYSELF") {
-                        finished = true
-                        showChooseMyselfPrompt = true
-                        break
                     }
                 }
                 delay(nextDelayMs)
@@ -457,7 +526,7 @@ fun LiveWebViewScreen(
                 lastProgrammaticReserveDigits = null
             }
         }
-        if (!finished) {
+        if (!finished && !myselfConfirmed) {
             reserveStatusText = when {
                 whoDropdownOpened -> {
                     showChooseMyselfPrompt = true
@@ -465,14 +534,16 @@ fun LiveWebViewScreen(
                 }
                 planEverClicked -> {
                     showChooseMyselfPrompt = true
-                    "تم اختيار الباقة • انزل إلى «بتشتري لمين؟» واختر «لنفسي» ثم اضغط «إتمام العملية»"
+                    "تم اختيار الباقة • اختر «لنفسي» ثم اضغط «إتمام العملية»"
                 }
                 lineButtonClicked -> "تم اختيار $numberToReserve • اضغط «إختار باقة» عند ظهورها"
                 cardEverClicked -> "تم اختيار الخط $numberToReserve • اضغط «إختر هذا الخط» أسفل الصفحة"
                 else -> null
             }
         }
-        reserveClearToken += 1
+        if (!myselfConfirmed) {
+            reserveClearToken += 1
+        }
         if (isExternal) {
             onReserveHandled()
         }
@@ -507,7 +578,7 @@ fun LiveWebViewScreen(
         var pendingSinceMs = 0L
 
         while (webViewAlive && currentPageTrusted && !isLoading) {
-            delay(500L)
+            delay(250L)
             val rawResult = kotlinx.coroutines.suspendCancellableCoroutine<String?> { cont ->
                 runCatching {
                     webView.evaluateJavascript(detectJs) { res ->
@@ -598,8 +669,9 @@ fun LiveWebViewScreen(
             var consentDone = false
             var goToPaymentDone = false
             var attempt = 0
-            while (attempt < 60 && !goToPaymentDone && webViewAlive && currentPageTrusted) {
+            while (attempt < 150 && !goToPaymentDone && webViewAlive && currentPageTrusted) {
                 attempt += 1
+                var nextFillDelayMs = 150L
                 val rawResult = kotlinx.coroutines.suspendCancellableCoroutine<String?> { cont ->
                     runCatching {
                         webView.evaluateJavascript(js) { res ->
@@ -625,24 +697,31 @@ fun LiveWebViewScreen(
                     when (parsed?.optString("status").orEmpty()) {
                         "WAITING_FIELDS" -> {
                             reserveStatusText = "جاري إدخال بيانات ${user.fullName}…"
+                            nextFillDelayMs = 160L
                         }
                         "FIELDS_FILLED_WAITING_NEXT" -> {
-                            reserveStatusText = "تم إدخال بيانات ${user.fullName} • انتظار لحظة ثم الضغط على «التالي»…"
+                            reserveStatusText = "تم إدخال بيانات ${user.fullName} • جاري الضغط على «التالي»…"
+                            nextFillDelayMs = 120L
                         }
                         "NEXT_CLICKED_WAITING_PAYMENT", "WAITING_PAYMENT_SECTION" -> {
                             reserveStatusText = "تم الضغط على «التالي» • بانتظار «بيانات دعم الدفع»…"
+                            nextFillDelayMs = 170L
                         }
                         "VERIFYING_PAYMENT_OPTION" -> {
                             reserveStatusText = "جاري اختيار «${user.paymentProofOption.label}»…"
+                            nextFillDelayMs = 110L
                         }
                         "WAITING_CONSENT_CHECKBOX" -> {
                             reserveStatusText = "تم اختيار «${user.paymentProofOption.label}» • جاري تحديد مربع الموافقة…"
+                            nextFillDelayMs = 130L
                         }
                         "VERIFYING_CONSENT_CHECKBOX" -> {
                             reserveStatusText = "جاري التحقق من تحديد مربع الموافقة…"
+                            nextFillDelayMs = 100L
                         }
                         "WAITING_GO_TO_PAYMENT" -> {
                             reserveStatusText = "تمت الموافقة • جاري الضغط على «الذهاب للدفع»…"
+                            nextFillDelayMs = 130L
                         }
                         "DONE" -> {
                             goToPaymentDone = true
@@ -650,7 +729,7 @@ fun LiveWebViewScreen(
                         }
                     }
                 }
-                delay(600L)
+                delay(nextFillDelayMs)
             }
             reserveStatusText = when {
                 goToPaymentDone -> "تم إدخال بيانات ${user.fullName} والضغط على «الذهاب للدفع»"
@@ -663,6 +742,12 @@ fun LiveWebViewScreen(
             }
             reserveClearToken += 1
         }
+    }
+
+    LaunchedEffect(pendingAutoFillUser) {
+        val user = pendingAutoFillUser ?: return@LaunchedEffect
+        pendingAutoFillUser = null
+        startFillingUserDetails(user)
     }
 
     LaunchedEffect(reserveClearToken) {
@@ -1052,7 +1137,10 @@ fun LiveWebViewScreen(
 
         pickerUsers?.let { candidates ->
             AlertDialog(
-                onDismissRequest = { pickerUsers = null },
+                onDismissRequest = {
+                    pickerDismissedForNonce = if (reserveRequestNonce > 0L) reserveRequestNonce else manualReserveNonce
+                    pickerUsers = null
+                },
                 title = { Text("اختر المستخدم لشراء الخط") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1060,7 +1148,12 @@ fun LiveWebViewScreen(
                             Surface(
                                 onClick = {
                                     pickerUsers = null
-                                    startFillingUserDetails(user)
+                                    selectedReserveUser = user
+                                    if (myselfReadyForFill || !isReserveRunnerActive) {
+                                        startFillingUserDetails(user)
+                                    } else {
+                                        reserveStatusText = "سيتم إدخال بيانات ${user.fullName} فور اختيار «لنفسي»…"
+                                    }
                                 },
                                 shape = MaterialTheme.shapes.medium,
                                 color = colorScheme.surfaceVariant.copy(alpha = 0.45f),
@@ -1108,7 +1201,10 @@ fun LiveWebViewScreen(
                 confirmButton = {},
                 dismissButton = {
                     TextButton(
-                        onClick = { pickerUsers = null },
+                        onClick = {
+                            pickerDismissedForNonce = if (reserveRequestNonce > 0L) reserveRequestNonce else manualReserveNonce
+                            pickerUsers = null
+                        },
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Text("إلغاء")
@@ -1266,3 +1362,38 @@ internal fun shouldStartManualReserve(
     noNumbers: Boolean,
     counterValue: Int,
 ): Boolean = hasMatchingLine && !noNumbers && counterValue != 0
+
+private fun dispatchRealWebViewTap(
+    webView: WebView,
+    cssX: Float,
+    cssY: Float,
+    viewportW: Float,
+    viewportH: Float,
+) {
+    if (cssX < 0f || cssY < 0f || viewportW <= 0f || viewportH <= 0f) return
+    val viewW = webView.width.toFloat()
+    val viewH = webView.height.toFloat()
+    if (viewW <= 0f || viewH <= 0f) return
+    val tapX = ((cssX / viewportW) * viewW).coerceIn(1f, (viewW - 1f).coerceAtLeast(1f))
+    val tapY = ((cssY / viewportH) * viewH).coerceIn(1f, (viewH - 1f).coerceAtLeast(1f))
+    val downTime = SystemClock.uptimeMillis()
+    runCatching {
+        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, tapX, tapY, 0)
+        try {
+            webView.dispatchTouchEvent(down)
+        } finally {
+            down.recycle()
+        }
+        webView.postDelayed({
+            runCatching {
+                val upTime = SystemClock.uptimeMillis()
+                val up = MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, tapX, tapY, 0)
+                try {
+                    webView.dispatchTouchEvent(up)
+                } finally {
+                    up.recycle()
+                }
+            }
+        }, 45L)
+    }
+}
