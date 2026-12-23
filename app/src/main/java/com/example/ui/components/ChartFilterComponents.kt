@@ -114,6 +114,8 @@ internal fun CustomChartFilterDialog(
     validSnapshots: List<MonitorSnapshotEntity>,
     lastKnownCount: Long?,
     lastCheckTimestampMs: Long?,
+    minAlertDelta: Long,
+    excludedSurgeTimestampsMs: Set<Long>,
     accentColor: Color,
     onDismiss: () -> Unit,
     onApply: (CustomChartFilter) -> Unit,
@@ -125,7 +127,16 @@ internal fun CustomChartFilterDialog(
 
     val parsedValue = valueInput.trim().toIntOrNull()
     val isValidValue = parsedValue != null && parsedValue in 1..selectedUnit.maxValue
-    val previewCount = remember(selectedUnit, parsedValue, isValidValue, validSnapshots, lastKnownCount, lastCheckTimestampMs) {
+    val previewCount = remember(
+        selectedUnit,
+        parsedValue,
+        isValidValue,
+        validSnapshots,
+        lastKnownCount,
+        lastCheckTimestampMs,
+        minAlertDelta,
+        excludedSurgeTimestampsMs,
+    ) {
         if (parsedValue == null || parsedValue !in 1..selectedUnit.maxValue) {
             null
         } else {
@@ -135,6 +146,8 @@ internal fun CustomChartFilterDialog(
                 lastCheckTimestampMs = lastCheckTimestampMs,
                 window = ChartTimeWindow.CUSTOM,
                 customFilter = CustomChartFilter(unit = selectedUnit, value = parsedValue),
+                minAlertDelta = minAlertDelta,
+                excludedSurgeTimestampsMs = excludedSurgeTimestampsMs,
             ).size
         }
     }

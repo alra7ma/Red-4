@@ -118,11 +118,11 @@ fun DashboardScreen(
         runCatching { ChartTimeWindow.valueOf(selectedChartWindowName) }
             .getOrDefault(ChartTimeWindow.ALL)
     }
-    var customFilterUnitName by rememberSaveable { mutableStateOf(CustomChartFilterUnit.HOURS.name) }
-    var customFilterValue by rememberSaveable { mutableIntStateOf(6) }
+    var customFilterUnitName by rememberSaveable { mutableStateOf(CustomChartFilterUnit.LARGE_INCREASES.name) }
+    var customFilterValue by rememberSaveable { mutableIntStateOf(1) }
     val customChartFilter = remember(customFilterUnitName, customFilterValue) {
         val unit = runCatching { CustomChartFilterUnit.valueOf(customFilterUnitName) }
-            .getOrDefault(CustomChartFilterUnit.HOURS)
+            .getOrDefault(CustomChartFilterUnit.LARGE_INCREASES)
         CustomChartFilter(unit = unit, value = customFilterValue).clamped()
     }
     var hideChartDots by rememberSaveable { mutableStateOf(true) }

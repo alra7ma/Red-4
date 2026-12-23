@@ -855,19 +855,47 @@ class MonitorRepository(
     }
 
     suspend fun deleteAllCleanupSnapshotsByCounterKey(counterKey: String): Int = stateWriteMutex.withLock {
-        val latestId = snapshotDao.getLatestSnapshotIdByCounterKey(counterKey) ?: return@withLock 0
+        var totalDeleted = 0
         val rawPrefs = settingsStore.rawDataFlow.first()
-        val currentStats = settingsStore.readCounterStats(rawPrefs, counterKey)
-        val deletedCount = snapshotDao.deleteAllCleanupByCounterKey(counterKey, latestId)
-        if (deletedCount > 0) {
+        var currentStats = settingsStore.readCounterStats(rawPrefs, counterKey)
+        var recalculatedOnce = false
+
+        while (true) {
+            val latestId = snapshotDao.getLatestSnapshotIdByCounterKey(counterKey) ?: break
+            val deletedCount = snapshotDao.deleteAllCleanupByCounterKey(counterKey, latestId)
+            if (deletedCount == 0) {
+                if (recalculatedOnce) break
+                val remaining = snapshotDao.getAllByCounterKeyAscOnce(counterKey)
+                val pending = MonitorChainAnalytics.computeActiveCounterMetrics(remaining)
+                if (pending.unchangedCount == 0 &&
+                    pending.errorCount == 0 &&
+                    pending.smallIncreasesCount == 0
+                ) {
+                    break
+                }
+                recalculateCounterChainAndStatsLocked(
+                    counterKey = counterKey,
+                    currentStats = currentStats,
+                    deletedTimestampMs = null,
+                )
+                currentStats = settingsStore.readCounterStats(settingsStore.rawDataFlow.first(), counterKey)
+                recalculatedOnce = true
+                continue
+            }
+            totalDeleted += deletedCount
             recalculateCounterChainAndStatsLocked(
                 counterKey = counterKey,
                 currentStats = currentStats,
                 deletedTimestampMs = null,
             )
+            currentStats = settingsStore.readCounterStats(settingsStore.rawDataFlow.first(), counterKey)
+            recalculatedOnce = true
+        }
+
+        if (totalDeleted > 0) {
             onStateChanged()
         }
-        deletedCount
+        totalDeleted
     }
 
     suspend fun deleteSnapshotById(snapshotId: Long): Boolean = stateWriteMutex.withLock {

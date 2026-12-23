@@ -471,4 +471,62 @@ class ExampleRobolectricTest {
 
         db.close()
     }
+
+    @Test
+    fun `deleteAllCleanupSnapshotsByCounterKey repeats passes until all three cleanup counts reach zero`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val settings = SettingsDataStore(context)
+        val dao = db.monitorSnapshotDao()
+        val repo = MonitorRepository(
+            snapshotDao = dao,
+            settingsStore = settings,
+            counterFetcher = object : CounterFetcher {
+                override suspend fun fetchCounter(url: String, customSelector: String): FetchCounterResult =
+                    FetchCounterResult.Failure("unused")
+            },
+            notificationHelper = NotificationHelper(context),
+        )
+
+        val t0 = 1_700_000_000_000L
+        fun snap(step: Long, prev: Long?, count: Long?, delta: Long, dir: ChangeDirection) =
+            com.example.data.local.MonitorSnapshotEntity(
+                monitorPreset = MonitorPreset.VODAFONE_RED,
+                counterKey = com.example.model.MonitorTarget.KEY_RED,
+                timestampMs = t0 + step * 60_000L,
+                previousCount = prev,
+                currentCount = count,
+                delta = delta,
+                direction = dir,
+                rawCounterText = count?.toString().orEmpty(),
+                extractionSource = "DOM",
+            )
+
+        dao.insertSnapshots(
+            listOf(
+                snap(1L, null, 100L, 0L, ChangeDirection.BASELINE),
+                snap(2L, 100L, 104L, 4L, ChangeDirection.INCREASED),   // pass 1 small increase
+                snap(3L, 104L, 100L, -4L, ChangeDirection.DECREASED),  // becomes UNCHANGED on pass 2
+                snap(4L, 100L, 100L, 0L, ChangeDirection.UNCHANGED),   // pass 1 unchanged
+                snap(5L, 100L, null, 0L, ChangeDirection.ERROR),       // pass 1 error
+                snap(6L, 100L, 106L, 6L, ChangeDirection.INCREASED),   // pass 1 small increase
+                snap(7L, 106L, 100L, -6L, ChangeDirection.DECREASED),  // becomes UNCHANGED on pass 2
+                snap(8L, 100L, 900L, 800L, ChangeDirection.INCREASED), // latest real reading (kept)
+            ),
+        )
+
+        val deletedTotal = repo.deleteAllCleanupSnapshotsByCounterKey(com.example.model.MonitorTarget.KEY_RED)
+        org.junit.Assert.assertTrue("Expected multi-pass deletions", deletedTotal >= 6)
+
+        val remaining = dao.getAllByCounterKeyAscOnce(com.example.model.MonitorTarget.KEY_RED)
+        val metrics = MonitorRepository.computeActiveCounterMetrics(remaining)
+        assertEquals(0, metrics.unchangedCount)
+        assertEquals(0, metrics.errorCount)
+        assertEquals(0, metrics.smallIncreasesCount)
+        assertEquals(listOf(100L, 900L), remaining.mapNotNull { it.currentCount })
+
+        db.close()
+    }
 }

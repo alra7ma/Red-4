@@ -22,6 +22,7 @@
     <string name="hero_quiet_active_chip">كتم النوم</string>
 
     <!-- Stats -->
+    <string name="stat_last_change">آخر زيادة أو نقص</string>
     <string name="stat_last_increase">آخر زيادة</string>
     <string name="stat_decreased_since_sudden">مقدار الزيادة الأخيرة وكم نقصت</string>
     <string name="stat_last_check">آخر فحص</string>
@@ -36,9 +37,9 @@
     <string name="chart_day_dividers">فواصل الأيام</string>
     <string name="chart_sudden_increase">ضخ مفاجئ</string>
     <string name="chart_custom_title">تخصيص عرض المخطط</string>
-    <string name="chart_custom_subtitle">اختر نطاق العرض حسب عدد الأيام أو الساعات أو عدد القراءات.</string>
+    <string name="chart_custom_subtitle">اختر نطاق العرض حسب عدد القراءات أو الأيام أو عدد الزيادات الكبيرة.</string>
     <string name="chart_custom_unit_days">الأيام</string>
-    <string name="chart_custom_unit_hours">الساعات</string>
+    <string name="chart_custom_unit_large_increases">زيادة كبيرة</string>
     <string name="chart_custom_unit_readings">عدد القراءات</string>
     <string name="chart_custom_value_label">القيمة</string>
     <string name="chart_custom_apply">تطبيق</string>

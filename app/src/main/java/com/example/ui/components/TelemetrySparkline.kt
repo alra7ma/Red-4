@@ -68,23 +68,23 @@ enum class CustomChartFilterUnit(
     DAYS(
         labelRes = R.string.chart_custom_unit_days,
         maxValue = 365,
-        presets = listOf(1, 2, 3, 7, 14, 30),
+        presets = listOf(1, 2, 3, 5, 7, 10, 15, 20),
     ),
-    HOURS(
-        labelRes = R.string.chart_custom_unit_hours,
-        maxValue = 8760,
-        presets = listOf(2, 6, 12, 36, 48, 72),
+    LARGE_INCREASES(
+        labelRes = R.string.chart_custom_unit_large_increases,
+        maxValue = 10,
+        presets = listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
     ),
     READINGS(
         labelRes = R.string.chart_custom_unit_readings,
         maxValue = 10_000,
-        presets = listOf(10, 30, 50, 100, 200, 500),
+        presets = listOf(5, 10, 20, 50, 100, 150, 250, 500, 750, 1000),
     ),
 }
 
 data class CustomChartFilter(
-    val unit: CustomChartFilterUnit = CustomChartFilterUnit.HOURS,
-    val value: Int = 6,
+    val unit: CustomChartFilterUnit = CustomChartFilterUnit.LARGE_INCREASES,
+    val value: Int = 1,
 ) {
     fun clamped(): CustomChartFilter = copy(value = value.coerceIn(1, unit.maxValue))
 
@@ -93,16 +93,16 @@ data class CustomChartFilter(
         val numStr = CountFormatter.formatCount(safeVal.toLong())
         return when (unit) {
             CustomChartFilterUnit.DAYS -> when (safeVal) {
-                1 -> "يوم"
+                1 -> "يوم واحد"
                 2 -> "يومان"
                 in 3..10 -> "$numStr أيام"
                 else -> "$numStr يوماً"
             }
-            CustomChartFilterUnit.HOURS -> when (safeVal) {
-                1 -> "ساعة"
-                2 -> "ساعتان"
-                in 3..10 -> "$numStr ساعات"
-                else -> "$numStr ساعة"
+            CustomChartFilterUnit.LARGE_INCREASES -> when (safeVal) {
+                1 -> "زيادة واحدة"
+                2 -> "زيادتان"
+                in 3..10 -> "$numStr زيادات"
+                else -> "$numStr زيادة"
             }
             CustomChartFilterUnit.READINGS -> when (safeVal) {
                 1 -> "قراءة واحدة"
@@ -283,6 +283,8 @@ fun TelemetrySparklineCard(
             validSnapshots = validSnapshots,
             lastKnownCount = lastKnownCount,
             lastCheckTimestampMs = lastCheckTimestampMs,
+            minAlertDelta = minAlertDelta,
+            excludedSurgeTimestampsMs = excludedSurgeTimestampsMs,
             accentColor = accentColor,
             onDismiss = { showCustomFilterDialog = false },
             onApply = { updatedFilter ->
@@ -571,6 +573,26 @@ fun TelemetrySparklineCard(
                     )
                 }
 
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    PrecisionTelemetryCanvas(
+                        points = chartPoints,
+                        bounds = bounds,
+                        plotStyle = ChartPlotStyle.LINEAR,
+                        hideDots = activeHideDots,
+                        showDayDividers = activeShowDayDividers,
+                        accentColor = accentColor,
+                        minAlertDelta = minAlertDelta,
+                        selectedIndex = safeSelectedIndex,
+                        viewport = zoomViewport,
+                        canvasHeight = animatedCanvasHeight,
+                        xTickCount = DEFAULT_X_AXIS_COLUMNS,
+                        onSelectIndex = { selectedIndex = it },
+                        onViewportChange = { zoomViewport = it },
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
                 ChartZoomControlBar(
                     viewport = zoomViewport,
                     isExpanded = isChartExpanded,
@@ -596,25 +618,6 @@ fun TelemetrySparklineCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    PrecisionTelemetryCanvas(
-                        points = chartPoints,
-                        bounds = bounds,
-                        plotStyle = ChartPlotStyle.LINEAR,
-                        hideDots = activeHideDots,
-                        showDayDividers = activeShowDayDividers,
-                        accentColor = accentColor,
-                        minAlertDelta = minAlertDelta,
-                        selectedIndex = safeSelectedIndex,
-                        viewport = zoomViewport,
-                        canvasHeight = animatedCanvasHeight,
-                        xTickCount = DEFAULT_X_AXIS_COLUMNS,
-                        onSelectIndex = { selectedIndex = it },
-                        onViewportChange = { zoomViewport = it },
-                    )
-                }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -636,13 +639,14 @@ fun TelemetrySparklineCard(
     }
 }
 
-internal fun findLastSuddenSurgeIndex(
+internal fun findSuddenSurgeIndices(
     sorted: List<MonitorSnapshotEntity>,
     minAlertDelta: Long = MonitorTarget.INCREASE_ALERT_MIN_DELTA.toLong(),
     excludedSurgeTimestampsMs: Set<Long> = emptySet(),
-): Int {
+): List<Int> {
     val safeThreshold = minAlertDelta.coerceAtLeast(1L)
-    return sorted.indexOfLast { snap ->
+    return sorted.indices.filter { idx ->
+        val snap = sorted[idx]
         !snap.isZeroBaselineAnchor() &&
             snap.timestampMs !in excludedSurgeTimestampsMs &&
             (snap.currentCount ?: 0L) >= MonitorTarget.MIN_VALID_COUNT &&
@@ -652,6 +656,16 @@ internal fun findLastSuddenSurgeIndex(
             snap.delta >= safeThreshold
     }
 }
+
+internal fun findLastSuddenSurgeIndex(
+    sorted: List<MonitorSnapshotEntity>,
+    minAlertDelta: Long = MonitorTarget.INCREASE_ALERT_MIN_DELTA.toLong(),
+    excludedSurgeTimestampsMs: Set<Long> = emptySet(),
+): Int = findSuddenSurgeIndices(
+    sorted = sorted,
+    minAlertDelta = minAlertDelta,
+    excludedSurgeTimestampsMs = excludedSurgeTimestampsMs,
+).lastOrNull() ?: -1
 
 private fun filterSnapshotsByWindow(
     sorted: List<MonitorSnapshotEntity>,
@@ -682,8 +696,19 @@ private fun filterSnapshotsByWindow(
             when (customFilter.unit) {
                 CustomChartFilterUnit.DAYS ->
                     filterSinceWithAnchor(sorted, nowMs - safeVal.toLong() * 24L * 3600_000L)
-                CustomChartFilterUnit.HOURS ->
-                    filterSinceWithAnchor(sorted, nowMs - safeVal.toLong() * 3600_000L)
+                CustomChartFilterUnit.LARGE_INCREASES -> {
+                    val surgeIndices = findSuddenSurgeIndices(
+                        sorted = sorted,
+                        minAlertDelta = minAlertDelta,
+                        excludedSurgeTimestampsMs = excludedSurgeTimestampsMs,
+                    )
+                    if (surgeIndices.size < safeVal) {
+                        sorted
+                    } else {
+                        val targetIdx = surgeIndices[surgeIndices.size - safeVal]
+                        sorted.subList(targetIdx, sorted.size)
+                    }
+                }
                 CustomChartFilterUnit.READINGS ->
                     sorted.takeLast(safeVal)
             }

@@ -241,6 +241,20 @@ object TimeFormatter {
         else -> "${formatArabicNumber(hours)} ساعة"
     }
 
+    private fun formatArabicMinuteUnit(minutes: Long): String = when {
+        minutes == 1L -> "دقيقة"
+        minutes == 2L -> "دقيقتين"
+        minutes in 3L..10L -> "${formatArabicNumber(minutes)} دقائق"
+        else -> "${formatArabicNumber(minutes)} دقيقة"
+    }
+
+    private fun formatArabicSecondUnit(seconds: Long): String = when {
+        seconds == 1L -> "ثانية"
+        seconds == 2L -> "ثانيتين"
+        seconds in 3L..10L -> "${formatArabicNumber(seconds)} ثوانٍ"
+        else -> "${formatArabicNumber(seconds)} ثانية"
+    }
+
     /**
      * Elapsed Arabic label for the «آخر زيادة» dashboard card:
      * - < 60s: منذ X ثانية
@@ -268,6 +282,27 @@ object TimeFormatter {
             "منذ $dayPart"
         } else {
             "منذ $dayPart و${formatArabicHourUnit(remHours)}"
+        }
+    }
+
+    /**
+     * Elapsed Arabic label for the «آخر زيادة أو نقص» dashboard card:
+     * - < 60s: منذ X ثانية
+     * - >= 60s: منذ X دقيقة وY ثانية (or منذ X دقيقة when remaining seconds == 0)
+     */
+    fun formatArabicElapsedForChange(
+        timestampMs: Long,
+        nowMs: Long = System.currentTimeMillis(),
+    ): String {
+        val totalSeconds = ((nowMs - timestampMs).coerceAtLeast(0L)) / 1000L
+        if (totalSeconds < 60L) return formatArabicSecondsPhrase(totalSeconds)
+        val totalMinutes = totalSeconds / 60L
+        val remSeconds = totalSeconds % 60L
+        val minPart = formatArabicMinuteUnit(totalMinutes)
+        return if (remSeconds == 0L) {
+            "منذ $minPart"
+        } else {
+            "منذ $minPart و${formatArabicSecondUnit(remSeconds)}"
         }
     }
 

@@ -114,6 +114,10 @@ rm -f "$TMPKS"
 - **شريط أزرار الفلتر (`TelemetrySparkline.kt` + `ChartFilterComponents.kt`):**
   - الصف الأول: `الكل` (`ALL`) • `آخر 24 ساعة` (`LAST_24H`) • `آخر زيادة` (`SINCE_LAST_SURGE` — تم تغيير الاسم من «منذ آخر زيادة» وتبديل موقعه مع «مخصص»).
   - الصف الثاني: `مخصص` (`CUSTOM` — بدون أيقونة) • `بدون نقاط` (`chart_toggle_hide_dots` — بدون أيقونة) • `فواصل الأيام` (`chart_toggle_day_dividers` — بلون أخضر زمردي `SignalEmerald`).
+  - نافذة **`مخصص`** (`CustomChartFilterDialog`) تدعم ثلاث وحدات:
+    - **الأيام (`DAYS`):** `1, 2, 3, 5, 7, 10, 15, 20` (يوم واحد، يومان، 3، 5، 7، 10، 15، 20).
+    - **زيادة كبيرة (`LARGE_INCREASES` — بدلاً من الساعات):** `1` إلى `10` لعرض المخطط بدءاً من الزيادة الكبيرة رقم `N` من الأحدث (مع تمرير `minAlertDelta` و`excludedSurgeTimestampsMs` لضمان مطابقة عدد القراءات المعايَنة داخل النافذة).
+    - **عدد القراءات (`READINGS`):** `5, 10, 20, 50, 100, 150, 250, 500, 750, 1000`.
   - زر `فواصل الأيام` يُظهر/يُخفي الخطوط الخضراء الفاصلة بين الأيام على الرسم البياني العادي وفي وضع ملء الشاشة (`FullscreenChartDialog.kt` / `TelemetryChartCanvas.kt`).
   - جميع الأزرار مبنية بمكون `CenteredChartChip` موحّد بارتفاع لمس لا يقل عن `48.dp`.
 
@@ -312,6 +316,20 @@ if [ ! -f debug.keystore ]; then base64 -d debug.keystore.base64 > debug.keystor
 ---
 
 ## 8. سجل التغييرات التفصيلي (Changelog)
+
+### 2026-12-23
+- **تحديث خيارات نافذة «مخصص» في الرسم البياني (`TelemetrySparkline.kt` و`ChartFilterComponents.kt` و`DashboardScreen.kt` و`strings.xml` و`ExampleUnitTest.kt`):**
+  - استبدال وحدة **«الساعات»** بوحدة **«زيادة كبيرة»** (`CustomChartFilterUnit.LARGE_INCREASES`، الافتراضي الجديد بقيمة `1`) مع اختيارات `1` إلى `10` (`maxValue = 10`) لعرض القراءات بدءاً من الزيادة الكبيرة رقم `N` من الأحدث، وإعادة استخدام الدالة الجديدة `findSuddenSurgeIndices(...)` لضمان تطابق المنطق مع زر «آخر زيادة».
+  - تحديث اختيارات **«الأيام»** إلى: `1, 2, 3, 5, 7, 10, 15, 20` مع تنسيق `يوم واحد` للرقم `1`.
+  - تحديث اختيارات **«عدد القراءات»** إلى: `5, 10, 20, 50, 100, 150, 250, 500, 750, 1000`.
+  - تمرير `minAlertDelta` و`excludedSurgeTimestampsMs` إلى `CustomChartFilterDialog` لتطابق المعاينة (`المطابق حالياً: ... قراءة`) مع المخطط الفعلي، وتحديث الاختبارات الوحدوية لتغطية `LARGE_INCREASES` وقوائم الاختيارات الجديدة.
+- **جعل زر «حذف الكل» ينفّذ التنظيف بشكل متكرر حتى تتصفر الأزرار الثلاثة (الزيادات - الأخطاء - الثابت) (`MonitorRepository.kt` و`ExampleRobolectricTest.kt`):**
+  - تحويل `deleteAllCleanupSnapshotsByCounterKey(...)` من تمريرة واحدة إلى حلقة متعددة التمريرات تعيد حساب سلسلة القراءات (`recalculateCounterChainAndStatsLocked`) بعد كل دفعة حذف وتواصل تلقائياً حتى تصل عدادات `unchangedCount` و`errorCount` و`smallIncreasesCount` جميعاً إلى **`0`** (مع تحديث المراقبين والنسخ الاحتياطي التلقائي مرة واحدة فقط في النهاية)، وإضافة اختبار Robolectric متسلسل يؤكد تصفير الأزرار الثلاثة.
+- **تحديث مربع «المدة منذ آخر تغيير» إلى «آخر زيادة أو نقص» بنفس تنسيق مربع «آخر فحص» (`DashboardComponents.kt` و`TimeFormatter.kt` و`strings.xml`):**
+  - تغيير العنوان إلى **`آخر زيادة أو نقص`** (`stat_last_change`) واستخدام نفس مكون وتنسيق `StatTile` المطابق لمربع «آخر فحص» مع الحفاظ على مكانه الأصلي.
+  - إضافة `TimeFormatter.formatArabicElapsedForChange(...)` لعرض المدة بصيغة `منذ كذا ثانية` أو `منذ كذا دقيقة وكذا ثانية` (وإخفاء الثواني عند الصفر)، وإضافة اختبارات لها في `ExampleUnitTest.kt`.
+- **نقل شريط التكبير/التصغير ونص الإرشاد أسفل الرسم البياني مباشرةً (`TelemetrySparkline.kt`):**
+  - نقل `ChartZoomControlBar` (أزرار التكبير والتصغير و«توسيع») ونص التلميح (`chart_hint_default` / `chart_hint_zoomed`) ليظهرا مباشرةً أسفل `PrecisionTelemetryCanvas` وفوق شريط دلالة الألوان (`LegendDot`) مع تباعد `8.dp` / `6.dp` / `10.dp`.
 
 ### 2026-12-22
 - **تحديث محتوى وعناوين المربعات أسفل البطاقة الغامقة في الرئيسية مع الحفاظ التام على أماكنها الأصلية (`DashboardComponents.kt` و`DashboardScreen.kt` و`TimeFormatter.kt` و`MonitorChainAnalytics.kt` و`MonitorRepository.kt` و`MonitorViewModel.kt` و`strings.xml`):**

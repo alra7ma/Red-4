@@ -193,13 +193,43 @@ class ExampleUnitTest {
         nowMs = nowMs,
       )
     )
-    // Custom 3 hours includes snapshot 4 + anchor 3 = 2
+    // Custom 1 large increase starts at snapshot 4 (1 point)
+    assertEquals(
+      1,
+      computeTelemetryChartPointsCount(
+        points = snapshots,
+        window = ChartTimeWindow.CUSTOM,
+        customFilter = CustomChartFilter(CustomChartFilterUnit.LARGE_INCREASES, 1),
+        nowMs = nowMs,
+      )
+    )
+    // Custom 2 large increases starts at snapshot 3 (2 points: 3, 4)
     assertEquals(
       2,
       computeTelemetryChartPointsCount(
         points = snapshots,
         window = ChartTimeWindow.CUSTOM,
-        customFilter = CustomChartFilter(CustomChartFilterUnit.HOURS, 3),
+        customFilter = CustomChartFilter(CustomChartFilterUnit.LARGE_INCREASES, 2),
+        nowMs = nowMs,
+      )
+    )
+    // Custom 3 large increases starts at snapshot 2 (3 points: 2, 3, 4)
+    assertEquals(
+      3,
+      computeTelemetryChartPointsCount(
+        points = snapshots,
+        window = ChartTimeWindow.CUSTOM,
+        customFilter = CustomChartFilter(CustomChartFilterUnit.LARGE_INCREASES, 3),
+        nowMs = nowMs,
+      )
+    )
+    // Requesting more large increases than available returns all snapshots (4)
+    assertEquals(
+      4,
+      computeTelemetryChartPointsCount(
+        points = snapshots,
+        window = ChartTimeWindow.CUSTOM,
+        customFilter = CustomChartFilter(CustomChartFilterUnit.LARGE_INCREASES, 4),
         nowMs = nowMs,
       )
     )
@@ -215,6 +245,17 @@ class ExampleUnitTest {
         nowMs = nowMs,
       )
     )
+    // Verify exact preset choices requested for custom filter
+    assertEquals(listOf(1, 2, 3, 5, 7, 10, 15, 20), CustomChartFilterUnit.DAYS.presets)
+    assertEquals((1..10).toList(), CustomChartFilterUnit.LARGE_INCREASES.presets)
+    assertEquals(
+      listOf(5, 10, 20, 50, 100, 150, 250, 500, 750, 1000),
+      CustomChartFilterUnit.READINGS.presets,
+    )
+    assertEquals("يوم واحد", CustomChartFilter(CustomChartFilterUnit.DAYS, 1).formatValueUnit())
+    assertEquals("زيادة واحدة", CustomChartFilter(CustomChartFilterUnit.LARGE_INCREASES, 1).formatValueUnit())
+    assertEquals("زيادتان", CustomChartFilter(CustomChartFilterUnit.LARGE_INCREASES, 2).formatValueUnit())
+    assertEquals("3 زيادات", CustomChartFilter(CustomChartFilterUnit.LARGE_INCREASES, 3).formatValueUnit())
   }
 
   @Test
@@ -381,6 +422,12 @@ class ExampleUnitTest {
       "منذ يومين",
       com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - (48L * 3_600_000L), now),
     )
+    // آخر زيادة أو نقص
+    assertEquals("منذ 45 ثانية", com.example.util.TimeFormatter.formatArabicElapsedForChange(now - 45_000L, now))
+    assertEquals("منذ دقيقة وثانية", com.example.util.TimeFormatter.formatArabicElapsedForChange(now - 61_000L, now))
+    assertEquals("منذ دقيقتين و5 ثوانٍ", com.example.util.TimeFormatter.formatArabicElapsedForChange(now - 125_000L, now))
+    assertEquals("منذ دقيقتين", com.example.util.TimeFormatter.formatArabicElapsedForChange(now - 120_000L, now))
+    assertEquals("منذ 65 دقيقة و10 ثوانٍ", com.example.util.TimeFormatter.formatArabicElapsedForChange(now - (65L * 60_000L + 10_000L), now))
     // آخر فحص
     assertEquals("منذ 15 ثانية", com.example.util.TimeFormatter.formatArabicElapsedForCheck(now - 15_000L, now))
     assertEquals("منذ 12 دقيقة", com.example.util.TimeFormatter.formatArabicElapsedForCheck(now - 12L * 60_000L, now))

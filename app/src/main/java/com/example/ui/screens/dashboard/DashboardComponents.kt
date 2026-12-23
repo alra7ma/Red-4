@@ -43,7 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.CounterProfile
 import com.example.ui.icons.AppIcons
@@ -51,7 +50,6 @@ import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.SignalAmber
 import com.example.ui.theme.SignalEmerald
 import com.example.util.CountFormatter
-import com.example.util.DropCadenceAnalyzer
 import com.example.util.TimeFormatter
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -373,13 +371,10 @@ fun CadenceAndStopwatchStrip(
     lastChangedTimestampMs: Long?,
     lastSuddenIncreaseTimestampMs: Long?,
     nowMs: Long,
-    accentColor: Color,
+    @Suppress("UNUSED_PARAMETER") accentColor: Color,
 ) {
     val changedLabel = lastChangedTimestampMs?.let {
-        DropCadenceAnalyzer.formatDurationCompact((nowMs - it).coerceAtLeast(0L))
-    } ?: "—"
-    val changedTimeLabel = lastChangedTimestampMs?.let {
-        TimeFormatter.formatArabicTime12hSec(it)
+        TimeFormatter.formatArabicElapsedForChange(it, nowMs)
     } ?: "—"
 
     val increaseLabel = lastSuddenIncreaseTimestampMs?.let {
@@ -393,63 +388,15 @@ fun CadenceAndStopwatchStrip(
             .testTag("cadence_stopwatch_strip"),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Card(
+        StatTile(
+            title = stringResource(R.string.stat_last_change),
+            value = changedLabel,
+            accent = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
                 .testTag("quiet_stretch_stopwatch_card"),
-            shape = MaterialTheme.shapes.medium,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
-        ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Filled.Timer,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Text(
-                        text = "المدة منذ آخر تغيير",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(
-                    text = changedLabel,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = changedTimeLabel,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        lineHeight = 20.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("last_changed_datetime_text"),
-                )
-            }
-        }
+        )
 
         Card(
             modifier = Modifier
