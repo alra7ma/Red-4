@@ -333,6 +333,8 @@ if [ ! -f debug.keystore ]; then base64 -d debug.keystore.base64 > debug.keystor
 ## 8. سجل التغييرات التفصيلي (Changelog)
 
 ### 2026-12-23
+- **إصلاح خطأ ترجمة في `VipNumbersViewModel.kt` عند الاستيراد:**
+  - نقل استدعاء `autoLoadLatestArchivedRunIfNeeded(activeSourceAfterUpdate)` وحساب `activeSourceAfterUpdate` إلى خارج كتلة `_uiState.update { ... }` في كتلة `init` بحيث تُرجع اللامبدا كائن `VipNumbersUiState` المطلوب بدلاً من `Unit`، ثم التحقق من نجاح `compile_applet` و`./gradlew :app:testDebugUnitTest`.
 - **إضافة فترات فحص جديدة (30 د لريد، و3 س و12 س لفليكس) + العرض التلقائي لآخر جولة فرز محفوظة (`MonitorModels.kt` و`SettingsMonitoringSection.kt` و`VipNumbersViewModel.kt` و`SniperAndBackupTest.kt` و`ChartAndLifecycleFeaturesTest.kt`):**
   - إضافة خيار **`30 د`** (`1800` ثانية) في نفس السطر داخل إعدادات **فودافون ريد** (`1 د` • `3 د` • `5 د` • `15 د` • `30 د` • `1 س`) مع تصغير المسافة وحجم الخط قليلاً عند 6 أزرار (`spacedBy(4.dp)` و`labelSmall` و`softWrap = false`) لضمان عرضها كاملةً في سطر واحد دون قصّ.
   - إضافة خياري **`3 س`** (`10_800` ثانية) و**`12 س`** (`43_200` ثانية) في نفس السطر داخل إعدادات **فودافون فليكس** (`1 س` • `3 س` • `6 س` • `12 س` • `1 ي`).

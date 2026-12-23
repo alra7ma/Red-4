@@ -288,9 +288,9 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
                     baselineRunTimestampMs = comparison.baselineRunTimestampMs,
                     baselineRunTitle = comparison.baselineRunTitle,
                 )
-                val activeSourceAfterUpdate = normalizeVipSourceUrl(_uiState.value.targetUrl)
-                autoLoadLatestArchivedRunIfNeeded(activeSourceAfterUpdate)
             }
+            val activeSourceAfterUpdate = normalizeVipSourceUrl(_uiState.value.targetUrl)
+            autoLoadLatestArchivedRunIfNeeded(activeSourceAfterUpdate)
         }
         viewModelScope.launch {
             vaultStore.entriesFlow.collect { entries ->
