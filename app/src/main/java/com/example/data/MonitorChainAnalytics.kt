@@ -189,6 +189,7 @@ internal object MonitorChainAnalytics {
         var errorCount = 0
         var smallIncreasesCount = 0
         var hasSuddenIncrease = false
+        var lastSuddenIncreaseDelta: Long? = null
         var decreasedAfterSudden = 0L
         var firstValidTimestampMs: Long? = null
         var lastCompletedCheckTimestampMs: Long? = null
@@ -232,7 +233,11 @@ internal object MonitorChainAnalytics {
                 snap.delta >= safeThreshold
             val isInitialBaseline = snap.direction == ChangeDirection.BASELINE &&
                 snap.previousCount == null
-            if (isSudden || (!hasSuddenIncrease && isInitialBaseline)) {
+            if (isSudden) {
+                hasSuddenIncrease = true
+                lastSuddenIncreaseDelta = snap.delta
+                decreasedAfterSudden = 0L
+            } else if (!hasSuddenIncrease && isInitialBaseline) {
                 hasSuddenIncrease = true
                 decreasedAfterSudden = 0L
             } else if (hasSuddenIncrease &&
@@ -246,6 +251,7 @@ internal object MonitorChainAnalytics {
 
         return ActiveCounterSnapshotMetrics(
             decreasedSinceLastSuddenIncrease = if (hasSuddenIncrease) decreasedAfterSudden else null,
+            lastSuddenIncreaseDelta = lastSuddenIncreaseDelta,
             unchangedCount = unchangedCount,
             errorCount = errorCount,
             smallIncreasesCount = smallIncreasesCount,

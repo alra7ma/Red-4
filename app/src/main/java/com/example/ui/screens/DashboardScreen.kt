@@ -84,13 +84,15 @@ fun DashboardScreen(
         prefs.lastSuddenIncreaseTimestampMs ?: state.firstValidTimestampMs
     val needSecondTicker = isActive ||
         prefs.lastChangedTimestampMs != null ||
-        effectiveLastSuddenIncreaseTimestampMs != null
+        effectiveLastSuddenIncreaseTimestampMs != null ||
+        state.lastCompletedCheckTimestampMs != null
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(
         needSecondTicker,
         activeNextCheckTimestampMs,
         prefs.lastChangedTimestampMs,
         effectiveLastSuddenIncreaseTimestampMs,
+        state.lastCompletedCheckTimestampMs,
     ) {
         while (needSecondTicker) {
             nowMs = System.currentTimeMillis()
@@ -244,8 +246,10 @@ fun DashboardScreen(
 
         item(key = "dashboard_telemetry_stats", contentType = "stats_grid") {
             TelemetryStatsGrid(
+                lastSuddenIncreaseDelta = state.lastSuddenIncreaseDelta,
                 decreasedSinceLastSuddenIncrease = state.decreasedSinceLastSuddenIncrease,
                 lastCheckMs = state.lastCompletedCheckTimestampMs,
+                nowMs = nowMs,
             )
         }
 

@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -29,18 +31,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -382,21 +383,20 @@ fun CadenceAndStopwatchStrip(
     } ?: "—"
 
     val increaseLabel = lastSuddenIncreaseTimestampMs?.let {
-        DropCadenceAnalyzer.formatDurationCompact((nowMs - it).coerceAtLeast(0L))
-    } ?: "—"
-    val increaseDateTimeLabel = lastSuddenIncreaseTimestampMs?.let {
-        TimeFormatter.formatArabicNumericMonthDayTime12hSec(it)
+        TimeFormatter.formatArabicElapsedForIncrease(it, nowMs)
     } ?: "—"
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(IntrinsicSize.Min)
             .testTag("cadence_stopwatch_strip"),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Card(
             modifier = Modifier
                 .weight(1f)
+                .fillMaxHeight()
                 .testTag("quiet_stretch_stopwatch_card"),
             shape = MaterialTheme.shapes.medium,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -454,14 +454,17 @@ fun CadenceAndStopwatchStrip(
         Card(
             modifier = Modifier
                 .weight(1f)
+                .fillMaxHeight()
                 .testTag("last_sudden_increase_stopwatch_card"),
             shape = MaterialTheme.shapes.medium,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
         ) {
             Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -474,7 +477,7 @@ fun CadenceAndStopwatchStrip(
                         modifier = Modifier.size(15.dp),
                     )
                     Text(
-                        text = "المدة منذ آخر زيادة",
+                        text = stringResource(R.string.stat_last_increase),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -484,7 +487,6 @@ fun CadenceAndStopwatchStrip(
                 Text(
                     text = increaseLabel,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
                     ),
                     color = if (lastSuddenIncreaseTimestampMs != null) {
@@ -492,28 +494,9 @@ fun CadenceAndStopwatchStrip(
                     } else {
                         MaterialTheme.colorScheme.onSurface
                     },
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                )
-                var fittedFontSize by remember(increaseDateTimeLabel) { mutableStateOf(13.5.sp) }
-                Text(
-                    text = increaseDateTimeLabel,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = fittedFontSize,
-                        lineHeight = fittedFontSize * 1.25f,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { result ->
-                        if (result.hasVisualOverflow && fittedFontSize > 10.sp) {
-                            fittedFontSize = (fittedFontSize.value - 0.5f).sp
-                        }
-                    },
-                    modifier = Modifier.testTag("last_sudden_increase_datetime_text"),
+                    modifier = Modifier.testTag("last_sudden_increase_elapsed_text"),
                 )
             }
         }
@@ -522,37 +505,102 @@ fun CadenceAndStopwatchStrip(
 
 @Composable
 fun TelemetryStatsGrid(
+    lastSuddenIncreaseDelta: Long?,
     decreasedSinceLastSuddenIncrease: Long?,
     lastCheckMs: Long?,
+    nowMs: Long,
 ) {
-    val lastTimeLabel = lastCheckMs?.let {
-        TimeFormatter.formatArabicTime12hSec(it)
+    val lastCheckLabel = lastCheckMs?.let {
+        TimeFormatter.formatArabicElapsedForCheck(it, nowMs)
     } ?: "—"
+    val surgeAmountText = lastSuddenIncreaseDelta?.let { CountFormatter.formatCount(it) } ?: "—"
+    val decreasedText = decreasedSinceLastSuddenIncrease?.let { CountFormatter.formatCount(it) } ?: "—"
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         StatTile(
             title = stringResource(R.string.stat_last_check),
-            value = lastTimeLabel,
-            accent = MaterialTheme.colorScheme.onSurfaceVariant,
+            value = lastCheckLabel,
+            accent = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier
                 .weight(1f)
+                .fillMaxHeight()
                 .testTag("stat_last_check_tile"),
         )
-        StatTile(
-            title = stringResource(R.string.stat_decreased_since_sudden),
-            value = decreasedSinceLastSuddenIncrease?.let { CountFormatter.formatCount(it) } ?: "—",
-            accent = if ((decreasedSinceLastSuddenIncrease ?: 0L) > 0L) {
-                SignalAmber
-            } else {
-                MaterialTheme.colorScheme.primary
-            },
+        Card(
             modifier = Modifier
                 .weight(1f)
+                .fillMaxHeight()
                 .testTag("stat_decreased_since_sudden_tile"),
-        )
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+            ),
+            border = BorderStroke(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+            ),
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = stringResource(R.string.stat_decreased_since_sudden),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Start,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = surgeAmountText,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = if (lastSuddenIncreaseDelta != null) {
+                                SignalEmerald
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            modifier = Modifier.testTag("stat_last_surge_amount_text"),
+                        )
+                        Text(
+                            text = " / ",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = decreasedText,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = if (decreasedSinceLastSuddenIncrease != null) {
+                                SignalAmber
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            modifier = Modifier.testTag("stat_decreased_since_surge_text"),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -585,12 +633,11 @@ private fun StatTile(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontFamily = JetBrainsMonoFamily,
+                style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
                 ),
                 color = accent,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

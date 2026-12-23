@@ -205,4 +205,84 @@ object TimeFormatter {
             else -> "منذ ${formatArabicNumber(years)} سنة"
         }
     }
+
+    private fun formatArabicSecondsPhrase(seconds: Long): String = when {
+        seconds == 1L -> "منذ ثانية"
+        seconds == 2L -> "منذ ثانيتين"
+        seconds in 3L..10L -> "منذ ${formatArabicNumber(seconds)} ثوانٍ"
+        else -> "منذ ${formatArabicNumber(seconds)} ثانية"
+    }
+
+    private fun formatArabicMinutesPhrase(minutes: Long): String = when {
+        minutes == 1L -> "منذ دقيقة"
+        minutes == 2L -> "منذ دقيقتين"
+        minutes in 3L..10L -> "منذ ${formatArabicNumber(minutes)} دقائق"
+        else -> "منذ ${formatArabicNumber(minutes)} دقيقة"
+    }
+
+    private fun formatArabicHoursPhrase(hours: Long): String = when {
+        hours == 1L -> "منذ ساعة"
+        hours == 2L -> "منذ ساعتين"
+        hours in 3L..10L -> "منذ ${formatArabicNumber(hours)} ساعات"
+        else -> "منذ ${formatArabicNumber(hours)} ساعة"
+    }
+
+    private fun formatArabicDayUnit(days: Long): String = when {
+        days == 1L -> "يوم"
+        days == 2L -> "يومين"
+        days in 3L..10L -> "${formatArabicNumber(days)} أيام"
+        else -> "${formatArabicNumber(days)} يوم"
+    }
+
+    private fun formatArabicHourUnit(hours: Long): String = when {
+        hours == 1L -> "ساعة"
+        hours == 2L -> "ساعتين"
+        hours in 3L..10L -> "${formatArabicNumber(hours)} ساعات"
+        else -> "${formatArabicNumber(hours)} ساعة"
+    }
+
+    /**
+     * Elapsed Arabic label for the «آخر زيادة» dashboard card:
+     * - < 60s: منذ X ثانية
+     * - < 60m: منذ X دقيقة
+     * - < 24h: منذ X ساعة
+     * - >= 24h: منذ X يوم وY ساعة (or منذ X يوم when remaining hours == 0)
+     */
+    fun formatArabicElapsedForIncrease(
+        timestampMs: Long,
+        nowMs: Long = System.currentTimeMillis(),
+    ): String {
+        val totalSeconds = ((nowMs - timestampMs).coerceAtLeast(0L)) / 1000L
+        if (totalSeconds < 60L) return formatArabicSecondsPhrase(totalSeconds)
+
+        val totalMinutes = totalSeconds / 60L
+        if (totalMinutes < 60L) return formatArabicMinutesPhrase(totalMinutes)
+
+        val totalHours = totalMinutes / 60L
+        if (totalHours < 24L) return formatArabicHoursPhrase(totalHours)
+
+        val days = totalHours / 24L
+        val remHours = totalHours % 24L
+        val dayPart = formatArabicDayUnit(days)
+        return if (remHours == 0L) {
+            "منذ $dayPart"
+        } else {
+            "منذ $dayPart و${formatArabicHourUnit(remHours)}"
+        }
+    }
+
+    /**
+     * Elapsed Arabic label for the «آخر فحص» dashboard card:
+     * - < 60s: منذ X ثانية
+     * - >= 60s: منذ X دقيقة
+     */
+    fun formatArabicElapsedForCheck(
+        timestampMs: Long,
+        nowMs: Long = System.currentTimeMillis(),
+    ): String {
+        val totalSeconds = ((nowMs - timestampMs).coerceAtLeast(0L)) / 1000L
+        if (totalSeconds < 60L) return formatArabicSecondsPhrase(totalSeconds)
+        val totalMinutes = totalSeconds / 60L
+        return formatArabicMinutesPhrase(totalMinutes)
+    }
 }

@@ -804,6 +804,7 @@ class ChartAndLifecycleFeaturesTest {
             suddenThreshold = 10L,
         )
         assertEquals(9L, metrics.decreasedSinceLastSuddenIncrease)
+        assertEquals(30L, metrics.lastSuddenIncreaseDelta)
         assertEquals(1, metrics.unchangedCount)
         assertEquals(0, metrics.errorCount) // latest reading (id=8, ERROR) is protected from cleanup
         assertEquals(1, metrics.smallIncreasesCount)

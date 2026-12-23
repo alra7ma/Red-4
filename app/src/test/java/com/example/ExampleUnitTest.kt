@@ -360,8 +360,30 @@ class ExampleUnitTest {
     )
 
     assertEquals(9L, metrics.decreasedSinceLastSuddenIncrease)
+    assertEquals(28L, metrics.lastSuddenIncreaseDelta)
     assertEquals(1, metrics.unchangedCount)
     assertEquals(0, metrics.errorCount)
     assertEquals(1, metrics.smallIncreasesCount)
+  }
+
+  @Test
+  fun timeFormatter_formatsDashboardElapsedLabelsCorrectly() {
+    val now = 1_700_000_000_000L
+    // آخر زيادة
+    assertEquals("منذ 45 ثانية", com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - 45_000L, now))
+    assertEquals("منذ دقيقتين", com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - 120_000L, now))
+    assertEquals("منذ 3 ساعات", com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - 3L * 3_600_000L, now))
+    assertEquals(
+      "منذ يوم و5 ساعات",
+      com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - (29L * 3_600_000L), now),
+    )
+    assertEquals(
+      "منذ يومين",
+      com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - (48L * 3_600_000L), now),
+    )
+    // آخر فحص
+    assertEquals("منذ 15 ثانية", com.example.util.TimeFormatter.formatArabicElapsedForCheck(now - 15_000L, now))
+    assertEquals("منذ 12 دقيقة", com.example.util.TimeFormatter.formatArabicElapsedForCheck(now - 12L * 60_000L, now))
+    assertEquals("منذ 125 دقيقة", com.example.util.TimeFormatter.formatArabicElapsedForCheck(now - 125L * 60_000L, now))
   }
 }

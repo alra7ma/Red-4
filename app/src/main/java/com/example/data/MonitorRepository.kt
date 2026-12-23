@@ -50,6 +50,7 @@ data class CheckOutcome(
 
 data class ActiveCounterSnapshotMetrics(
     val decreasedSinceLastSuddenIncrease: Long? = null,
+    val lastSuddenIncreaseDelta: Long? = null,
     val unchangedCount: Int = 0,
     val errorCount: Int = 0,
     val smallIncreasesCount: Int = 0,

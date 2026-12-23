@@ -314,6 +314,13 @@ if [ ! -f debug.keystore ]; then base64 -d debug.keystore.base64 > debug.keystor
 ## 8. سجل التغييرات التفصيلي (Changelog)
 
 ### 2026-12-22
+- **تحديث محتوى وعناوين المربعات أسفل البطاقة الغامقة في الرئيسية مع الحفاظ التام على أماكنها الأصلية (`DashboardComponents.kt` و`DashboardScreen.kt` و`TimeFormatter.kt` و`MonitorChainAnalytics.kt` و`MonitorRepository.kt` و`MonitorViewModel.kt` و`strings.xml`):**
+  - الإبقاء على نفس شبكة `2×2` بنفس الترتيب والأماكن الأصلية دون تحريك أي مربع:
+    - الصف الأول (يمين): **`المدة منذ آخر تغيير`** (كما هو).
+    - الصف الأول (يسار): **`آخر زيادة`** بصيغة زمنية عربية حيّة (`منذ ثانية / دقيقة / ساعة / يوم و ساعة`) عبر `TimeFormatter.formatArabicElapsedForIncrease(...)`.
+    - الصف الثاني (يمين): **`آخر فحص`** بصيغة عربية حيّة (`منذ ثانية / دقيقة`) عبر `TimeFormatter.formatArabicElapsedForCheck(...)` مع إبقاء مؤقّت الثواني يعمل عند توفر `lastCompletedCheckTimestampMs`.
+    - الصف الثاني (يسار): **`مقدار الزيادة الأخيرة وكم نقصت`** ويعرض بصيغة RTL صريحة: `[مقدار آخر ضخ مفاجئ]` على اليمين باللون الأخضر (`SignalEmerald`) ثم `/` ثم `[النقص منذ آخر ضخ مفاجئ]` على اليسار بلون مختلف (`SignalAmber`).
+  - إضافة `lastSuddenIncreaseDelta: Long?` داخل `ActiveCounterSnapshotMetrics` و`MonitorUiState` وحسابه في `MonitorChainAnalytics.computeActiveCounterMetrics(...)`، وإضافة اختبارات التحقق في `ExampleUnitTest.kt` و`ChartAndLifecycleFeaturesTest.kt`.
 - **تهيئة توقيع GitHub Actions الحتمي رباعي المراحل مع الكاش التلقائي والتجديد الدوري (`.github/workflows/blank.yml` و`.gitignore`):**
   - تطبيق الترتيب الحتمي لـ `debug.keystore`: (1) `secrets.DEBUG_KEYSTORE_BASE64` ← (2) `debug.keystore.base64` ← (3) استعادة `.ci-cache/debug.keystore` عبر `actions/cache/restore@v5` بمفتاح `vodafone-numbers-debug-keystore-v1` ← (4) توليد مرة واحدة (`PKCS12`, `RSA 2048`, `10000` يوم, `CN=Android Debug,O=Android,C=US`) وحفظه عبر `actions/cache/save@v5` عند `save_cache == 'true'`.
   - إضافة `schedule: - cron: '0 3 */5 * *'` ومهمة `keep-keystore-cache` (`if: github.event_name == 'schedule'`) لتنفيذ `actions/cache/restore@v5` فقط وتجديد الكاش قبل 7 أيام، وحراسة مهمة `build` بـ `if: github.event_name != 'schedule'`.
