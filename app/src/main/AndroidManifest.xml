@@ -94,6 +94,11 @@
             android:exported="false" />
 
         <receiver
+            android:name=".service.HourlyBackupReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <receiver
             android:name=".widget.WidgetActionReceiver"
             android:enabled="true"
             android:exported="false" />

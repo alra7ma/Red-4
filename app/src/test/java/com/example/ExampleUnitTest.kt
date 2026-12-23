@@ -8,8 +8,18 @@ import com.example.model.MonitorTarget
 import com.example.ui.components.ChartTimeWindow
 import com.example.ui.components.CustomChartFilter
 import com.example.ui.components.CustomChartFilterUnit
+import com.example.ui.components.computeAdaptiveXAxisColumnCount
+import com.example.ui.components.computeCenteredAxisLabelPositions
 import com.example.ui.components.computePackedAxisLabelPositions
+import com.example.data.web.VodafoneReserveScript
 import com.example.ui.components.computeTelemetryChartPointsCount
+import com.example.ui.screens.HistoryDayPeriod
+import com.example.ui.screens.groupSnapshotsByDayAndPeriod
+import com.example.ui.screens.isSameManualOrProgrammaticNumber
+import com.example.ui.screens.normalizeManualReserveDigits
+import com.example.ui.screens.resolveManualReserveDebounceMs
+import com.example.util.HourlyBackupScheduler
+import java.util.Calendar
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -256,6 +266,10 @@ class ExampleUnitTest {
     assertEquals("زيادة واحدة", CustomChartFilter(CustomChartFilterUnit.LARGE_INCREASES, 1).formatValueUnit())
     assertEquals("زيادتان", CustomChartFilter(CustomChartFilterUnit.LARGE_INCREASES, 2).formatValueUnit())
     assertEquals("3 زيادات", CustomChartFilter(CustomChartFilterUnit.LARGE_INCREASES, 3).formatValueUnit())
+    assertEquals(100, CustomChartFilterUnit.LARGE_INCREASES.maxValue)
+    assertEquals(25, CustomChartFilter(CustomChartFilterUnit.LARGE_INCREASES, 25).clamped().value)
+    assertEquals("25 زيادة", CustomChartFilter(CustomChartFilterUnit.LARGE_INCREASES, 25).formatValueUnit())
+    assertEquals(100, CustomChartFilter(CustomChartFilterUnit.LARGE_INCREASES, 150).clamped().value)
   }
 
   @Test
@@ -301,6 +315,60 @@ class ExampleUnitTest {
       val cur = positions[i]!!
       val next = positions[i + 1]!!
       assertTrue("Label $i overlaps next", cur + widths[i] + 2f <= next + 0.01f)
+    }
+  }
+
+  @Test
+  fun adaptiveXAxisColumnCount_rangesFromSixToTwelve() {
+    val hourMs = 3_600_000L
+    assertEquals(6, computeAdaptiveXAxisColumnCount(2L * hourMs))
+    assertEquals(6, computeAdaptiveXAxisColumnCount(6L * hourMs))
+    assertEquals(7, computeAdaptiveXAxisColumnCount(10L * hourMs))
+    assertEquals(8, computeAdaptiveXAxisColumnCount(24L * hourMs))
+    assertEquals(9, computeAdaptiveXAxisColumnCount(36L * hourMs))
+    assertEquals(10, computeAdaptiveXAxisColumnCount(72L * hourMs))
+    assertEquals(11, computeAdaptiveXAxisColumnCount(120L * hourMs))
+    assertEquals(12, computeAdaptiveXAxisColumnCount(240L * hourMs))
+  }
+
+  @Test
+  fun centeredAxisLabelPositions_centersDirectlyUnderColumns() {
+    val tickXs = List(6) { 50f + it * 50f }
+    val widths = List(6) { 28f }
+    val positions = computeCenteredAxisLabelPositions(
+      tickXs = tickXs,
+      widths = widths,
+      leftBound = 30f,
+      rightBound = 320f,
+      minGap = 2.5f,
+    )
+    assertEquals(6, positions.size)
+    assertTrue(positions.all { it != null })
+    for (i in tickXs.indices) {
+      val center = positions[i]!! + widths[i] * 0.5f
+      assertEquals("Column $i center mismatch", tickXs[i], center, 0.01f)
+    }
+
+    // Tight 12-column case: only non-overlapping subset shown, every shown label strictly centered
+    val tightTicks = List(12) { 40f + it * 24f }
+    val tightWidths = List(12) { 26f }
+    val tightPositions = computeCenteredAxisLabelPositions(
+      tickXs = tightTicks,
+      widths = tightWidths,
+      leftBound = 25f,
+      rightBound = 320f,
+      minGap = 2.5f,
+    )
+    val shownIndices = tightPositions.indices.filter { tightPositions[it] != null }
+    assertTrue(shownIndices.size >= 4)
+    for (i in shownIndices) {
+      val center = tightPositions[i]!! + tightWidths[i] * 0.5f
+      assertEquals("Tight column $i center mismatch", tightTicks[i], center, 0.01f)
+    }
+    for (j in 0 until shownIndices.lastIndex) {
+      val cur = shownIndices[j]
+      val next = shownIndices[j + 1]
+      assertTrue(tightPositions[cur]!! + tightWidths[cur] + 2.5f <= tightPositions[next]!! + 0.01f)
     }
   }
 
@@ -410,17 +478,22 @@ class ExampleUnitTest {
   @Test
   fun timeFormatter_formatsDashboardElapsedLabelsCorrectly() {
     val now = 1_700_000_000_000L
-    // آخر زيادة
-    assertEquals("منذ 45 ثانية", com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - 45_000L, now))
-    assertEquals("منذ دقيقتين", com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - 120_000L, now))
-    assertEquals("منذ 3 ساعات", com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - 3L * 3_600_000L, now))
+    // آخر زيادة كبيرة
+    assertEquals("منذ 43ث", com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - 43_000L, now))
+    assertEquals("منذ 1د", com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - 60_000L, now))
+    assertEquals("منذ 3د و 56ث", com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - (3L * 60_000L + 56_000L), now))
+    assertEquals("منذ 5س", com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - 5L * 3_600_000L, now))
     assertEquals(
-      "منذ يوم و5 ساعات",
-      com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - (29L * 3_600_000L), now),
+      "منذ 5س و 34د",
+      com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - (5L * 3_600_000L + 34L * 60_000L), now),
     )
     assertEquals(
-      "منذ يومين",
-      com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - (48L * 3_600_000L), now),
+      "منذ 1ي",
+      com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - (24L * 3_600_000L), now),
+    )
+    assertEquals(
+      "منذ 3ي و 12س",
+      com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - (84L * 3_600_000L), now),
     )
     // آخر زيادة أو نقص
     assertEquals("منذ 45 ثانية", com.example.util.TimeFormatter.formatArabicElapsedForChange(now - 45_000L, now))
@@ -432,5 +505,82 @@ class ExampleUnitTest {
     assertEquals("منذ 15 ثانية", com.example.util.TimeFormatter.formatArabicElapsedForCheck(now - 15_000L, now))
     assertEquals("منذ 12 دقيقة", com.example.util.TimeFormatter.formatArabicElapsedForCheck(now - 12L * 60_000L, now))
     assertEquals("منذ 125 دقيقة", com.example.util.TimeFormatter.formatArabicElapsedForCheck(now - 125L * 60_000L, now))
+  }
+
+  @Test
+  fun hourlyBackupScheduler_computesNextExactTopOfHour() {
+    val midHour = Calendar.getInstance().apply {
+      set(2026, Calendar.DECEMBER, 23, 14, 37, 22)
+      set(Calendar.MILLISECOND, 500)
+    }.timeInMillis
+    val expectedFromMid = Calendar.getInstance().apply {
+      set(2026, Calendar.DECEMBER, 23, 15, 0, 0)
+      set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    assertEquals(expectedFromMid, HourlyBackupScheduler.computeNextTopOfHourMs(midHour))
+
+    val exactTop = Calendar.getInstance().apply {
+      set(2026, Calendar.DECEMBER, 23, 23, 0, 0)
+      set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    val expectedNextDay = Calendar.getInstance().apply {
+      set(2026, Calendar.DECEMBER, 24, 0, 0, 0)
+      set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    assertEquals(expectedNextDay, HourlyBackupScheduler.computeNextTopOfHourMs(exactTop))
+  }
+
+  @Test
+  fun historyGrouping_groupsByDayAndPeriodNewestFirst() {
+    fun at(day: Int, hour: Int, minute: Int): Long = Calendar.getInstance().apply {
+      set(2026, Calendar.DECEMBER, day, hour, minute, 0)
+      set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    fun snap(id: Long, ts: Long, dir: ChangeDirection = ChangeDirection.DECREASED) = MonitorSnapshotEntity(
+      id = id,
+      monitorPreset = MonitorPreset.VODAFONE_RED,
+      counterKey = MonitorTarget.KEY_RED,
+      timestampMs = ts,
+      previousCount = 100L,
+      currentCount = if (dir == ChangeDirection.ERROR) null else 99L,
+      delta = if (dir == ChangeDirection.ERROR) 0L else -1L,
+      direction = dir,
+      rawCounterText = "99",
+      extractionSource = "JS",
+    )
+
+    val now = at(23, 21, 0)
+    val groups = groupSnapshotsByDayAndPeriod(
+      snapshots = listOf(
+        snap(1L, at(22, 9, 15), ChangeDirection.UNCHANGED),
+        snap(2L, at(23, 8, 30), ChangeDirection.ERROR),
+        snap(3L, at(23, 19, 10)),
+        snap(4L, at(23, 20, 45)),
+      ),
+      nowMs = now,
+    )
+
+    assertEquals(2, groups.size)
+    assertEquals("اليوم", groups[0].title)
+    assertEquals(3, groups[0].totalCount)
+    assertEquals(listOf(HistoryDayPeriod.EVENING, HistoryDayPeriod.MORNING), groups[0].periods.map { it.period })
+    assertEquals(listOf(4L, 3L), groups[0].periods[0].snapshots.map { it.id })
+    assertEquals("أمس", groups[1].title)
+    assertEquals(1, groups[1].totalCount)
+  }
+
+  @Test
+  fun manualReserveHelpers_normalizeAndDebounceCorrectly() {
+    assertEquals("01039991788", normalizeManualReserveDigits("٠١٠٣٩٩٩١٧٨٨"))
+    assertEquals("01039991788", normalizeManualReserveDigits("010-3999-1788"))
+    assertNull(resolveManualReserveDebounceMs("0103999", 11))
+    assertEquals(1_200L, resolveManualReserveDebounceMs("39991788", 11))
+    assertEquals(450L, resolveManualReserveDebounceMs("01039991788", 11))
+    assertEquals(450L, resolveManualReserveDebounceMs("39991788", 8))
+    assertTrue(isSameManualOrProgrammaticNumber("39991788", "01039991788"))
+    assertFalse(isSameManualOrProgrammaticNumber("39991799", "01039991788"))
+    val js = VodafoneReserveScript.buildDetectSearchInputPhoneJs()
+    assertTrue(js.contains("toAsciiDigits"))
+    assertTrue(js.contains("vf-lines-pool"))
   }
 }

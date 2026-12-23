@@ -16,6 +16,7 @@ import com.example.service.RedMonitorService
 import com.example.util.BackupImportMode
 import com.example.util.BackupImportSelection
 import com.example.util.BackupStorageHelper
+import com.example.util.HourlyBackupScheduler
 import com.example.util.LocalBackupHelper
 import com.example.util.QuietHoursHelper
 import com.example.widget.CounterWidgetUpdater
@@ -125,6 +126,11 @@ class RedCounterApp : Application() {
             }
             persistAutoBackupSnapshotLocked()
         }
+    }
+
+    suspend fun runHourlyAutoBackup() {
+        if (!::container.isInitialized) return
+        persistAutoBackupSnapshotLocked()
     }
 
     private suspend fun persistAutoBackupSnapshotLocked() {
@@ -279,6 +285,7 @@ class RedCounterApp : Application() {
                 enabled = prefs.quietHoursEnabled && prefs.morningSummaryEnabled,
                 targetMinutes = prefs.quietEndMinutes,
             )
+            HourlyBackupScheduler.syncHourlyBackupAlarm(this@RedCounterApp)
             if (prefs.anyMonitoringEnabled) {
                 val monitoredCounters = container.repository.getCountersSnapshot()
                     .filter { it.isMonitoringEnabled }

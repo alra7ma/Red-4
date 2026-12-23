@@ -96,13 +96,13 @@ internal fun PrecisionTelemetryCanvas(
 ) {
     val textMeasurer = rememberTextMeasurer()
     val axisLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val axisSpineColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-    val majorGridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.34f)
-    val minorGridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
     val surfaceColor = MaterialTheme.colorScheme.surface
     val isDarkSurface = remember(surfaceColor) {
         (surfaceColor.red * 0.299f + surfaceColor.green * 0.587f + surfaceColor.blue * 0.114f) < 0.5f
     }
+    val axisSpineColor = MaterialTheme.colorScheme.outline.copy(alpha = if (isDarkSurface) 0.65f else 0.72f)
+    val majorGridColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isDarkSurface) 0.36f else 0.28f)
+    val minorGridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
     val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
     val crosshairColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.52f)
     val tooltipBgColor = MaterialTheme.colorScheme.surfaceVariant
@@ -114,18 +114,18 @@ internal fun PrecisionTelemetryCanvas(
         fontWeight = FontWeight.Medium,
         color = axisLabelColor,
     )
-    val xLabelFontSize = if (xTickCount >= 16) 6.sp else 6.5.sp
+    val xLabelFontSize = if (xTickCount >= 16) 6.sp else 7.2.sp
     val xDateTextStyle = TextStyle(
         fontFamily = JetBrainsMonoFamily,
         fontSize = xLabelFontSize,
-        fontWeight = FontWeight.SemiBold,
-        color = axisLabelColor,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
     )
     val xTimeTextStyle = TextStyle(
         fontFamily = JetBrainsMonoFamily,
-        fontSize = xLabelFontSize,
-        fontWeight = FontWeight.Medium,
-        color = axisLabelColor.copy(alpha = 0.85f),
+        fontSize = if (xTickCount >= 16) 6.sp else 6.8.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = axisLabelColor.copy(alpha = 0.96f),
     )
     val yPillTextStyle = TextStyle(
         fontFamily = JetBrainsMonoFamily,
@@ -187,7 +187,10 @@ internal fun PrecisionTelemetryCanvas(
         }
     }
 
-    val gridDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(7f, 6f), 0f) }
+    val maxXLabelWidthPx = remember(xAxisLayouts) {
+        xAxisLayouts.maxOfOrNull { maxOf(it.second.size.width, it.third.size.width) } ?: 24
+    }
+
     val crosshairDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f) }
     val fillPath = remember { Path() }
     val segPath = remember { Path() }
@@ -236,9 +239,9 @@ internal fun PrecisionTelemetryCanvas(
     Canvas(
         modifier = sizeModifier
             .testTag(canvasTestTag)
-            .pointerInput(points, maxLabelWidthPx) {
+            .pointerInput(points, maxLabelWidthPx, maxXLabelWidthPx) {
                 val leftPad = maxLabelWidthPx + 10.dp.toPx()
-                val rightPad = 14.dp.toPx()
+                val rightPad = maxOf(14.dp.toPx(), maxXLabelWidthPx * 0.5f + 4.dp.toPx())
                 detectChartZoomAndInspectGestures(
                     leftPadPx = { leftPad },
                     rightPadPx = { rightPad },
@@ -264,9 +267,9 @@ internal fun PrecisionTelemetryCanvas(
             },
     ) {
         val leftPad = maxLabelWidthPx + 10.dp.toPx()
-        val rightPad = 14.dp.toPx()
+        val rightPad = maxOf(14.dp.toPx(), maxXLabelWidthPx * 0.5f + 4.dp.toPx())
         val topPad = 14.dp.toPx()
-        val bottomPad = 36.dp.toPx()
+        val bottomPad = 38.dp.toPx()
 
         val usableW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
         val usableH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
@@ -321,15 +324,14 @@ internal fun PrecisionTelemetryCanvas(
                     color = majorGridColor,
                     start = Offset(x, topPad),
                     end = Offset(x, topPad + usableH),
-                    strokeWidth = 0.9.dp.toPx(),
-                    pathEffect = gridDashEffect,
+                    strokeWidth = 1.0.dp.toPx(),
                 )
             }
             drawLine(
                 color = axisSpineColor,
                 start = Offset(x, topPad + usableH),
-                end = Offset(x, topPad + usableH + 4.dp.toPx()),
-                strokeWidth = 1.dp.toPx(),
+                end = Offset(x, topPad + usableH + 5.dp.toPx()),
+                strokeWidth = 1.15.dp.toPx(),
             )
         }
 
@@ -572,23 +574,23 @@ internal fun PrecisionTelemetryCanvas(
             }
         }
 
-        // 8. X-axis stacked Date (top) + Time (bottom)
-        val dateY = topPad + usableH + 5.dp.toPx()
-        val lineGapPx = 1.dp.toPx()
-        val minLabelGap = 2.dp.toPx()
+        // 8. X-axis stacked Date (top) + Time (bottom), centered directly under each vertical column
+        val dateY = topPad + usableH + 6.dp.toPx()
+        val lineGapPx = 1.5.dp.toPx()
+        val minLabelGap = 2.5.dp.toPx()
         val pairWidths = xAxisLayouts.map { (_, dateLayout, timeLayout) ->
             maxOf(dateLayout.size.width, timeLayout.size.width).toFloat()
         }
         val tickXs = xAxisLayouts.map { (frac, _, _) -> leftPad + frac * usableW }
-        val packedPositions = computePackedAxisLabelPositions(
+        val centeredPositions = computeCenteredAxisLabelPositions(
             tickXs = tickXs,
             widths = pairWidths,
-            leftBound = leftPad,
-            rightBound = (leftPad + usableW + 6.dp.toPx()).coerceAtMost(size.width - 2.dp.toPx()),
+            leftBound = (leftPad - maxXLabelWidthPx * 0.5f).coerceAtLeast(0f),
+            rightBound = (leftPad + usableW + maxXLabelWidthPx * 0.5f).coerceAtMost(size.width),
             minGap = minLabelGap,
         )
         xAxisLayouts.forEachIndexed { idx, (_, dateLayout, timeLayout) ->
-            val pairX = packedPositions[idx] ?: return@forEachIndexed
+            val pairX = centeredPositions[idx] ?: return@forEachIndexed
             val pairWidth = pairWidths[idx]
             val dateX = pairX + (pairWidth - dateLayout.size.width) / 2f
             val timeX = pairX + (pairWidth - timeLayout.size.width) / 2f

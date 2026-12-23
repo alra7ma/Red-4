@@ -72,7 +72,7 @@ enum class CustomChartFilterUnit(
     ),
     LARGE_INCREASES(
         labelRes = R.string.chart_custom_unit_large_increases,
-        maxValue = 10,
+        maxValue = 100,
         presets = listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
     ),
     READINGS(
@@ -235,9 +235,10 @@ fun TelemetrySparklineCard(
     showDayDividers: Boolean? = null,
     onToggleShowDayDividers: ((Boolean) -> Unit)? = null,
     excludedSurgeTimestampsMs: Set<Long> = emptySet(),
+    bottomContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    var internalSelectedWindow by remember { mutableStateOf(ChartTimeWindow.ALL) }
+    var internalSelectedWindow by remember { mutableStateOf(ChartTimeWindow.SINCE_LAST_SURGE) }
     val activeWindow = selectedWindow ?: internalSelectedWindow
     var internalCustomFilter by remember { mutableStateOf(CustomChartFilter()) }
     val activeCustomFilter = (customFilter ?: internalCustomFilter).clamped()
@@ -318,7 +319,7 @@ fun TelemetrySparklineCard(
         ),
         border = BorderStroke(
             width = 1.dp,
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+            color = GeminiSapphire.copy(alpha = 0.50f),
         ),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -573,6 +574,11 @@ fun TelemetrySparklineCard(
                     )
                 }
 
+                val visSpanMs = (timeSpanMs * zoomViewport.visibleSpanFraction).toLong().coerceAtLeast(0L)
+                val adaptiveXTickCount = remember(visSpanMs) {
+                    computeAdaptiveXAxisColumnCount(visSpanMs)
+                }
+
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     PrecisionTelemetryCanvas(
                         points = chartPoints,
@@ -585,10 +591,26 @@ fun TelemetrySparklineCard(
                         selectedIndex = safeSelectedIndex,
                         viewport = zoomViewport,
                         canvasHeight = animatedCanvasHeight,
-                        xTickCount = DEFAULT_X_AXIS_COLUMNS,
+                        xTickCount = adaptiveXTickCount,
                         onSelectIndex = { selectedIndex = it },
                         onViewportChange = { zoomViewport = it },
                     )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LegendDot(color = SignalEmerald, label = "زيادة")
+                    LegendDot(color = SignalAmber, label = "تناقص")
+                    LegendDot(
+                        color = accentColor,
+                        label = stringResource(R.string.chart_sudden_increase),
+                    )
+                    LegendDot(color = GeminiSapphire, label = "ثابت")
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -606,34 +628,11 @@ fun TelemetrySparklineCard(
                     onPanProgressChange = handlePanProgress,
                     onToggleExpanded = { isChartExpanded = !isChartExpanded },
                 )
+            }
 
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Text(
-                    text = if (zoomViewport.isZoomed) {
-                        stringResource(R.string.chart_hint_zoomed)
-                    } else {
-                        stringResource(R.string.chart_hint_default)
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
+            if (bottomContent != null) {
                 Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LegendDot(color = SignalEmerald, label = "زيادة")
-                    LegendDot(color = SignalAmber, label = "تناقص")
-                    LegendDot(
-                        color = accentColor,
-                        label = stringResource(R.string.chart_sudden_increase),
-                    )
-                    LegendDot(color = GeminiSapphire, label = "ثابت")
-                }
+                bottomContent()
             }
         }
     }

@@ -23,7 +23,7 @@
 
     <!-- Stats -->
     <string name="stat_last_change">آخر زيادة أو نقص</string>
-    <string name="stat_last_increase">آخر زيادة</string>
+    <string name="stat_last_increase">آخر زيادة كبيرة</string>
     <string name="stat_decreased_since_sudden">مقدار الزيادة الأخيرة وكم نقصت</string>
     <string name="stat_last_check">آخر فحص</string>
     <string name="trend_chart_title">مخطط العداد</string>
@@ -41,6 +41,9 @@
     <string name="chart_custom_unit_days">الأيام</string>
     <string name="chart_custom_unit_large_increases">زيادة كبيرة</string>
     <string name="chart_custom_unit_readings">عدد القراءات</string>
+    <string name="chart_custom_suffix_days">يوم</string>
+    <string name="chart_custom_suffix_large_increases">زيادة</string>
+    <string name="chart_custom_suffix_readings">قراءة</string>
     <string name="chart_custom_value_label">القيمة</string>
     <string name="chart_custom_apply">تطبيق</string>
     <string name="chart_custom_cancel">إلغاء</string>
@@ -77,7 +80,8 @@
     <string name="filter_all">الكل</string>
     <string name="filter_increase">الزيادات</string>
     <string name="filter_decrease">التناقص</string>
-    <string name="filter_error">الأخطاء والثوابت</string>
+    <string name="filter_unchanged">الثوابت</string>
+    <string name="filter_error">الأخطاء</string>
     <string name="btn_clear_history">مسح</string>
     <string name="snapshot_delete_cd">حذف السجل نهائياً</string>
     <string name="snapshot_delete_confirm_title">حذف السجل نهائياً</string>

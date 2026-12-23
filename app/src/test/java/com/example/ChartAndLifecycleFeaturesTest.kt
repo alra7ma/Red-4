@@ -1196,7 +1196,9 @@ class ChartAndLifecycleFeaturesTest {
                     com.example.ui.components.LocalFullscreenChartHost provides fullscreenController,
                 ) {
                     Box(modifier = Modifier.width(360.dp)) {
-                        TelemetrySparklineCard(points = snapshots)
+                        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                            TelemetrySparklineCard(points = snapshots)
+                        }
                         com.example.ui.components.FullscreenChartOverlaySlot(fullscreenController)
                     }
                 }
@@ -1348,8 +1350,13 @@ class ChartAndLifecycleFeaturesTest {
         assertEquals(listOf(expected18, expected19), midnights)
 
         // Expand button opens pure barless fullscreen landscape chart and restores orientation on back press.
+        composeRule.onNodeWithText("اسحب للمعاينة • اضغط مرتين أو باعد إصبعين للتكبير").assertDoesNotExist()
+        val legendBounds = composeRule.onNodeWithText("زيادة").getUnclippedBoundsInRoot()
+        val toggleBounds = composeRule.onNodeWithTag("telemetry_chart_toggle_size").getUnclippedBoundsInRoot()
+        assertTrue("Expected legend row above zoom control bar", legendBounds.bottom <= toggleBounds.top + 4.dp)
+
         val initialOrientation = hostActivity?.requestedOrientation
-        composeRule.onNodeWithTag("telemetry_chart_toggle_size").performClick()
+        composeRule.onNodeWithTag("telemetry_chart_toggle_size").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("telemetry_chart_fullscreen_dialog").assertExists()

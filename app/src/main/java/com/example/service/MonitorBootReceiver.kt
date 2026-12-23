@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.example.RedCounterApp
+import com.example.util.HourlyBackupScheduler
 import com.example.util.QuietHoursHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +35,7 @@ class MonitorBootReceiver : BroadcastReceiver() {
                             enabled = prefs.quietHoursEnabled && prefs.morningSummaryEnabled,
                             targetMinutes = prefs.quietEndMinutes,
                         )
+                        HourlyBackupScheduler.syncHourlyBackupAlarm(app)
                         if (prefs.anyMonitoringEnabled) {
                             val monitoredCounters = app.container.repository.getCountersSnapshot()
                                 .filter { it.isMonitoringEnabled }

@@ -220,27 +220,6 @@ object TimeFormatter {
         else -> "منذ ${formatArabicNumber(minutes)} دقيقة"
     }
 
-    private fun formatArabicHoursPhrase(hours: Long): String = when {
-        hours == 1L -> "منذ ساعة"
-        hours == 2L -> "منذ ساعتين"
-        hours in 3L..10L -> "منذ ${formatArabicNumber(hours)} ساعات"
-        else -> "منذ ${formatArabicNumber(hours)} ساعة"
-    }
-
-    private fun formatArabicDayUnit(days: Long): String = when {
-        days == 1L -> "يوم"
-        days == 2L -> "يومين"
-        days in 3L..10L -> "${formatArabicNumber(days)} أيام"
-        else -> "${formatArabicNumber(days)} يوم"
-    }
-
-    private fun formatArabicHourUnit(hours: Long): String = when {
-        hours == 1L -> "ساعة"
-        hours == 2L -> "ساعتين"
-        hours in 3L..10L -> "${formatArabicNumber(hours)} ساعات"
-        else -> "${formatArabicNumber(hours)} ساعة"
-    }
-
     private fun formatArabicMinuteUnit(minutes: Long): String = when {
         minutes == 1L -> "دقيقة"
         minutes == 2L -> "دقيقتين"
@@ -256,32 +235,45 @@ object TimeFormatter {
     }
 
     /**
-     * Elapsed Arabic label for the «آخر زيادة» dashboard card:
-     * - < 60s: منذ X ثانية
-     * - < 60m: منذ X دقيقة
-     * - < 24h: منذ X ساعة
-     * - >= 24h: منذ X يوم وY ساعة (or منذ X يوم when remaining hours == 0)
+     * Compact elapsed Arabic label for the «آخر زيادة كبيرة» dashboard card:
+     * - < 60s: منذ Xث
+     * - < 60m: منذ Xد (or منذ Xد و Yث)
+     * - < 24h: منذ Xس (or منذ Xس و Yد)
+     * - >= 24h: منذ Xي (or منذ Xي و Yس)
      */
     fun formatArabicElapsedForIncrease(
         timestampMs: Long,
         nowMs: Long = System.currentTimeMillis(),
     ): String {
         val totalSeconds = ((nowMs - timestampMs).coerceAtLeast(0L)) / 1000L
-        if (totalSeconds < 60L) return formatArabicSecondsPhrase(totalSeconds)
+        if (totalSeconds < 60L) return "منذ ${formatArabicNumber(totalSeconds)}ث"
 
         val totalMinutes = totalSeconds / 60L
-        if (totalMinutes < 60L) return formatArabicMinutesPhrase(totalMinutes)
+        if (totalMinutes < 60L) {
+            val remSeconds = totalSeconds % 60L
+            return if (remSeconds == 0L) {
+                "منذ ${formatArabicNumber(totalMinutes)}د"
+            } else {
+                "منذ ${formatArabicNumber(totalMinutes)}د و ${formatArabicNumber(remSeconds)}ث"
+            }
+        }
 
         val totalHours = totalMinutes / 60L
-        if (totalHours < 24L) return formatArabicHoursPhrase(totalHours)
+        if (totalHours < 24L) {
+            val remMinutes = totalMinutes % 60L
+            return if (remMinutes == 0L) {
+                "منذ ${formatArabicNumber(totalHours)}س"
+            } else {
+                "منذ ${formatArabicNumber(totalHours)}س و ${formatArabicNumber(remMinutes)}د"
+            }
+        }
 
         val days = totalHours / 24L
         val remHours = totalHours % 24L
-        val dayPart = formatArabicDayUnit(days)
         return if (remHours == 0L) {
-            "منذ $dayPart"
+            "منذ ${formatArabicNumber(days)}ي"
         } else {
-            "منذ $dayPart و${formatArabicHourUnit(remHours)}"
+            "منذ ${formatArabicNumber(days)}ي و ${formatArabicNumber(remHours)}س"
         }
     }
 

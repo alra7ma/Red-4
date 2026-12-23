@@ -255,13 +255,32 @@ internal fun CustomChartFilterDialog(
                         )
                     }
 
+                    val suffixLabel = when (selectedUnit) {
+                        CustomChartFilterUnit.DAYS -> stringResource(R.string.chart_custom_suffix_days)
+                        CustomChartFilterUnit.LARGE_INCREASES -> stringResource(R.string.chart_custom_suffix_large_increases)
+                        CustomChartFilterUnit.READINGS -> stringResource(R.string.chart_custom_suffix_readings)
+                    }
                     OutlinedTextField(
                         value = valueInput,
                         onValueChange = { raw ->
                             valueInput = raw.filter { it.isDigit() }.take(5)
                         },
-                        label = { Text(stringResource(R.string.chart_custom_value_label)) },
-                        suffix = { Text(stringResource(selectedUnit.labelRes)) },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.chart_custom_value_label),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        suffix = {
+                            Text(
+                                text = suffixLabel,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        },
                         singleLine = true,
                         isError = valueInput.isNotEmpty() && !isValidValue,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

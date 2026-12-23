@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,12 +24,14 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,10 +58,11 @@ import com.example.util.CountFormatter
 import com.example.util.TimeFormatter
 
 private enum class HistoryFilter(val labelRes: Int, val testTag: String, val weight: Float) {
-    ALL(R.string.filter_all, "filter_all_chip", 0.62f),
-    INCREASE(R.string.filter_increase, "filter_increase_chip", 0.86f),
-    DECREASE(R.string.filter_decrease, "filter_decrease_chip", 0.86f),
-    ERROR(R.string.filter_error, "filter_error_chip", 1.66f),
+    ALL(R.string.filter_all, "filter_all_chip", 0.72f),
+    INCREASE(R.string.filter_increase, "filter_increase_chip", 0.98f),
+    DECREASE(R.string.filter_decrease, "filter_decrease_chip", 0.98f),
+    UNCHANGED(R.string.filter_unchanged, "filter_unchanged_chip", 0.94f),
+    ERROR(R.string.filter_error, "filter_error_chip", 0.94f),
 }
 
 @Composable
@@ -109,10 +114,18 @@ fun HistoryScreen(
             HistoryFilter.ALL -> counterSnapshots
             HistoryFilter.INCREASE -> counterSnapshots.filter { it.direction == ChangeDirection.INCREASED }
             HistoryFilter.DECREASE -> counterSnapshots.filter { it.direction == ChangeDirection.DECREASED }
-            HistoryFilter.ERROR -> counterSnapshots.filter {
-                it.direction == ChangeDirection.ERROR || it.direction == ChangeDirection.UNCHANGED
-            }
+            HistoryFilter.UNCHANGED -> counterSnapshots.filter { it.direction == ChangeDirection.UNCHANGED }
+            HistoryFilter.ERROR -> counterSnapshots.filter { it.direction == ChangeDirection.ERROR }
         }
+    }
+    val groupedDays = remember(filtered) {
+        groupSnapshotsByDayAndPeriod(filtered)
+    }
+    val expandedDays = remember(activeCounterKey) {
+        mutableStateMapOf<String, Boolean>()
+    }
+    val expandedPeriods = remember(activeCounterKey) {
+        mutableStateMapOf<String, Boolean>()
     }
 
     if (showConfirmClear) {
@@ -175,7 +188,7 @@ fun HistoryScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Pinned compact header: 4 filter chips synced to Home's active counter
+        // Pinned compact header: 5 filter chips synced to Home's active counter (Unchanged right of Errors in RTL)
         Surface(
             color = MaterialTheme.colorScheme.background,
             tonalElevation = 1.dp,
@@ -183,8 +196,8 @@ fun HistoryScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 HistoryFilter.entries.forEach { filter ->
@@ -303,15 +316,125 @@ fun HistoryScreen(
                     }
                 }
             } else {
-                items(filtered, key = { it.id }, contentType = { "snapshot_row" }) { snapshot ->
-                    val isZeroAnchor = snapshot.isZeroBaselineAnchor()
-                    val isLatestReal = snapshot.id == latestRealSnapshotId
-                    SnapshotRowCard(
-                        snapshot = snapshot,
-                        minAlertDelta = minAlertDelta,
-                        onDeleteClick = if (isZeroAnchor || isLatestReal) null else ({ pendingDeleteSnapshot = snapshot }),
-                    )
+                groupedDays.forEachIndexed { dayIndex, dayGroup ->
+                    val isDayExpanded = expandedDays[dayGroup.dateKey] ?: (dayIndex == 0)
+                    item(key = "history_day_${dayGroup.dateKey}", contentType = "day_header") {
+                        HistoryCollapsibleDayHeader(
+                            title = "${dayGroup.title} (${CountFormatter.formatCount(dayGroup.totalCount.toLong())})",
+                            expanded = isDayExpanded,
+                            onToggle = { expandedDays[dayGroup.dateKey] = !isDayExpanded },
+                            testTag = "history_day_toggle_${dayGroup.dateKey}",
+                        )
+                    }
+                    if (isDayExpanded) {
+                        dayGroup.periods.forEach { bucket ->
+                            val isPeriodExpanded = expandedPeriods[bucket.key] ?: true
+                            item(key = "history_period_${bucket.key}", contentType = "period_header") {
+                                HistoryCollapsiblePeriodHeader(
+                                    title = "${bucket.period.label} (${CountFormatter.formatCount(bucket.snapshots.size.toLong())})",
+                                    expanded = isPeriodExpanded,
+                                    onToggle = { expandedPeriods[bucket.key] = !isPeriodExpanded },
+                                    testTag = "history_period_toggle_${bucket.key}",
+                                )
+                            }
+                            if (isPeriodExpanded) {
+                                items(
+                                    items = bucket.snapshots,
+                                    key = { it.id },
+                                    contentType = { "snapshot_row" },
+                                ) { snapshot ->
+                                    val isZeroAnchor = snapshot.isZeroBaselineAnchor()
+                                    val isLatestReal = snapshot.id == latestRealSnapshotId
+                                    SnapshotRowCard(
+                                        snapshot = snapshot,
+                                        minAlertDelta = minAlertDelta,
+                                        onDeleteClick = if (isZeroAnchor || isLatestReal) null else ({ pendingDeleteSnapshot = snapshot }),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryCollapsibleDayHeader(
+    title: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    testTag: String,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onToggle)
+            .testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = if (expanded) AppIcons.Filled.ExpandLess else AppIcons.Filled.ExpandMore,
+                contentDescription = if (expanded) "طي اليوم" else "توسيع اليوم",
+            )
+        }
+    }
+}
+
+@Composable
+private fun HistoryCollapsiblePeriodHeader(
+    title: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    testTag: String,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onToggle),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = onToggle,
+                modifier = Modifier.testTag(testTag),
+            ) {
+                Icon(
+                    imageVector = if (expanded) AppIcons.Filled.ExpandLess else AppIcons.Filled.ExpandMore,
+                    contentDescription = if (expanded) "طي الفترة" else "توسيع الفترة",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
             }
         }
     }

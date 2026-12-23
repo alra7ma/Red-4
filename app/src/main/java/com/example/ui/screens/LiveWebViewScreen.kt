@@ -49,6 +49,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -139,6 +140,12 @@ fun LiveWebViewScreen(
     var reserveStatusText by remember { mutableStateOf<String?>(null) }
     var reserveClearToken by remember { mutableIntStateOf(0) }
     var lastHandledReserveNonce by remember { mutableStateOf(0L) }
+    var manualReserveNumber by remember { mutableStateOf<String?>(null) }
+    var manualReserveNonce by remember { mutableLongStateOf(0L) }
+    var lastHandledManualReserveNonce by remember { mutableLongStateOf(0L) }
+    var lastProgrammaticReserveDigits by remember { mutableStateOf<String?>(null) }
+    var lastTriggeredManualDigits by remember { mutableStateOf<String?>(null) }
+    var isReserveRunnerActive by remember { mutableStateOf(false) }
     var showChooseMyselfPrompt by remember { mutableStateOf(false) }
     var pickerUsers by remember { mutableStateOf<List<ReserveUserProfile>?>(null) }
     var fillDetailsJob by remember { mutableStateOf<Job?>(null) }
@@ -165,6 +172,9 @@ fun LiveWebViewScreen(
         detectedSelector = ""
         lastSyncedCount = null
         lastSyncAtMs = 0L
+        manualReserveNumber = null
+        manualReserveNonce = 0L
+        lastTriggeredManualDigits = null
     }
 
     val containerLayout = remember(context) {
@@ -235,6 +245,8 @@ fun LiveWebViewScreen(
             ReserveBackAction.WEBVIEW_GO_BACK -> {
                 fillDetailsJob?.cancel()
                 fillDetailsJob = null
+                manualReserveNumber = null
+                manualReserveNonce = 0L
                 showChooseMyselfPrompt = false
                 reserveStatusText = null
                 runCatching { webView.goBack() }
@@ -242,117 +254,173 @@ fun LiveWebViewScreen(
             ReserveBackAction.EXIT_TO_APP -> {
                 fillDetailsJob?.cancel()
                 fillDetailsJob = null
+                manualReserveNumber = null
+                manualReserveNonce = 0L
                 showChooseMyselfPrompt = false
                 onExitReserveFlow()
             }
         }
     }
 
-    LaunchedEffect(reserveRequestNonce, pendingReserveNumber, webViewAlive, currentPageTrusted, isLoading) {
-        val numberToReserve = pendingReserveNumber?.filter { it.isDigit() }.orEmpty()
-        if (reserveRequestNonce <= 0L || numberToReserve.isBlank() || reserveRequestNonce == lastHandledReserveNonce) {
+    val hasPendingExternalReserve = reserveRequestNonce > 0L &&
+        !pendingReserveNumber.isNullOrBlank() &&
+        reserveRequestNonce != lastHandledReserveNonce
+    val hasPendingManualReserve = !hasPendingExternalReserve &&
+        manualReserveNonce > 0L &&
+        !manualReserveNumber.isNullOrBlank() &&
+        manualReserveNonce != lastHandledManualReserveNonce
+
+    LaunchedEffect(
+        reserveRequestNonce,
+        pendingReserveNumber,
+        manualReserveNonce,
+        manualReserveNumber,
+        webViewAlive,
+        currentPageTrusted,
+        isLoading,
+    ) {
+        val isExternal = reserveRequestNonce > 0L &&
+            !pendingReserveNumber.isNullOrBlank() &&
+            reserveRequestNonce != lastHandledReserveNonce
+        val isManual = !isExternal &&
+            manualReserveNonce > 0L &&
+            !manualReserveNumber.isNullOrBlank() &&
+            manualReserveNonce != lastHandledManualReserveNonce
+        if (!isExternal && !isManual) {
             return@LaunchedEffect
         }
-        reserveStatusText = "تم نسخ $numberToReserve • جاري فتح خانة الحجز…"
+
+        val activeNonce = if (isExternal) reserveRequestNonce else manualReserveNonce
+        val numberToReserve = normalizeManualReserveDigits(
+            if (isExternal) pendingReserveNumber.orEmpty() else manualReserveNumber.orEmpty(),
+        )
+        if (numberToReserve.isBlank()) {
+            return@LaunchedEffect
+        }
+        if (isExternal) {
+            lastProgrammaticReserveDigits = numberToReserve
+            lastTriggeredManualDigits = numberToReserve
+            manualReserveNumber = null
+            manualReserveNonce = 0L
+        }
+        reserveStatusText = if (isExternal) {
+            "تم نسخ $numberToReserve • جاري فتح خانة الحجز…"
+        } else {
+            "تم رصد الرقم $numberToReserve • جاري استكمال الحجز…"
+        }
         if (!webViewAlive || !currentPageTrusted || isLoading) {
             return@LaunchedEffect
         }
 
+        isReserveRunnerActive = true
         var finished = false
-        var inputEverFilled = false
+        var inputEverFilled = !isExternal
         var cardEverClicked = false
         var lineButtonClicked = false
         var planEverClicked = false
         var whoDropdownOpened = false
         var resumeStage = VodafoneReserveScript.STAGE_START
         var attempt = 0
-        while (attempt < 90 && !finished && webViewAlive && currentPageTrusted) {
-            attempt += 1
-            val js = VodafoneReserveScript.buildReserveNumberJs(
-                phoneNumber = numberToReserve,
-                attemptNonce = reserveRequestNonce,
-                resumeStage = resumeStage,
-            )
-            val rawResult = kotlinx.coroutines.suspendCancellableCoroutine<String?> { cont ->
-                runCatching {
-                    webView.evaluateJavascript(js) { res ->
-                        if (cont.isActive) cont.resumeWith(Result.success(res))
-                    }
-                }.onFailure {
-                    if (cont.isActive) cont.resumeWith(Result.success(null))
-                }
-            }
-            var nextDelayMs = 600L
-            if (rawResult != null && rawResult != "null") {
-                val parsed = runCatching {
-                    val unquoted = JSONObject("{\"v\":$rawResult}").getString("v")
-                    JSONObject(unquoted)
-                }.getOrNull()
-                val status = parsed?.optString("status").orEmpty()
-                val remainingMs = parsed?.optLong("remainingMs", 0L) ?: 0L
-                if (parsed?.optBoolean("inputFilled") == true) {
-                    inputEverFilled = true
-                }
-                if (parsed?.optBoolean("cardClicked") == true) {
-                    cardEverClicked = true
-                }
-                if (parsed?.optBoolean("buttonClicked") == true) {
-                    lineButtonClicked = true
-                    if (resumeStage == VodafoneReserveScript.STAGE_START) {
-                        resumeStage = VodafoneReserveScript.STAGE_AFTER_LINE_CHOSEN
+        try {
+            while (attempt < 90 && !finished && webViewAlive && currentPageTrusted) {
+                attempt += 1
+                val js = VodafoneReserveScript.buildReserveNumberJs(
+                    phoneNumber = numberToReserve,
+                    attemptNonce = activeNonce,
+                    resumeStage = resumeStage,
+                )
+                val rawResult = kotlinx.coroutines.suspendCancellableCoroutine<String?> { cont ->
+                    runCatching {
+                        webView.evaluateJavascript(js) { res ->
+                            if (cont.isActive) cont.resumeWith(Result.success(res))
+                        }
+                    }.onFailure {
+                        if (cont.isActive) cont.resumeWith(Result.success(null))
                     }
                 }
-                if (parsed?.optBoolean("planClicked") == true) {
-                    planEverClicked = true
-                    resumeStage = VodafoneReserveScript.STAGE_AFTER_PLAN_CHOSEN
-                }
-                if (parsed?.optBoolean("whoDropdownClicked") == true) {
-                    whoDropdownOpened = true
-                }
-                when (status) {
-                    "INPUT_FILLED_WAITING_CARD" -> {
-                        reserveStatusText = "تم لصق $numberToReserve • جاري الضغط على الخط أعلى العداد…"
-                        nextDelayMs = 650L
+                var nextDelayMs = 600L
+                if (rawResult != null && rawResult != "null") {
+                    val parsed = runCatching {
+                        val unquoted = JSONObject("{\"v\":$rawResult}").getString("v")
+                        JSONObject(unquoted)
+                    }.getOrNull()
+                    val status = parsed?.optString("status").orEmpty()
+                    val remainingMs = parsed?.optLong("remainingMs", 0L) ?: 0L
+                    if (parsed?.optBoolean("inputFilled") == true) {
+                        inputEverFilled = true
                     }
-                    "CARD_CLICKED_WAITING_DELAY" -> {
-                        reserveStatusText = "تم اختيار الخط $numberToReserve • انتظار ثانيتين…"
-                        nextDelayMs = remainingMs.coerceIn(100L, VodafoneReserveScript.POST_CARD_CLICK_DELAY_MS) + 60L
+                    if (parsed?.optBoolean("cardClicked") == true) {
+                        cardEverClicked = true
                     }
-                    "WAITING_BOTTOM_BUTTON" -> {
-                        reserveStatusText = "جاري الضغط على «إختر هذا الخط» أسفل الصفحة…"
-                        nextDelayMs = 450L
+                    if (parsed?.optBoolean("buttonClicked") == true) {
+                        lineButtonClicked = true
+                        if (resumeStage == VodafoneReserveScript.STAGE_START) {
+                            resumeStage = VodafoneReserveScript.STAGE_AFTER_LINE_CHOSEN
+                        }
                     }
-                    "LINE_CHOSEN_WAITING_PLAN", "WAITING_PLAN_BUTTON" -> {
-                        reserveStatusText = "تم اختيار الخط $numberToReserve • بانتظار زر «إختار باقة»…"
-                        nextDelayMs = 650L
+                    if (parsed?.optBoolean("planClicked") == true) {
+                        planEverClicked = true
+                        resumeStage = VodafoneReserveScript.STAGE_AFTER_PLAN_CHOSEN
                     }
-                    "PLAN_CLICKED_WAITING_SUMMARY", "WAITING_BUYING_FOR_WHO" -> {
-                        reserveStatusText = "تم اختيار الباقة • جاري الوصول إلى «بتشتري لمين؟»…"
-                        nextDelayMs = 650L
-                    }
-                    "WAITING_USER_MYSELF" -> {
-                        finished = true
+                    if (parsed?.optBoolean("whoDropdownClicked") == true) {
                         whoDropdownOpened = true
-                        reserveStatusText = null
+                    }
+                    when (status) {
+                        "INPUT_FILLED_WAITING_CARD" -> {
+                            reserveStatusText = if (isExternal) {
+                                "تم لصق $numberToReserve • جاري الضغط على الخط أعلى العداد…"
+                            } else {
+                                "تم رصد $numberToReserve • جاري الضغط على الخط أعلى العداد…"
+                            }
+                            nextDelayMs = 650L
+                        }
+                        "CARD_CLICKED_WAITING_DELAY" -> {
+                            reserveStatusText = "تم اختيار الخط $numberToReserve • انتظار ثانيتين…"
+                            nextDelayMs = remainingMs.coerceIn(100L, VodafoneReserveScript.POST_CARD_CLICK_DELAY_MS) + 60L
+                        }
+                        "WAITING_BOTTOM_BUTTON" -> {
+                            reserveStatusText = "جاري الضغط على «إختر هذا الخط» أسفل الصفحة…"
+                            nextDelayMs = 450L
+                        }
+                        "LINE_CHOSEN_WAITING_PLAN", "WAITING_PLAN_BUTTON" -> {
+                            reserveStatusText = "تم اختيار الخط $numberToReserve • بانتظار زر «إختار باقة»…"
+                            nextDelayMs = 650L
+                        }
+                        "PLAN_CLICKED_WAITING_SUMMARY", "WAITING_BUYING_FOR_WHO" -> {
+                            reserveStatusText = "تم اختيار الباقة • جاري الوصول إلى «بتشتري لمين؟»…"
+                            nextDelayMs = 650L
+                        }
+                        "WAITING_USER_MYSELF" -> {
+                            finished = true
+                            whoDropdownOpened = true
+                            reserveStatusText = null
+                            showChooseMyselfPrompt = true
+                            break
+                        }
+                        "DONE" -> {
+                            finished = true
+                            reserveStatusText = "تم تجهيز $numberToReserve"
+                            break
+                        }
+                    }
+                    if (parsed?.optBoolean("whoDropdownClicked") == true && status == "WAITING_USER_MYSELF") {
+                        finished = true
                         showChooseMyselfPrompt = true
                         break
                     }
-                    "DONE" -> {
-                        finished = true
-                        reserveStatusText = "تم تجهيز $numberToReserve"
-                        break
-                    }
                 }
-                if (parsed?.optBoolean("whoDropdownClicked") == true && status == "WAITING_USER_MYSELF") {
-                    finished = true
-                    showChooseMyselfPrompt = true
-                    break
-                }
+                delay(nextDelayMs)
             }
-            delay(nextDelayMs)
+        } finally {
+            isReserveRunnerActive = false
         }
 
-        lastHandledReserveNonce = reserveRequestNonce
+        if (isExternal) {
+            lastHandledReserveNonce = activeNonce
+        } else {
+            lastHandledManualReserveNonce = activeNonce
+            manualReserveNumber = null
+        }
         if (!finished) {
             reserveStatusText = when {
                 whoDropdownOpened -> {
@@ -365,12 +433,104 @@ fun LiveWebViewScreen(
                 }
                 lineButtonClicked -> "تم اختيار $numberToReserve • اضغط «إختار باقة» عند ظهورها"
                 cardEverClicked -> "تم اختيار الخط $numberToReserve • اضغط «إختر هذا الخط» أسفل الصفحة"
-                inputEverFilled -> "تم لصق $numberToReserve • اختر الخط أعلى العداد ثم اضغط «إختر هذا الخط»"
+                inputEverFilled -> if (isExternal) {
+                    "تم لصق $numberToReserve • اختر الخط أعلى العداد ثم اضغط «إختر هذا الخط»"
+                } else {
+                    "تم رصد $numberToReserve • اختر الخط أعلى العداد ثم اضغط «إختر هذا الخط»"
+                }
                 else -> "تم نسخ $numberToReserve • الصقه في خانة البحث إن لم تظهر تلقائياً"
             }
         }
         reserveClearToken += 1
-        onReserveHandled()
+        if (isExternal) {
+            onReserveHandled()
+        }
+    }
+
+    LaunchedEffect(
+        webViewAlive,
+        currentPageTrusted,
+        isLoading,
+        isReserveRunnerActive,
+        hasPendingExternalReserve,
+        hasPendingManualReserve,
+        showChooseMyselfPrompt,
+        pickerUsers != null,
+        fillDetailsJob != null,
+    ) {
+        if (!webViewAlive ||
+            !currentPageTrusted ||
+            isLoading ||
+            isReserveRunnerActive ||
+            hasPendingExternalReserve ||
+            hasPendingManualReserve ||
+            showChooseMyselfPrompt ||
+            pickerUsers != null ||
+            fillDetailsJob != null
+        ) {
+            return@LaunchedEffect
+        }
+
+        val detectJs = VodafoneReserveScript.buildDetectSearchInputPhoneJs()
+        var pendingDigits: String? = null
+        var pendingSinceMs = 0L
+
+        while (webViewAlive && currentPageTrusted && !isLoading) {
+            delay(500L)
+            val rawResult = kotlinx.coroutines.suspendCancellableCoroutine<String?> { cont ->
+                runCatching {
+                    webView.evaluateJavascript(detectJs) { res ->
+                        if (cont.isActive) cont.resumeWith(Result.success(res))
+                    }
+                }.onFailure {
+                    if (cont.isActive) cont.resumeWith(Result.success(null))
+                }
+            }
+            if (rawResult == null || rawResult == "null") {
+                pendingDigits = null
+                pendingSinceMs = 0L
+                continue
+            }
+            val parsed = runCatching {
+                val unquoted = JSONObject("{\"v\":$rawResult}").getString("v")
+                JSONObject(unquoted)
+            }.getOrNull() ?: continue
+            val found = parsed.optBoolean("found", false)
+            if (!found) {
+                pendingDigits = null
+                pendingSinceMs = 0L
+                continue
+            }
+            val digits = normalizeManualReserveDigits(parsed.optString("digits"))
+            val maxLen = parsed.optInt("maxLength", -1)
+            if (digits.length < 8) {
+                pendingDigits = null
+                pendingSinceMs = 0L
+                if (digits.isEmpty()) {
+                    lastTriggeredManualDigits = null
+                    lastProgrammaticReserveDigits = null
+                }
+                continue
+            }
+            if (isSameManualOrProgrammaticNumber(digits, lastTriggeredManualDigits) ||
+                isSameManualOrProgrammaticNumber(digits, lastProgrammaticReserveDigits)
+            ) {
+                pendingDigits = null
+                pendingSinceMs = 0L
+                continue
+            }
+            val debounceMs = resolveManualReserveDebounceMs(digits, maxLen) ?: continue
+            val nowMs = System.currentTimeMillis()
+            if (pendingDigits != digits) {
+                pendingDigits = digits
+                pendingSinceMs = nowMs
+            } else if (nowMs - pendingSinceMs >= debounceMs) {
+                lastTriggeredManualDigits = digits
+                manualReserveNumber = digits
+                manualReserveNonce = nowMs
+                break
+            }
+        }
     }
 
     fun startFillingUserDetails(user: ReserveUserProfile) {
@@ -911,4 +1071,32 @@ internal fun resolveReserveBackAction(
     isUserPickerOpen -> ReserveBackAction.DISMISS_USER_PICKER
     canWebViewGoBack -> ReserveBackAction.WEBVIEW_GO_BACK
     else -> ReserveBackAction.EXIT_TO_APP
+}
+
+internal fun normalizeManualReserveDigits(raw: String): String {
+    val sb = StringBuilder(raw.length)
+    for (ch in raw) {
+        when (ch) {
+            in '0'..'9' -> sb.append(ch)
+            in '٠'..'٩' -> sb.append(('0'.code + (ch.code - '٠'.code)).toChar())
+            in '۰'..'۹' -> sb.append(('0'.code + (ch.code - '۰'.code)).toChar())
+        }
+    }
+    return sb.toString()
+}
+
+internal fun resolveManualReserveDebounceMs(digits: String, maxLength: Int): Long? {
+    if (digits.length < 8) return null
+    if (digits.length >= 11 || (maxLength in 8..11 && digits.length >= maxLength)) {
+        return 450L
+    }
+    return 1_200L
+}
+
+internal fun isSameManualOrProgrammaticNumber(digits: String, reference: String?): Boolean {
+    if (digits.isBlank() || reference.isNullOrBlank()) return false
+    if (digits == reference) return true
+    if (digits.length >= 8 && reference.length >= digits.length && reference.endsWith(digits)) return true
+    if (reference.length >= 8 && digits.length >= reference.length && digits.endsWith(reference)) return true
+    return false
 }

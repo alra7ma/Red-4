@@ -23,6 +23,106 @@ object VodafoneReserveScript {
     const val STAGE_AFTER_LINE_CHOSEN = "AFTER_LINE_CHOSEN"
     const val STAGE_AFTER_PLAN_CHOSEN = "AFTER_PLAN_CHOSEN"
 
+    /**
+     * Lightweight read-only JS check that inspects the Vodafone "الرقم يشمل" search input
+     * (including Shadow DOM) so manual phone entry can automatically continue the reservation flow.
+     */
+    fun buildDetectSearchInputPhoneJs(): String {
+        return """
+        (function() {
+            function queryAllDeep(selector, root) {
+                var results = [];
+                var visited = [];
+                function walk(node) {
+                    if (!node || visited.indexOf(node) !== -1) return;
+                    visited.push(node);
+                    try {
+                        if (node.querySelectorAll) {
+                            var matched = node.querySelectorAll(selector);
+                            for (var i = 0; i < matched.length; i++) results.push(matched[i]);
+                            var all = node.querySelectorAll("*");
+                            for (var j = 0; j < all.length; j++) {
+                                if (all[j].shadowRoot) walk(all[j].shadowRoot);
+                            }
+                        }
+                    } catch (e) {}
+                }
+                walk(root || document);
+                return results;
+            }
+            function norm(t) {
+                return (t || "").replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u00AD\u0640]/g, "")
+                    .replace(/[\u00a0\u2009\u202f]/g, " ")
+                    .replace(/\s+/g, " ")
+                    .trim();
+            }
+            function toAsciiDigits(t) {
+                return (t || "")
+                    .replace(/[٠-٩]/g, function(d) { return String(d.charCodeAt(0) - 1632); })
+                    .replace(/[۰-۹]/g, function(d) { return String(d.charCodeAt(0) - 1776); })
+                    .replace(/[^\d]/g, "");
+            }
+            function isVisible(el) {
+                if (!el) return false;
+                var style = window.getComputedStyle(el);
+                if (!style || style.display === "none" || style.visibility === "hidden" || parseFloat(style.opacity || "1") === 0) {
+                    return false;
+                }
+                var rect = el.getBoundingClientRect();
+                return rect.width > 0 && rect.height > 0;
+            }
+            var bodyText = document.body ? (document.body.innerText || document.body.textContent || "") : "";
+            if (/بتشتري\s*لم[ي]?ن|who are you buying for/i.test(bodyText)) {
+                return JSON.stringify({ found: false, digits: "", maxLength: -1, isFocused: false });
+            }
+            var inputs = queryAllDeep("input");
+            var best = null;
+            var bestScore = -1;
+            var kwRe = /رقم|يشمل|بحث|ابحث|أبحث|خط|موبايل|010|search|number|phone|mobile|line|msisdn|digit|filter/i;
+            for (var i = 0; i < inputs.length; i++) {
+                var inp = inputs[i];
+                var type = (inp.getAttribute("type") || "text").toLowerCase();
+                if (type === "hidden" || type === "checkbox" || type === "radio" || type === "submit" || type === "button" || type === "password" || type === "email" || type === "file") {
+                    continue;
+                }
+                if (inp.disabled || inp.readOnly || !isVisible(inp)) continue;
+                var parentText = inp.parentElement ? norm(inp.parentElement.textContent || "").slice(0, 80) : "";
+                var meta = norm(
+                    (inp.getAttribute("placeholder") || "") + " " +
+                    (inp.getAttribute("aria-label") || "") + " " +
+                    (inp.getAttribute("name") || "") + " " +
+                    (inp.getAttribute("id") || "") + " " +
+                    (inp.className || "") + " " +
+                    parentText
+                );
+                var score = 0;
+                if (kwRe.test(meta)) score += 60;
+                if (inp.closest && inp.closest("vf-lines-pool, #red-panel, #flex-panel, [class*='line'], [class*='search'], [class*='filter']")) score += 45;
+                if (type === "tel" || type === "search" || type === "number") score += 25;
+                var maxLen = inp.maxLength || -1;
+                if (maxLen === 11 || maxLen === 9 || maxLen === 8) score += 25;
+                if (score <= 0) {
+                    var rect = inp.getBoundingClientRect();
+                    if (rect.width >= 100 && type === "text") score += 10;
+                }
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = inp;
+                }
+            }
+            if (!best || bestScore < 10) {
+                return JSON.stringify({ found: false, digits: "", maxLength: -1, isFocused: false });
+            }
+            return JSON.stringify({
+                found: true,
+                digits: toAsciiDigits(best.value || ""),
+                maxLength: best.maxLength || -1,
+                isFocused: document.activeElement === best
+            });
+        })();
+        """.trimIndent()
+    }
+
     fun buildReserveNumberJs(
         phoneNumber: String,
         attemptNonce: Long = 0L,

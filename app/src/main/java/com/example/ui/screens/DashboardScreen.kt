@@ -27,7 +27,7 @@ import com.example.ui.components.ChartTimeWindow
 import com.example.ui.components.CustomChartFilter
 import com.example.ui.components.CustomChartFilterUnit
 import com.example.ui.components.DropHeatmapCard
-import com.example.ui.components.SnapshotCleanupCard
+import com.example.ui.components.SnapshotCleanupButtonsRow
 import com.example.ui.components.TelemetrySparklineCard
 import com.example.ui.screens.dashboard.AlertTonePromptButton
 import com.example.ui.screens.dashboard.BackupFolderPermissionStrip
@@ -113,10 +113,10 @@ fun DashboardScreen(
         IntervalDurationHelper.formatEveryArabic(activeIntervalSeconds)
     }
     val minAlertDelta = MonitorTarget.INCREASE_ALERT_MIN_DELTA.toLong()
-    var selectedChartWindowName by rememberSaveable { mutableStateOf(ChartTimeWindow.ALL.name) }
+    var selectedChartWindowName by rememberSaveable { mutableStateOf(ChartTimeWindow.SINCE_LAST_SURGE.name) }
     val selectedChartWindow = remember(selectedChartWindowName) {
         runCatching { ChartTimeWindow.valueOf(selectedChartWindowName) }
-            .getOrDefault(ChartTimeWindow.ALL)
+            .getOrDefault(ChartTimeWindow.SINCE_LAST_SURGE)
     }
     var customFilterUnitName by rememberSaveable { mutableStateOf(CustomChartFilterUnit.LARGE_INCREASES.name) }
     var customFilterValue by rememberSaveable { mutableIntStateOf(1) }
@@ -273,22 +273,21 @@ fun DashboardScreen(
                 showDayDividers = showChartDayDividers,
                 onToggleShowDayDividers = { showChartDayDividers = it },
                 excludedSurgeTimestampsMs = excludedSurgeTimestampsMs,
-            )
-        }
-
-        item(key = "dashboard_snapshot_cleanup", contentType = "cleanup_card") {
-            val activeKey = activeProfile?.key ?: prefs.activeCounterKey
-            val activeTitle = activeProfile?.title ?: prefs.activeCounterName
-            SnapshotCleanupCard(
-                counterKey = activeKey,
-                counterLabel = activeTitle,
-                unchangedCount = state.unchangedCount,
-                errorCount = state.errorCount,
-                smallIncreasesCount = state.smallIncreasesCount,
-                onDeleteUnchanged = onDeleteUnchangedSnapshots,
-                onDeleteErrors = onDeleteErrorSnapshots,
-                onDeleteSmallIncreases = onDeleteSmallIncreases,
-                onDeleteAllCleanup = onDeleteAllCleanupSnapshots,
+                bottomContent = {
+                    val activeKey = activeProfile?.key ?: prefs.activeCounterKey
+                    val activeTitle = activeProfile?.title ?: prefs.activeCounterName
+                    SnapshotCleanupButtonsRow(
+                        counterKey = activeKey,
+                        counterLabel = activeTitle,
+                        unchangedCount = state.unchangedCount,
+                        errorCount = state.errorCount,
+                        smallIncreasesCount = state.smallIncreasesCount,
+                        onDeleteUnchanged = onDeleteUnchangedSnapshots,
+                        onDeleteErrors = onDeleteErrorSnapshots,
+                        onDeleteSmallIncreases = onDeleteSmallIncreases,
+                        onDeleteAllCleanup = onDeleteAllCleanupSnapshots,
+                    )
+                },
             )
         }
 
