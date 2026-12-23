@@ -159,9 +159,13 @@ object IntervalDurationHelper {
         val minutes = (safe % 3_600L) / 60L
         val secs = safe % 60L
         return when {
-            hours > 0L -> "$hours س و $minutes د و $secs ث"
-            minutes > 0L -> "$minutes د و $secs ث"
-            else -> "$secs ث"
+            hours > 0L -> buildString {
+                append("${hours}س")
+                if (minutes > 0L) append(" و ${minutes}د")
+                if (secs > 0L) append(" و ${secs}ث")
+            }
+            minutes > 0L -> if (secs > 0L) "${minutes}د و ${secs}ث" else "${minutes}د"
+            else -> "${secs}ث"
         }
     }
 }

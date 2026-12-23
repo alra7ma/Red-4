@@ -211,11 +211,12 @@ private fun CounterIntervalSelectorRow(
             .padding(top = 4.dp),
     ) {
         HorizontalDivider(color = accent.copy(alpha = 0.16f))
+        val isCompactRow = allowedIntervals.size >= 6
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (isCompactRow) 4.dp else 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             allowedIntervals.forEach { sec ->
@@ -250,10 +251,15 @@ private fun CounterIntervalSelectorRow(
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = shortLabel,
-                                style = MaterialTheme.typography.labelMedium,
+                                style = if (isCompactRow) {
+                                    MaterialTheme.typography.labelSmall
+                                } else {
+                                    MaterialTheme.typography.labelMedium
+                                },
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }

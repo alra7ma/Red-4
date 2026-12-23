@@ -14,12 +14,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -40,8 +43,11 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import com.example.data.local.MonitorSnapshotEntity
 import com.example.model.ChangeDirection
 import com.example.model.MonitorTarget
@@ -160,6 +166,13 @@ fun DropHeatmapCard(
     val cadence = remember(snapshots) { DropCadenceAnalyzer.analyze(snapshots) }
     val peak = summary.peakHourBucket
     var selectedBucketHour by remember { mutableStateOf<Int?>(null) }
+    var showAllHoursDialog by remember { mutableStateOf(false) }
+
+    val allEvents = remember(summary) {
+        summary.buckets
+            .flatMap { it.events }
+            .sortedByDescending { it.timestampMs }
+    }
 
     selectedBucketHour?.let { hourIdx ->
         val bucket = summary.buckets.getOrNull(hourIdx)
@@ -170,6 +183,21 @@ fun DropHeatmapCard(
                 onDismiss = { selectedBucketHour = null },
             )
         }
+    }
+
+    if (showAllHoursDialog) {
+        DropEventsBreakdownDialog(
+            title = "كل الزيادات الكبيرة",
+            subtitle = "24 ساعة • 00:00 – 23:59",
+            events = allEvents,
+            totalAdded = summary.totalAdded,
+            isPeakStyle = summary.totalJumps > 0,
+            strongestPrefix = "أقوى ضخة في جميع الساعات",
+            listTitle = "سجل كل الزيادات الكبيرة (${CountFormatter.formatCount(allEvents.size)})",
+            emptyMessage = "لم يتم رصد أي ضخ مفاجئ بعد.",
+            dialogTestTag = "all_hours_breakdown_dialog",
+            onDismiss = { showAllHoursDialog = false },
+        )
     }
 
     Card(
@@ -329,6 +357,39 @@ fun DropHeatmapCard(
                 }
             }
 
+            FilledTonalButton(
+                onClick = { showAllHoursDialog = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("drop_heatmap_view_all_button"),
+                shape = MaterialTheme.shapes.medium,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = SignalAmber.copy(alpha = 0.14f),
+                    contentColor = SignalAmber,
+                ),
+                border = BorderStroke(1.dp, SignalAmber.copy(alpha = 0.45f)),
+            ) {
+                Icon(
+                    imageVector = AppIcons.Filled.LocalFireDepartment,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                val buttonText = if (summary.totalJumps > 0) {
+                    "كل الزيادات الكبيرة (${CountFormatter.formatCount(summary.totalJumps)})"
+                } else {
+                    "كل الزيادات الكبيرة"
+                }
+                Text(
+                    text = buttonText,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
             if (peak != null) {
                 Text(
                     text = "أقوى ساعة للضخ: ${peak.label12h} (${peak.jumpCount} مرات بإجمالي +${CountFormatter.formatCount(peak.totalDelta)} رقم)",
@@ -412,11 +473,37 @@ private fun HourBreakdownDialog(
     isPeak: Boolean,
     onDismiss: () -> Unit,
 ) {
-    val events = bucket.events
+    DropEventsBreakdownDialog(
+        title = "الساعة ${bucket.label12h} – ${bucket.nextHourLabel12h}",
+        subtitle = "${bucket.label24h}:00 – ${bucket.label24h}:59",
+        events = bucket.events,
+        totalAdded = bucket.totalDelta,
+        isPeakStyle = isPeak,
+        strongestPrefix = "أقوى ضخة في الساعة",
+        listTitle = "سجل أحداث هذه الساعة (${CountFormatter.formatCount(bucket.events.size)})",
+        emptyMessage = "لم يتم رصد أي ضخ مفاجئ في هذه الساعة بعد.",
+        dialogTestTag = "hour_breakdown_dialog_${bucket.hour}",
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+private fun DropEventsBreakdownDialog(
+    title: String,
+    subtitle: String,
+    events: List<MonitorSnapshotEntity>,
+    totalAdded: Long,
+    isPeakStyle: Boolean,
+    strongestPrefix: String,
+    listTitle: String,
+    emptyMessage: String,
+    dialogTestTag: String,
+    onDismiss: () -> Unit,
+) {
     val minDelta = events.minOfOrNull { it.delta } ?: 0L
     val maxDelta = events.maxOfOrNull { it.delta } ?: 0L
     val avgDelta = if (events.isNotEmpty()) {
-        (bucket.totalDelta.toDouble() / events.size.toDouble()).roundToLong()
+        (totalAdded.toDouble() / events.size.toDouble()).roundToLong()
     } else {
         0L
     }
@@ -424,24 +511,26 @@ private fun HourBreakdownDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOff),
+        modifier = Modifier.testTag(dialogTestTag),
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    imageVector = if (isPeak) AppIcons.Filled.LocalFireDepartment else AppIcons.Filled.Schedule,
+                    imageVector = if (isPeakStyle) AppIcons.Filled.LocalFireDepartment else AppIcons.Filled.Schedule,
                     contentDescription = null,
-                    tint = if (isPeak) SignalAmber else SignalEmerald,
+                    tint = if (isPeakStyle) SignalAmber else SignalEmerald,
                 )
                 Column {
                     Text(
-                        text = "الساعة ${bucket.label12h} – ${bucket.nextHourLabel12h}",
+                        text = title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "${bucket.label24h}:00 – ${bucket.label24h}:59",
+                        text = subtitle,
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -458,7 +547,7 @@ private fun HourBreakdownDialog(
             ) {
                 if (events.isEmpty()) {
                     Text(
-                        text = "لم يتم رصد أي ضخ مفاجئ في هذه الساعة بعد.",
+                        text = emptyMessage,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -469,13 +558,13 @@ private fun HourBreakdownDialog(
                     ) {
                         HourMetricChip(
                             label = "مرات الضخ",
-                            value = CountFormatter.formatCount(bucket.jumpCount),
+                            value = CountFormatter.formatCount(events.size),
                             accent = SignalEmerald,
                             modifier = Modifier.weight(1f),
                         )
                         HourMetricChip(
                             label = "إجمالي المضاف",
-                            value = "+${CountFormatter.formatCount(bucket.totalDelta)}",
+                            value = "+${CountFormatter.formatCount(totalAdded)}",
                             accent = SignalAmber,
                             modifier = Modifier.weight(1f),
                         )
@@ -499,7 +588,7 @@ private fun HourBreakdownDialog(
                     }
                     topEvent?.let { peakEvt ->
                         Text(
-                            text = "أقوى ضخة في الساعة: +${CountFormatter.formatCount(peakEvt.delta)} عند ${TimeFormatter.formatArabicTime12hSec(peakEvt.timestampMs)}",
+                            text = "$strongestPrefix: +${CountFormatter.formatCount(peakEvt.delta)} عند ${TimeFormatter.formatArabicTime12hSec(peakEvt.timestampMs)}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = SignalAmber,
@@ -509,7 +598,7 @@ private fun HourBreakdownDialog(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
 
                     Text(
-                        text = "سجل أحداث هذه الساعة (${CountFormatter.formatCount(events.size)})",
+                        text = listTitle,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                     )

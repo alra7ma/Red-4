@@ -884,13 +884,16 @@ class ChartAndLifecycleFeaturesTest {
         composeRule.onNodeWithTag("settings_section_system_header").assertDoesNotExist()
         composeRule.onNodeWithTag("settings_section_battery_backup_header").assertDoesNotExist()
 
-        // Per-counter interval chips: Red excludes 6h; Flex keeps only 1h and 6h.
+        // Per-counter interval chips: Red includes 30m (1800s); Flex includes 3h (10800s) and 12h (43200s).
         composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_RED}_60").assertExists()
         composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_RED}_180").assertExists()
         composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_RED}_300").assertExists()
         composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_RED}_900").assertExists()
+        composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_RED}_1800").assertExists()
         composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_RED}_3600").assertExists()
+        composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_RED}_10800").assertDoesNotExist()
         composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_RED}_21600").assertDoesNotExist()
+        composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_RED}_43200").assertDoesNotExist()
         composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_RED}_86400").assertDoesNotExist()
         composeRule.onNodeWithTag("settings_list")
             .performScrollToNode(hasTestTag("counter_interval_${MonitorTarget.KEY_FLEX}_3600"))
@@ -898,8 +901,11 @@ class ChartAndLifecycleFeaturesTest {
         composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_FLEX}_180").assertDoesNotExist()
         composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_FLEX}_300").assertDoesNotExist()
         composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_FLEX}_900").assertDoesNotExist()
+        composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_FLEX}_1800").assertDoesNotExist()
         composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_FLEX}_3600").assertExists()
+        composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_FLEX}_10800").assertExists()
         composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_FLEX}_21600").assertExists()
+        composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_FLEX}_43200").assertExists()
         composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_FLEX}_86400").assertExists()
 
         fun unclippedRange(tag: String): Pair<Float, Float> {
@@ -1600,5 +1606,65 @@ class ChartAndLifecycleFeaturesTest {
                 hasCompletedOnboarding = true,
             ),
         )
+    }
+
+    @Test
+    fun `drop heatmap view all button opens dialog containing large increases from all hours`() {
+        val zone = java.time.ZoneId.systemDefault()
+        val noonTs = java.time.LocalDate.of(2026, 12, 23).atTime(12, 15, 0).atZone(zone).toInstant().toEpochMilli()
+        val twoPmTs = java.time.LocalDate.of(2026, 12, 23).atTime(14, 28, 41).atZone(zone).toInstant().toEpochMilli()
+        val snapshots = listOf(
+            MonitorSnapshotEntity(
+                id = 1L,
+                monitorPreset = MonitorPreset.VODAFONE_RED,
+                counterKey = MonitorTarget.KEY_RED,
+                timestampMs = noonTs,
+                previousCount = 700L,
+                currentCount = 820L,
+                delta = 120L,
+                direction = ChangeDirection.INCREASED,
+                rawCounterText = "820",
+                extractionSource = "JS",
+            ),
+            MonitorSnapshotEntity(
+                id = 2L,
+                monitorPreset = MonitorPreset.VODAFONE_RED,
+                counterKey = MonitorTarget.KEY_RED,
+                timestampMs = twoPmTs,
+                previousCount = 873L,
+                currentCount = 1031L,
+                delta = 158L,
+                direction = ChangeDirection.INCREASED,
+                rawCounterText = "1031",
+                extractionSource = "JS",
+            ),
+        )
+
+        composeRule.setContent {
+            RedCounterTheme {
+                com.example.ui.components.DropHeatmapCard(snapshots = snapshots)
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("drop_heatmap_view_all_button").assertIsDisplayed()
+        composeRule.onNodeWithText("كل الزيادات الكبيرة (2)").assertIsDisplayed()
+        composeRule.onNodeWithTag("drop_heatmap_view_all_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("all_hours_breakdown_dialog").assertIsDisplayed()
+        composeRule.onNodeWithText("سجل كل الزيادات الكبيرة (2)").assertIsDisplayed()
+        composeRule.onNode(
+            androidx.compose.ui.test.hasText("+120") and
+                androidx.compose.ui.test.hasAnyAncestor(
+                    androidx.compose.ui.test.hasTestTag("all_hours_breakdown_dialog"),
+                ),
+        ).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(
+            androidx.compose.ui.test.hasText("+158") and
+                androidx.compose.ui.test.hasAnyAncestor(
+                    androidx.compose.ui.test.hasTestTag("all_hours_breakdown_dialog"),
+                ),
+        ).performScrollTo().assertIsDisplayed()
     }
 }

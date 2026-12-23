@@ -497,6 +497,31 @@ class ExampleUnitTest {
       assertEquals(expected, com.example.util.TimeFormatter.formatArabicElapsedForCheck(ts, now))
     }
 
+    assertEquals(
+      "3س و 45د و 6ث",
+      com.example.util.IntervalDurationHelper.formatCountdownArabic(3L * 3600L + 45L * 60L + 6L),
+    )
+    assertEquals(
+      "3د و 34ث",
+      com.example.util.IntervalDurationHelper.formatCountdownArabic(3L * 60L + 34L),
+    )
+    assertEquals(
+      "4د و 30ث",
+      com.example.util.IntervalDurationHelper.formatCountdownArabic(4L * 60L + 30L),
+    )
+    assertEquals(
+      "5د",
+      com.example.util.IntervalDurationHelper.formatCountdownArabic(5L * 60L),
+    )
+    assertEquals(
+      "2س",
+      com.example.util.IntervalDurationHelper.formatCountdownArabic(2L * 3600L),
+    )
+    assertEquals(
+      "43ث",
+      com.example.util.IntervalDurationHelper.formatCountdownArabic(43L),
+    )
+
     assertTrue(
       com.example.ui.screens.dashboard.shouldMergeChangeAndCheckCards(
         changedLabel = "منذ 25 ثانية",

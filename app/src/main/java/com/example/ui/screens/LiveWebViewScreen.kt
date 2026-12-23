@@ -69,6 +69,7 @@ import com.example.data.web.VodafoneCounterScript
 import com.example.data.web.VodafoneReserveScript
 import com.example.data.web.WebResourceBlocker
 import com.example.data.web.WebViewThemeScript
+import com.example.data.web.disposeSafely
 import com.example.data.web.WebViewThemeSpec
 import com.example.model.MonitorPreset
 import com.example.ui.theme.LocalIsDarkTheme
@@ -193,7 +194,7 @@ fun LiveWebViewScreen(
                 FrameLayout.LayoutParams.MATCH_PARENT,
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
             }
             settings.apply {
                 javaScriptEnabled = true
@@ -804,11 +805,15 @@ fun LiveWebViewScreen(
                 currentPageTrusted = false
                 pollJob?.cancel()
                 pollJob = null
+                fillDetailsJob?.cancel()
+                fillDetailsJob = null
                 isLoading = false
                 containerLayout.removeAllViews()
-                runCatching { view?.destroy() }
+                view?.disposeSafely()
                 if (webViewGeneration < 3) {
                     webViewGeneration += 1
+                } else {
+                    mainFrameError = "توقف محرك الصفحة، يرجى إعادة المحاولة."
                 }
                 return true
             }
@@ -823,12 +828,7 @@ fun LiveWebViewScreen(
             fillDetailsJob?.cancel()
             fillDetailsJob = null
             containerLayout.removeAllViews()
-            runCatching {
-                webView.stopLoading()
-                webView.onPause()
-                webView.webViewClient = WebViewClient()
-                webView.destroy()
-            }
+            webView.disposeSafely()
         }
     }
 

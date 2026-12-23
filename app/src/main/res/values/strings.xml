@@ -24,7 +24,7 @@
     <!-- Stats -->
     <string name="stat_last_change">آخر زيادة أو نقص</string>
     <string name="stat_last_increase">آخر زيادة كبيرة</string>
-    <string name="stat_decreased_since_sudden">مقدار الزيادة الأخيرة وكم نقصت</string>
+    <string name="stat_decreased_since_sudden">مقدار الزيادة الأخيرة</string>
     <string name="stat_last_check">آخر فحص</string>
     <string name="trend_chart_title">مخطط العداد</string>
     <string name="empty_history_title">لا توجد تغيرات بعد</string>

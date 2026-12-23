@@ -410,6 +410,12 @@ class WebViewCounterFetcher(private val context: Context) : CounterFetcher {
     @SuppressLint("SetJavaScriptEnabled")
     private fun obtainOrCreateWebView(): WebView {
         reusableWebView?.let { existing ->
+            runCatching {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    existing.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                }
+                existing.onResume()
+            }
             return existing
         }
 
@@ -482,6 +488,9 @@ class WebViewCounterFetcher(private val context: Context) : CounterFetcher {
             webView.stopLoading()
             webView.webViewClient = idleWebViewClient
             webView.loadUrl("about:blank")
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true)
+            }
             webView.onPause()
         }
     }
@@ -489,16 +498,12 @@ class WebViewCounterFetcher(private val context: Context) : CounterFetcher {
     private fun destroyWebViewReference(deadView: WebView?) {
         if (deadView != null && reusableWebView === deadView) {
             reusableWebView = null
+            progressListener = null
         } else if (deadView == null) {
             reusableWebView = null
+            progressListener = null
         }
-        runCatching {
-            deadView?.removeJavascriptInterface("VipExtractorBridge")
-            deadView?.stopLoading()
-            deadView?.webViewClient = WebViewClient()
-            deadView?.removeAllViews()
-            deadView?.destroy()
-        }
+        deadView?.disposeSafely(jsInterfaceNames = listOf("VipExtractorBridge"))
     }
 
     override fun releaseIdleWebView() {

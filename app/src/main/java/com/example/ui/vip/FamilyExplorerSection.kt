@@ -54,6 +54,8 @@ fun LazyListScope.familyExplorerItems(
     onReserveNumber: (String) -> Unit = {},
     includeAllNumbers: Boolean = false,
     onToggleIncludeAllNumbers: () -> Unit = {},
+    expandedSections: Map<String, Boolean> = emptyMap(),
+    onToggleSection: (String) -> Unit = {},
 ) {
     item(key = "family_filter_row") {
         Column(
@@ -110,21 +112,26 @@ fun LazyListScope.familyExplorerItems(
         val step = stepFilter.step ?: return@forEachIndexed
         val arabicStep = stepFilter.arabicStep
         val bucket = familyBuckets[step] ?: FamilyStepBucket(step, emptyList(), emptyList())
+        val chainsSectionKey = "s${step}_chains"
+        val pairsSectionKey = "s${step}_pairs"
+        val isChainsExpanded = expandedSections[chainsSectionKey] ?: true
+        val isPairsExpanded = expandedSections[pairsSectionKey] ?: true
 
         item(key = "fam_s${step}_chains_header") {
             if (index > 0) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                 Spacer(modifier = Modifier.height(6.dp))
             }
-            Text(
-                text = if (bucket.chains.isEmpty()) {
+            FamilySectionHeader(
+                title = if (bucket.chains.isEmpty()) {
                     "سلسلة بفارق $arabicStep"
                 } else {
                     "سلسلة بفارق $arabicStep (${bucket.chains.size})"
                 },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                collapsible = bucket.chains.isNotEmpty(),
+                expanded = isChainsExpanded,
+                onToggle = { onToggleSection(chainsSectionKey) },
+                testTag = "family_section_toggle_$chainsSectionKey",
             )
         }
 
@@ -136,7 +143,7 @@ fun LazyListScope.familyExplorerItems(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        } else {
+        } else if (isChainsExpanded) {
             items(
                 items = bucket.chains,
                 key = { "chain_${step}_${it.numbers.firstOrNull().orEmpty()}_${it.length}" },
@@ -159,15 +166,16 @@ fun LazyListScope.familyExplorerItems(
         item(key = "fam_s${step}_pairs_header") {
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = if (bucket.pairs.isEmpty()) {
+            FamilySectionHeader(
+                title = if (bucket.pairs.isEmpty()) {
                     "زوج بفارق $arabicStep"
                 } else {
                     "زوج بفارق $arabicStep (${bucket.pairs.size})"
                 },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                collapsible = bucket.pairs.isNotEmpty(),
+                expanded = isPairsExpanded,
+                onToggle = { onToggleSection(pairsSectionKey) },
+                testTag = "family_section_toggle_$pairsSectionKey",
             )
         }
 
@@ -179,7 +187,7 @@ fun LazyListScope.familyExplorerItems(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        } else {
+        } else if (isPairsExpanded) {
             items(
                 items = bucket.pairs,
                 key = { "pair_${step}_${it.numbers.firstOrNull().orEmpty()}_${it.numbers.lastOrNull().orEmpty()}" },
@@ -197,6 +205,56 @@ fun LazyListScope.familyExplorerItems(
                     onReserve = onReserveNumber,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun FamilySectionHeader(
+    title: String,
+    collapsible: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    testTag: String,
+) {
+    if (!collapsible) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        return
+    }
+    Surface(
+        onClick = onToggle,
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = if (expanded) AppIcons.Filled.ExpandLess else AppIcons.Filled.ExpandMore,
+                contentDescription = if (expanded) "طي $title" else "فتح $title",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(24.dp),
+            )
         }
     }
 }

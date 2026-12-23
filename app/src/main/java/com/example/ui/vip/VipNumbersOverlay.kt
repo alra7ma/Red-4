@@ -75,6 +75,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.web.WebResourceBlocker
+import com.example.data.web.disposeSafely
 import com.example.model.MonitorTarget
 import com.example.vip.AnalyzedNumber
 import com.example.vip.VipNumbersViewModel
@@ -123,7 +124,7 @@ fun VipNumbersOverlay(
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
             }
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
@@ -228,7 +229,9 @@ fun VipNumbersOverlay(
                     view: WebView?,
                     detail: RenderProcessGoneDetail?,
                 ): Boolean {
-                    vipViewModel.detachWebView(view ?: return true)
+                    val deadView = view ?: return true
+                    vipViewModel.detachWebView(deadView)
+                    deadView.disposeSafely(jsInterfaceNames = listOf("VipExtractorBridge"))
                     vipViewModel.onWebPageError("توقف محرك الصفحة مؤقتًا، تم تجهيز محرك جديد.")
                     if (webViewGeneration < 3) {
                         webViewGeneration += 1
@@ -243,12 +246,7 @@ fun VipNumbersOverlay(
         vipViewModel.attachWebView(backgroundWebView)
         onDispose {
             vipViewModel.detachWebView(backgroundWebView)
-            runCatching {
-                backgroundWebView.removeJavascriptInterface("VipExtractorBridge")
-                backgroundWebView.webViewClient = WebViewClient()
-                backgroundWebView.stopLoading()
-                backgroundWebView.destroy()
-            }
+            backgroundWebView.disposeSafely(jsInterfaceNames = listOf("VipExtractorBridge"))
         }
     }
 

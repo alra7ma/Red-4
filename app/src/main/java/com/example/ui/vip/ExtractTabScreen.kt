@@ -379,23 +379,6 @@ fun ExtractTabScreen(
                 }
             }
 
-            uiState.progress.errorText?.let { err ->
-                item(key = "extract_error") {
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = err,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(14.dp),
-                        )
-                    }
-                }
-            }
-
             if (uiState.archivedRuns.isNotEmpty()) {
                 item(key = "extract_archive_header") {
                     Row(

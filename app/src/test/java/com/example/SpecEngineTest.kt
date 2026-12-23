@@ -287,6 +287,20 @@ class SpecEngineTest {
     }
 
     @Test
+    fun visualAnatomySplitsUnpartitionedNumbersIntoUnits() {
+        val rejected = SpecAnalyzer.analyzeSingleNumber("01039991559")!!
+        val segments = VisualAnatomyBuilder.buildSegments(rejected)
+        assertEquals("01039991559", segments.joinToString("") { it.text })
+        assertTrue(segments.size > 2)
+        assertEquals(listOf("010", "3", "999", "1", "55", "9"), segments.map { it.text })
+
+        val plain = SpecAnalyzer.analyzeSingleNumber("01013572468")!!
+        val plainSegments = VisualAnatomyBuilder.buildSegments(plain)
+        assertEquals("01013572468", plainSegments.joinToString("") { it.text })
+        assertEquals(listOf("010", "13", "57", "24", "68"), plainSegments.map { it.text })
+    }
+
+    @Test
     fun flexExtendedPartitionsAccept6UnitsOnlyWhile7UnitsAndRedRemainExcluded() {
         // 010 + 12 + 13 + 14 + 6 + 8 => 6 reference units (no P3/P4/P5 and no Pattern 1..7)
         val p6Only = "01012131468"

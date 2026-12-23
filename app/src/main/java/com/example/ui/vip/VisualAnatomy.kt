@@ -124,13 +124,55 @@ object VisualAnatomyBuilder {
         }
 
         return if (s.length == 11) {
-            listOf(
-                AnatomySegment(s.substring(0, 3), "بادئة", AnatomyTone.PREFIX),
-                AnatomySegment(s.substring(3, 11), "رقم", AnatomyTone.NEUTRAL),
-            )
+            listOf(AnatomySegment(s.substring(0, 3), "بادئة", AnatomyTone.PREFIX)) +
+                segmentTailDigits(s.substring(3, 11))
         } else {
             listOf(AnatomySegment(s, "رقم", AnatomyTone.NEUTRAL))
         }
+    }
+
+    private fun segmentTailDigits(tail: String): List<AnatomySegment> {
+        val result = mutableListOf<AnatomySegment>()
+        var i = 0
+        while (i < tail.length) {
+            var runEnd = i + 1
+            while (runEnd < tail.length && tail[runEnd] == tail[i]) {
+                runEnd++
+            }
+            val runLen = runEnd - i
+            if (runLen >= 2) {
+                val (label, tone) = when {
+                    runLen >= 5 -> "خماسي" to AnatomyTone.GOLD
+                    runLen == 4 -> "رباعي" to AnatomyTone.VIOLET
+                    runLen == 3 -> "ثلاثي" to AnatomyTone.EMERALD
+                    else -> "ثنائي" to AnatomyTone.CYAN
+                }
+                result.add(AnatomySegment(tail.substring(i, runEnd), label, tone))
+                i = runEnd
+            } else {
+                var nonRunEnd = i + 1
+                while (nonRunEnd < tail.length) {
+                    val nextSame = nonRunEnd + 1 < tail.length && tail[nonRunEnd] == tail[nonRunEnd + 1]
+                    if (nextSame) break
+                    nonRunEnd++
+                }
+                val chunk = tail.substring(i, nonRunEnd)
+                var j = 0
+                while (j < chunk.length) {
+                    val take = if (chunk.length - j >= 2) 2 else 1
+                    result.add(
+                        AnatomySegment(
+                            text = chunk.substring(j, j + take),
+                            label = if (take == 1) "آحاد" else "ثنائي",
+                            tone = AnatomyTone.NEUTRAL,
+                        ),
+                    )
+                    j += take
+                }
+                i = nonRunEnd
+            }
+        }
+        return result
     }
 }
 
@@ -176,14 +218,15 @@ fun VisualNumberAnatomyRow(
     compact: Boolean = false,
 ) {
     val segments = remember(item) { VisualAnatomyBuilder.buildSegments(item) }
-    val chipHorizontalPadding = if (compact) 4.dp else 6.dp
-    val chipVerticalPadding = if (compact) 3.dp else 3.dp
-    val chipSpacing = if (compact) 2.dp else 3.dp
-    val fontSize: TextUnit = if (compact) 13.5.sp else 15.sp
-    val letterSpacing: TextUnit = if (compact) 0.2.sp else 0.6.sp
+    val chipHorizontalPadding = if (compact) 3.dp else 6.dp
+    val chipVerticalPadding = if (compact) 2.5.dp else 3.dp
+    val chipSpacing = if (compact) 1.5.dp else 3.dp
+    val fontSize: TextUnit = if (compact) 11.5.sp else 15.sp
+    val letterSpacing: TextUnit = if (compact) 0.sp else 0.6.sp
+    val cornerRadius = if (compact) 6.dp else 7.dp
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        if (compact && segments.size <= 5) {
+        if (compact) {
             Row(
                 modifier = modifier,
                 horizontalArrangement = Arrangement.spacedBy(chipSpacing),
@@ -196,6 +239,7 @@ fun VisualNumberAnatomyRow(
                         verticalPadding = chipVerticalPadding,
                         fontSize = fontSize,
                         letterSpacing = letterSpacing,
+                        cornerRadius = cornerRadius,
                     )
                 }
             }
@@ -212,6 +256,7 @@ fun VisualNumberAnatomyRow(
                         verticalPadding = chipVerticalPadding,
                         fontSize = fontSize,
                         letterSpacing = letterSpacing,
+                        cornerRadius = cornerRadius,
                     )
                 }
             }
@@ -226,10 +271,11 @@ private fun AnatomySegmentChip(
     verticalPadding: androidx.compose.ui.unit.Dp,
     fontSize: TextUnit,
     letterSpacing: TextUnit,
+    cornerRadius: androidx.compose.ui.unit.Dp = 7.dp,
 ) {
     val (fg, bg) = anatomyColors(seg.tone)
     Surface(
-        shape = RoundedCornerShape(7.dp),
+        shape = RoundedCornerShape(cornerRadius),
         color = bg,
         border = BorderStroke(0.75.dp, fg.copy(alpha = 0.35f)),
     ) {

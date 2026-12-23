@@ -377,7 +377,7 @@ fun VaultTabScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(
@@ -385,15 +385,18 @@ fun VaultTabScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 if (analyzedItem != null) {
-                                    VisualNumberAnatomyRow(item = analyzedItem)
+                                    VisualNumberAnatomyRow(item = analyzedItem, compact = true)
                                 } else {
                                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                         Text(
                                             text = entry.number,
                                             color = numberTextColor,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             style = MaterialTheme.typography.titleMedium.copy(
                                                 fontFamily = JetBrainsMonoFamily,
                                                 fontWeight = FontWeight.Bold,
+                                                fontSize = androidx.compose.ui.unit.TextUnit(11.5f, androidx.compose.ui.unit.TextUnitType.Sp),
                                             ),
                                         )
                                     }

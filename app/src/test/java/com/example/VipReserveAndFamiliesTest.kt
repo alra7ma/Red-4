@@ -83,10 +83,21 @@ class VipReserveAndFamiliesTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("registry_show_all_added_after_surge_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("registry_first_run_scope_row").assertDoesNotExist()
 
         showFlag.value = true
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("registry_show_all_added_after_surge_button").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("registry_filter_all_accepted").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_filter_new_only").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_show_all_added_after_surge_button").assertIsDisplayed()
+        composeRule.onNode(hasText("الأرقام الزائدة عن الجولة السابقة (2)")).assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_filter_new_only").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("registry_new_only_empty").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_filter_all_accepted").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("registry_card_01000007777").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_show_all_added_after_surge_button").performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("added_after_surge_dialog").assertIsDisplayed()
@@ -128,6 +139,8 @@ class VipReserveAndFamiliesTest {
         val prefix = "family_pair_1_01022223300"
         composeRule.onNode(hasText("سلسلة بفارق 1")).assertIsDisplayed()
         composeRule.onNode(hasText("سلسلة بفارق 1 (0)")).assertDoesNotExist()
+        composeRule.onNodeWithTag("family_section_toggle_s1_chains").assertDoesNotExist()
+        composeRule.onNodeWithTag("family_section_toggle_s1_pairs").assertIsDisplayed()
         composeRule.onNode(hasText("زوج بفارق 1 (1)")).assertIsDisplayed()
         composeRule.onNode(hasText("رقمان")).assertIsDisplayed()
         composeRule.onNodeWithTag("${prefix}_box").performScrollTo().assertIsDisplayed()
@@ -138,6 +151,14 @@ class VipReserveAndFamiliesTest {
         composeRule.onNodeWithTag("${prefix}_reserve_01022223301").performScrollTo().performClick()
         assertEquals("01022223300", starred)
         assertEquals("01022223301", reserved)
+
+        // Collapse non-empty pairs header -> group box disappears; expand -> reappears
+        composeRule.onNodeWithTag("family_section_toggle_s1_pairs").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("${prefix}_box").assertDoesNotExist()
+        composeRule.onNodeWithTag("family_section_toggle_s1_pairs").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("${prefix}_box").performScrollTo().assertIsDisplayed()
     }
 
     @Test

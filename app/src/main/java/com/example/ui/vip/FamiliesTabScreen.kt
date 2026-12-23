@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,6 +76,7 @@ fun FamiliesTabScreen(
     val context = LocalContext.current
     var familyStepFilter by remember { mutableStateOf(FamilyStepFilter.ALL) }
     var includeAllNumbers by remember { mutableStateOf(false) }
+    val expandedSections = remember { mutableStateMapOf<String, Boolean>() }
 
     val analyzedNumbersByNumber = remember(analysisResult) {
         analysisResult.analyzedNumbers.associateBy { it.number }
@@ -117,6 +119,10 @@ fun FamiliesTabScreen(
                 onReserveNumber = onReserveNumber,
                 includeAllNumbers = includeAllNumbers,
                 onToggleIncludeAllNumbers = { includeAllNumbers = !includeAllNumbers },
+                expandedSections = expandedSections,
+                onToggleSection = { key ->
+                    expandedSections[key] = !(expandedSections[key] ?: true)
+                },
             )
 
             item(key = "families_bottom_spacer") {

@@ -105,6 +105,8 @@ fun RegistryTabScreen(
         mutableStateMapOf<ClassificationRule, Boolean>()
     }
 
+    var showNewOnly by remember(isFirstRunAfterIncrease) { mutableStateOf(false) }
+
     val filteredAccepted = remember(analysisResult.analyzedNumbers) {
         analysisResult.analyzedNumbers
             .asSequence()
@@ -113,8 +115,21 @@ fun RegistryTabScreen(
             .toList()
     }
 
-    val groupedSections = remember(filteredAccepted) {
-        SpecAnalyzer.groupAcceptedIntoFirstThreeGroups(filteredAccepted)
+    val displayedAccepted = remember(
+        filteredAccepted,
+        isFirstRunAfterIncrease,
+        showNewOnly,
+        newlyArrivedNumbers,
+    ) {
+        if (isFirstRunAfterIncrease && showNewOnly) {
+            filteredAccepted.filter { it.number in newlyArrivedNumbers }
+        } else {
+            filteredAccepted
+        }
+    }
+
+    val groupedSections = remember(displayedAccepted) {
+        SpecAnalyzer.groupAcceptedIntoFirstThreeGroups(displayedAccepted)
     }
 
     val allAddedItems = remember(analysisResult.analyzedNumbers, allAddedAfterIncreaseNumbers) {
@@ -167,6 +182,101 @@ fun RegistryTabScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (isFirstRunAfterIncrease) {
+                item(key = "registry_first_run_scope_boxes") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("registry_first_run_scope_row"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val allSelected = !showNewOnly
+                        Surface(
+                            onClick = { showNewOnly = false },
+                            shape = MaterialTheme.shapes.medium,
+                            color = if (allSelected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            border = BorderStroke(
+                                width = if (allSelected) 1.4.dp else 1.dp,
+                                color = if (allSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                                },
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("registry_filter_all_accepted"),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                            ) {
+                                Text(
+                                    text = "كل الأرقام المقبولة",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (allSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                    color = if (allSelected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        val newSelected = showNewOnly
+                        Surface(
+                            onClick = { showNewOnly = true },
+                            shape = MaterialTheme.shapes.medium,
+                            color = if (newSelected) {
+                                SignalEmerald.copy(alpha = 0.18f)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            border = BorderStroke(
+                                width = if (newSelected) 1.4.dp else 1.dp,
+                                color = if (newSelected) {
+                                    SignalEmerald
+                                } else {
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                                },
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("registry_filter_new_only"),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                            ) {
+                                Text(
+                                    text = "الأرقام الجديدة فقط",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (newSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                    color = if (newSelected) {
+                                        SignalEmerald
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 item(key = "registry_show_all_added_after_surge") {
                     FilledTonalButton(
                         onClick = { showAddedAfterSurgeDialog = true },
@@ -188,9 +298,9 @@ fun RegistryTabScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         val labelText = if (baselineRunTimestampMs != null) {
-                            "عرض كل الأرقام الزائدة عن الجولة السابقة (${allAddedItems.size})"
+                            "الأرقام الزائدة عن الجولة السابقة (${allAddedItems.size})"
                         } else {
-                            "عرض كل الأرقام الزائدة عن الجولة السابقة"
+                            "الأرقام الزائدة عن الجولة السابقة"
                         }
                         Text(
                             text = labelText,
@@ -298,7 +408,26 @@ fun RegistryTabScreen(
             }
 
             if (groupedSections.isEmpty()) {
-                item(key = "registry_empty_grouped") { EmptyRegistryNotice() }
+                item(key = "registry_empty_grouped") {
+                    if (isFirstRunAfterIncrease && showNewOnly) {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("registry_new_only_empty"),
+                        ) {
+                            Text(
+                                text = "لا توجد أرقام جديدة مقبولة في هذه الجولة.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp),
+                            )
+                        }
+                    } else {
+                        EmptyRegistryNotice()
+                    }
+                }
             } else {
                 groupedSections.forEach { section ->
                     val isExpanded = expandedGroups[section.group] ?: true
