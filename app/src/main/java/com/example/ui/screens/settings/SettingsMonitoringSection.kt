@@ -1,5 +1,10 @@
 package com.example.ui.screens.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import com.example.ui.icons.AppIcons
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -40,6 +45,7 @@ import com.example.R
 import com.example.model.CounterAccentPalette
 import com.example.model.CounterConfig
 import com.example.model.CounterProfile
+import com.example.model.FloatingOverlayConfig
 import com.example.model.MonitorPreferences
 import com.example.model.MonitorTarget
 import com.example.util.IntervalDurationHelper
@@ -55,6 +61,7 @@ fun SettingsMonitoringContent(
     onPersistentNotificationChange: (Boolean) -> Unit = {},
     hasOverlayPermission: Boolean = false,
     onFloatingOverlayChange: (Boolean) -> Unit = {},
+    onFloatingOverlayConfigChange: (FloatingOverlayConfig) -> Unit = {},
     onRequestOverlayPermission: () -> Unit = {},
 ) {
     val redProfile = counters.firstOrNull { it.key == MonitorTarget.KEY_RED }
@@ -155,6 +162,18 @@ fun SettingsMonitoringContent(
                             checkedTrackColor = redAccent,
                         ),
                         modifier = Modifier.testTag("switch_floating_overlay"),
+                    )
+                }
+                AnimatedVisibility(
+                    visible = prefs.floatingOverlayEnabled && hasOverlayPermission,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    FloatingOverlayCustomizerCard(
+                        config = prefs.floatingOverlayConfig,
+                        counters = counters,
+                        onConfigChange = onFloatingOverlayConfigChange,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
                     )
                 }
             },

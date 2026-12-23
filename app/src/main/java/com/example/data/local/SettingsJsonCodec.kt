@@ -11,25 +11,39 @@ import org.json.JSONObject
 
 internal object SettingsJsonCodec {
 
-    @Suppress("UNUSED_PARAMETER")
-    fun decodeFloatingOverlayConfig(raw: String): FloatingOverlayConfig =
-        FloatingOverlayConfig.FIXED
+    fun decodeFloatingOverlayConfig(raw: String): FloatingOverlayConfig {
+        if (raw.isBlank()) return FloatingOverlayConfig.FIXED
+        return runCatching {
+            val obj = JSONObject(raw)
+            FloatingOverlayConfig(
+                scalePercent = obj.optInt(
+                    "scalePercent",
+                    FloatingOverlayConfig.DEFAULT_SCALE_PERCENT,
+                ),
+                opacityPercent = obj.optInt(
+                    "opacityPercent",
+                    FloatingOverlayConfig.DEFAULT_OPACITY_PERCENT,
+                ),
+            ).normalized()
+        }.getOrDefault(FloatingOverlayConfig.FIXED)
+    }
 
-    @Suppress("UNUSED_PARAMETER")
     fun encodeFloatingOverlayConfig(config: FloatingOverlayConfig): String {
-        val fixed = FloatingOverlayConfig.FIXED
+        val normalized = config.normalized()
         return JSONObject().apply {
-            put("pinnedCounterKey", fixed.pinnedCounterKey)
-            put("showStatusDot", fixed.showStatusDot)
-            put("showCounterName", fixed.showCounterName)
-            put("showCountValue", fixed.showCountValue)
-            put("showDeltaChip", fixed.showDeltaChip)
-            put("showVipButton", fixed.showVipButton)
-            put("showRefreshButton", fixed.showRefreshButton)
-            put("showMonitorToggleButton", fixed.showMonitorToggleButton)
-            put("showCloseButton", fixed.showCloseButton)
-            put("primaryTapAction", fixed.primaryTapAction.name)
-            put("longPressAction", fixed.longPressAction.name)
+            put("pinnedCounterKey", normalized.pinnedCounterKey)
+            put("showStatusDot", normalized.showStatusDot)
+            put("showCounterName", normalized.showCounterName)
+            put("showCountValue", normalized.showCountValue)
+            put("showDeltaChip", normalized.showDeltaChip)
+            put("showVipButton", normalized.showVipButton)
+            put("showRefreshButton", normalized.showRefreshButton)
+            put("showMonitorToggleButton", normalized.showMonitorToggleButton)
+            put("showCloseButton", normalized.showCloseButton)
+            put("primaryTapAction", normalized.primaryTapAction.name)
+            put("longPressAction", normalized.longPressAction.name)
+            put("scalePercent", normalized.scalePercent)
+            put("opacityPercent", normalized.opacityPercent)
         }.toString()
     }
 

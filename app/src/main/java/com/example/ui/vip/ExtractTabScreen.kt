@@ -238,23 +238,6 @@ fun ExtractTabScreen(
                                         color = Color.White,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    if (uiState.progress.isRunning) {
-                                        TextButton(
-                                            onClick = viewModel::stopBatchScrollExtraction,
-                                            colors = ButtonDefaults.textButtonColors(
-                                                contentColor = Color(0xFFFF8A80),
-                                            ),
-                                            modifier = Modifier.testTag("vip_banner_stop_button"),
-                                        ) {
-                                            Icon(
-                                                imageVector = AppIcons.Filled.Stop,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("إيقاف")
-                                        }
-                                    }
                                 }
                                 val activeTarget = uiState.progress.targetCount?.takeIf { it > 0L }
                                 if (uiState.isAnalyzing && telemetry.totalCount > 0) {
@@ -421,9 +404,11 @@ fun ExtractTabScreen(
                     if (mergedSummary != null) {
                         val mergedRun = mergedSummary.mergedRun
                         val isMergedCurrent = uiState.activeRunId == VipRunArchiveSerializer.ALL_RUNS_MERGED_ID
-                        val totalsGradientBrush = remember {
+                        val primaryContainer = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        val secondaryContainer = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                        val totalsGradientBrush = remember(primaryContainer, secondaryContainer) {
                             Brush.horizontalGradient(
-                                colors = listOf(Color(0xFFDBEAFE), Color(0xFFEDE9FE)),
+                                colors = listOf(primaryContainer, secondaryContainer),
                             )
                         }
                         Card(
@@ -438,7 +423,7 @@ fun ExtractTabScreen(
                                 color = if (isMergedCurrent) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
-                                    VipColors.GeminiSapphire.copy(alpha = 0.45f)
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
                                 },
                             ),
                         ) {
@@ -458,17 +443,17 @@ fun ExtractTabScreen(
                                         text = "مجموع كل الجولات",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF0F172A),
+                                        color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     if (isMergedCurrent) {
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
-                                            color = Color(0xFF065F46).copy(alpha = 0.14f),
+                                            color = SignalEmerald.copy(alpha = 0.16f),
                                         ) {
                                             Text(
                                                 text = "معروض الآن",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = Color(0xFF065F46),
+                                                color = SignalEmerald,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                             )
                                         }
@@ -481,12 +466,12 @@ fun ExtractTabScreen(
                                     Text(
                                         text = "الفريد: ${mergedRun.uniqueCount}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF1E293B),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Text(
                                         text = "المقبول: ${mergedRun.acceptedCount}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF1E293B),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
@@ -498,20 +483,22 @@ fun ExtractTabScreen(
                     val isCurrent = uiState.activeRunId == run.id
                     val isFirstAfterIncrease = run.isFirstAfterIncrease || run.id in uiState.firstRunIdsAfterIncrease
                     val hasGroup1 = run.group1Count > 0
-                    val group1GradientBrush = remember {
+                    val group1Start = VipColors.GeminiSapphire.copy(alpha = 0.16f)
+                    val group1End = VipColors.GeminiViolet.copy(alpha = 0.18f)
+                    val group1GradientBrush = remember(group1Start, group1End) {
                         Brush.horizontalGradient(
-                            colors = listOf(Color(0xFFC4ECFF), Color(0xFFFCD6E8)),
+                            colors = listOf(group1Start, group1End),
                         )
                     }
-                    val cardTitleColor = if (hasGroup1) Color(0xFF0F172A) else MaterialTheme.colorScheme.onSurface
-                    val cardMetaColor = if (hasGroup1) Color(0xFF1E293B) else MaterialTheme.colorScheme.onSurfaceVariant
-                    val autoBadgeBg = if (hasGroup1) Color(0xFF92400E).copy(alpha = 0.14f) else SignalAmber.copy(alpha = 0.16f)
-                    val autoBadgeFg = if (hasGroup1) Color(0xFF92400E) else SignalAmber
-                    val firstAfterIncreaseBadgeBg = if (hasGroup1) Color(0xFF1E3A8A).copy(alpha = 0.14f) else VipColors.GeminiSapphire.copy(alpha = 0.16f)
-                    val firstAfterIncreaseBadgeFg = if (hasGroup1) Color(0xFF1E3A8A) else VipColors.GeminiSapphire
-                    val currentBadgeBg = if (hasGroup1) Color(0xFF065F46).copy(alpha = 0.14f) else SignalEmerald.copy(alpha = 0.16f)
-                    val currentBadgeFg = if (hasGroup1) Color(0xFF065F46) else SignalEmerald
-                    val deleteTint = if (hasGroup1) Color(0xFFB91C1C) else MaterialTheme.colorScheme.error
+                    val cardTitleColor = MaterialTheme.colorScheme.onSurface
+                    val cardMetaColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    val autoBadgeBg = SignalAmber.copy(alpha = 0.16f)
+                    val autoBadgeFg = SignalAmber
+                    val firstAfterIncreaseBadgeBg = VipColors.GeminiSapphire.copy(alpha = 0.16f)
+                    val firstAfterIncreaseBadgeFg = VipColors.GeminiSapphire
+                    val currentBadgeBg = SignalEmerald.copy(alpha = 0.16f)
+                    val currentBadgeFg = SignalEmerald
+                    val deleteTint = MaterialTheme.colorScheme.error
                     Card(
                         onClick = { viewModel.loadArchivedRun(run) },
                         modifier = Modifier
@@ -522,10 +509,10 @@ fun ExtractTabScreen(
                             containerColor = if (hasGroup1) Color.Transparent else MaterialTheme.colorScheme.surface,
                         ),
                         border = BorderStroke(
-                            width = if (isCurrent && hasGroup1) 2.dp else 1.dp,
+                            width = if (isCurrent) 2.dp else 1.dp,
                             color = when {
                                 isCurrent -> MaterialTheme.colorScheme.primary
-                                hasGroup1 -> Color(0xFF38BDF8).copy(alpha = 0.7f)
+                                hasGroup1 -> VipColors.GeminiSapphire.copy(alpha = 0.55f)
                                 else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
                             },
                         ),
@@ -619,7 +606,7 @@ fun ExtractTabScreen(
                                     text = "هذه الجولة تحتوي على ${run.group1Count} رقم من المجموعة 1",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF831843),
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }

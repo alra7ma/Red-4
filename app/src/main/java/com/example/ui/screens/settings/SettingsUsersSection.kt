@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +82,7 @@ fun SettingsUsersContent() {
     var editingUser by remember { mutableStateOf<ReserveUserProfile?>(null) }
     var showUserDialog by remember { mutableStateOf(false) }
     var showChangePinDialog by remember { mutableStateOf(false) }
+    var pendingDeleteUser by remember { mutableStateOf<ReserveUserProfile?>(null) }
     var revealedUserIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     Column(
@@ -111,7 +113,7 @@ fun SettingsUsersContent() {
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Lock,
+                        imageVector = if (isUnlocked) AppIcons.Filled.LockOpen else Icons.Filled.Lock,
                         contentDescription = null,
                         tint = if (isUnlocked) {
                             MaterialTheme.colorScheme.onPrimaryContainer
@@ -334,11 +336,7 @@ fun SettingsUsersContent() {
                                 )
                             }
                             IconButton(
-                                onClick = {
-                                    users = store.deleteUser(user.id)
-                                    revealedUserIds = revealedUserIds - user.id
-                                    triggerAutoBackup()
-                                },
+                                onClick = { pendingDeleteUser = user },
                                 modifier = Modifier.testTag("reserve_user_delete_${user.id}"),
                             ) {
                                 Icon(
@@ -392,6 +390,40 @@ fun SettingsUsersContent() {
             onChanged = {
                 showChangePinDialog = false
                 triggerAutoBackup()
+            },
+        )
+    }
+
+    pendingDeleteUser?.let { targetUser ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteUser = null },
+            title = { Text("حذف المستخدم نهائياً", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("هل تريد حذف بيانات «${targetUser.fullName}» نهائياً؟ لا يمكن التراجع عن هذا الإجراء.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        users = store.deleteUser(targetUser.id)
+                        revealedUserIds = revealedUserIds - targetUser.id
+                        pendingDeleteUser = null
+                        triggerAutoBackup()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("reserve_user_confirm_delete_button"),
+                ) {
+                    Text("حذف")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingDeleteUser = null },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("إلغاء")
+                }
             },
         )
     }

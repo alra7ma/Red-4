@@ -111,13 +111,113 @@ object VodafoneReserveScript {
                 }
             }
             if (!best || bestScore < 10) {
-                return JSON.stringify({ found: false, digits: "", maxLength: -1, isFocused: false });
+                return JSON.stringify({
+                    found: false,
+                    digits: "",
+                    maxLength: -1,
+                    isFocused: false,
+                    hasMatchingLine: false,
+                    noNumbers: false,
+                    counterValue: -1
+                });
+            }
+            var inputDigits = toAsciiDigits(best.value || "");
+            function normAr(t) {
+                return norm(t).toLowerCase()
+                    .replace(/[\u064B-\u065F\u0670]/g, "")
+                    .replace(/[إأآٱ]/g, "ا")
+                    .replace(/ى/g, "ي")
+                    .replace(/ة/g, "ه");
+            }
+            function toAsciiAll(t) {
+                return (t || "")
+                    .replace(/[٠-٩]/g, function(d) { return String(d.charCodeAt(0) - 1632); })
+                    .replace(/[۰-۹]/g, function(d) { return String(d.charCodeAt(0) - 1776); });
+            }
+            function isCounterLabel(t) {
+                var a = normAr(t);
+                if (!a || a.length > 64) return false;
+                return a.indexOf("عدد الخطوط") !== -1 || a.indexOf("number of lines") !== -1 || a.indexOf("lines count") !== -1;
+            }
+            function parseCounterNum(t) {
+                var s = toAsciiAll(norm(t));
+                var m = s.match(/(\d+)/);
+                return m ? parseInt(m[1], 10) : -1;
+            }
+            function isNoNumbersLabel(t) {
+                var a = normAr(t);
+                if (!a || a.length > 80) return false;
+                return a.indexOf("لا توجد ارقام") !== -1 ||
+                    a.indexOf("لا يوجد ارقام") !== -1 ||
+                    a.indexOf("لا توجد خطوط") !== -1 ||
+                    a.indexOf("لا يوجد خطوط") !== -1 ||
+                    a.indexOf("no numbers") !== -1 ||
+                    a.indexOf("no lines") !== -1 ||
+                    a.indexOf("no results") !== -1;
+            }
+            function isChooseBtnLabel(t) {
+                var a = normAr(t);
+                return a.indexOf("اختر هذا الخط") !== -1 || a.indexOf("اختار هذا الخط") !== -1 || a.indexOf("choose this line") !== -1;
+            }
+            var counterEl = null;
+            var counterArea = Infinity;
+            var noNumbers = false;
+            var scanNodes = queryAllDeep("p, span, div, label, strong, h2, h3, h4, h5");
+            for (var s = 0; s < scanNodes.length; s++) {
+                var sn = scanNodes[s];
+                if (sn.children.length > 4 || !isVisible(sn)) continue;
+                var st = norm(sn.textContent || "");
+                if (!st) continue;
+                if (!noNumbers && isNoNumbersLabel(st)) {
+                    noNumbers = true;
+                }
+                if (isCounterLabel(st)) {
+                    var sr = sn.getBoundingClientRect();
+                    var sa = sr.width * sr.height;
+                    if (sa > 0 && sa < counterArea) {
+                        counterArea = sa;
+                        counterEl = sn;
+                    }
+                }
+            }
+            var counterValue = counterEl ? parseCounterNum(counterEl.textContent || "") : -1;
+            var counterRect = counterEl ? counterEl.getBoundingClientRect() : null;
+            var hasMatchingLine = false;
+            if (inputDigits.length >= 8 && !noNumbers && counterValue !== 0) {
+                var short9 = (inputDigits.length === 11 && inputDigits.indexOf("01") === 0) ? inputDigits.slice(2) : inputDigits;
+                var short8 = (inputDigits.length === 11 && inputDigits.indexOf("01") === 0) ? inputDigits.slice(3) : inputDigits;
+                var lineNodes = queryAllDeep("button, a, label, li, p, span, div, strong");
+                for (var k = 0; k < lineNodes.length; k++) {
+                    var ln = lineNodes[k];
+                    if (ln.tagName === "INPUT" || ln.tagName === "TEXTAREA" || ln.tagName === "SELECT") continue;
+                    if (ln.children.length > 4 || !isVisible(ln)) continue;
+                    if (ln.closest && ln.closest("input, select, textarea, nav, header, footer")) continue;
+                    var lr = norm(ln.textContent || "");
+                    if (lr.length < 8 || lr.length > 42) continue;
+                    if (isCounterLabel(lr) || isChooseBtnLabel(lr) || isNoNumbersLabel(lr)) continue;
+                    var ld = toAsciiDigits(lr);
+                    if (ld.length < 8 || ld.length > 13) continue;
+                    var matched = ld.indexOf(inputDigits) !== -1 ||
+                        (short9.length >= 8 && ld.indexOf(short9) !== -1) ||
+                        (short8.length >= 8 && ld.indexOf(short8) !== -1);
+                    if (!matched) continue;
+                    if (counterRect) {
+                        var lRect = ln.getBoundingClientRect();
+                        var aboveCounter = lRect.top < counterRect.bottom && lRect.bottom <= counterRect.bottom + 24;
+                        if (!aboveCounter) continue;
+                    }
+                    hasMatchingLine = true;
+                    break;
+                }
             }
             return JSON.stringify({
                 found: true,
-                digits: toAsciiDigits(best.value || ""),
+                digits: inputDigits,
                 maxLength: best.maxLength || -1,
-                isFocused: document.activeElement === best
+                isFocused: document.activeElement === best,
+                hasMatchingLine: hasMatchingLine,
+                noNumbers: noNumbers,
+                counterValue: counterValue
             });
         })();
         """.trimIndent()
@@ -374,6 +474,26 @@ object VodafoneReserveScript {
                     t.indexOf("lines count") !== -1;
             }
 
+            function parseCounterCount(rawText) {
+                var s = norm(rawText)
+                    .replace(/[٠-٩]/g, function(d) { return String(d.charCodeAt(0) - 1632); })
+                    .replace(/[۰-۹]/g, function(d) { return String(d.charCodeAt(0) - 1776); });
+                var m = s.match(/(\d+)/);
+                return m ? parseInt(m[1], 10) : -1;
+            }
+
+            function isNoNumbersText(rawText) {
+                var t = normArabic(rawText);
+                if (!t || t.length > 80) return false;
+                return t.indexOf("لا توجد ارقام") !== -1 ||
+                    t.indexOf("لا يوجد ارقام") !== -1 ||
+                    t.indexOf("لا توجد خطوط") !== -1 ||
+                    t.indexOf("لا يوجد خطوط") !== -1 ||
+                    t.indexOf("no numbers") !== -1 ||
+                    t.indexOf("no lines") !== -1 ||
+                    t.indexOf("no results") !== -1;
+            }
+
             function isFixedOrSticky(el) {
                 var cur = el;
                 for (var i = 0; cur && cur !== document.body && i < 5; i++) {
@@ -579,8 +699,29 @@ object VodafoneReserveScript {
                 return best;
             }
 
-            function findLineChipAboveCounter() {
+            function getLineAvailabilityState() {
                 var counterEl = findCounterElement();
+                var counterValue = counterEl ? parseCounterCount(counterEl.textContent || "") : -1;
+                var noNumbers = false;
+                var nodes = queryAllDeep("p, span, div, label, strong, h2, h3, h4, h5");
+                for (var i = 0; i < nodes.length; i++) {
+                    var el = nodes[i];
+                    if (el.children.length > 4 || !isVisible(el)) continue;
+                    var raw = norm(el.textContent || "");
+                    if (raw && isNoNumbersText(raw)) {
+                        noNumbers = true;
+                        break;
+                    }
+                }
+                return { counterEl: counterEl, counterValue: counterValue, noNumbers: noNumbers };
+            }
+
+            function findLineChipAboveCounter() {
+                var avail = getLineAvailabilityState();
+                if (avail.noNumbers || avail.counterValue === 0) {
+                    return null;
+                }
+                var counterEl = avail.counterEl;
                 var counterRect = counterEl ? counterEl.getBoundingClientRect() : null;
                 var nodes = queryAllDeep("button, a, label, li, p, span, div, strong");
                 var bestEl = null;
@@ -594,7 +735,7 @@ object VodafoneReserveScript {
 
                     var raw = norm(el.textContent || "");
                     if (raw.length < 8 || raw.length > 42) continue;
-                    if (isCounterText(raw) || isChooseLineText(raw)) continue;
+                    if (isCounterText(raw) || isChooseLineText(raw) || isNoNumbersText(raw)) continue;
 
                     var d = digitsOnly(raw);
                     if (d.length < 8 || d.length > 13) continue;
@@ -615,7 +756,7 @@ object VodafoneReserveScript {
                             var gap = Math.max(0, counterRect.top - rect.bottom);
                             score += 500 - Math.min(gap, 400);
                         } else {
-                            score -= 200;
+                            continue;
                         }
                     }
 
@@ -624,6 +765,7 @@ object VodafoneReserveScript {
                         bestEl = el;
                     }
                 }
+                if (!bestEl || bestScore < 0) return null;
                 return resolveClickableLineChip(bestEl);
             }
 
@@ -990,6 +1132,10 @@ object VodafoneReserveScript {
             if (!state.cardClicked) {
                 var lineChip = findLineChipAboveCounter();
                 if (!lineChip) {
+                    var availNow = getLineAvailabilityState();
+                    if (availNow.noNumbers || availNow.counterValue === 0) {
+                        return makeResponse("LINE_NOT_FOUND", 0, availNow.noNumbers ? "no_numbers_text" : "counter_zero");
+                    }
                     return makeResponse("INPUT_FILLED_WAITING_CARD", 0, "waiting_line_card");
                 }
                 var tappedCard = dispatchTapClick(lineChip, true, true);

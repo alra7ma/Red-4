@@ -144,7 +144,6 @@ fun VipNumbersOverlay(
                 builtInZoomControls = false
                 javaScriptCanOpenWindowsAutomatically = false
                 setSupportMultipleWindows(false)
-                databaseEnabled = false
                 @Suppress("DEPRECATION")
                 setGeolocationEnabled(false)
                 allowFileAccess = false

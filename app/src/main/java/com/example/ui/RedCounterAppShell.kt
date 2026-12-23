@@ -3,7 +3,6 @@ package com.example.ui
 import android.Manifest
 import android.net.Uri
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -116,6 +115,7 @@ fun RedCounterMonitorRoot(
     var pendingReserveNumber by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingReserveNonce by rememberSaveable { mutableLongStateOf(0L) }
     var isReserveSessionActive by rememberSaveable { mutableStateOf(false) }
+    var scrollToUsersToken by remember { mutableLongStateOf(0L) }
     var vipTabLaunch by remember {
         mutableStateOf(
             VipNumbersLaunch(
@@ -149,11 +149,6 @@ fun RedCounterMonitorRoot(
         pendingReserveNonce += 1L
         isReserveSessionActive = true
         currentTab = AppTab.LIVE_PAGE
-        Toast.makeText(
-            context,
-            "تم نسخ $cleanNumber وفتح الصفحة الحية للحجز",
-            Toast.LENGTH_SHORT,
-        ).show()
     }
 
     if (pendingVipLaunch != null) {
@@ -405,16 +400,9 @@ fun RedCounterMonitorRoot(
         ) { importedCount, invalidCount, uniqueSnapshotsCount ->
             if (importedCount == 0) {
                 backupFolderStatusText = "لا توجد ملفات نسخ احتياطية صالحة في المجلد"
-                Toast.makeText(
-                    context,
-                    "لا توجد ملفات نسخ احتياطية صالحة في المجلد",
-                    Toast.LENGTH_SHORT,
-                ).show()
             } else {
                 val skippedSuffix = if (invalidCount > 0) " (تم تجاهل $invalidCount غير صالحة)" else ""
-                val msg = "تم استيراد $importedCount نسخ ($uniqueSnapshotsCount قراءة)$skippedSuffix"
-                backupFolderStatusText = msg
-                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                backupFolderStatusText = "تم استيراد $importedCount نسخ ($uniqueSnapshotsCount قراءة)$skippedSuffix"
             }
             isImportingAllBackups = false
         }
@@ -430,11 +418,6 @@ fun RedCounterMonitorRoot(
             }
             if (files.isEmpty()) {
                 backupFolderStatusText = "لا توجد ملفات نسخ احتياطية في المجلد"
-                Toast.makeText(
-                    context,
-                    "لا توجد نسخ احتياطية في المجلد حالياً",
-                    Toast.LENGTH_SHORT,
-                ).show()
                 isImportingAllBackups = false
             } else {
                 prepareFolderBackupsPreview(files, replaceExisting = !hasData)
@@ -523,11 +506,6 @@ fun RedCounterMonitorRoot(
                 prepareFolderBackupsPreview(files, replaceExisting = !hasData)
             } else if (BackupStorageHelper.readBackupTreeUri(context) != null || canWriteBackupDirectly) {
                 backupFolderStatusText = "لا توجد ملفات نسخ احتياطية في المجلد"
-                Toast.makeText(
-                    context,
-                    "لا توجد نسخ احتياطية في المجلد حالياً",
-                    Toast.LENGTH_SHORT,
-                ).show()
                 isImportingAllBackups = false
             } else {
                 backupFolderStatusText = "يلزم ربط مجلد «${BackupStorageHelper.BACKUP_FOLDER_NAME}» مرة واحدة"
@@ -921,6 +899,11 @@ fun RedCounterMonitorRoot(
                                     isReserveSessionActive = false
                                     currentTab = AppTab.DASHBOARD
                                 },
+                                onOpenUsersSettings = {
+                                    isReserveSessionActive = false
+                                    scrollToUsersToken += 1L
+                                    currentTab = AppTab.SETTINGS
+                                },
                             )
 
                             AppTab.VIP -> {
@@ -1037,6 +1020,7 @@ fun RedCounterMonitorRoot(
                                 },
                                 totalSnapshotsCount = state.allHistory.size,
                                 onToggleCounterMonitoring = viewModel::setCounterMonitoringEnabled,
+                                scrollToUsersToken = scrollToUsersToken,
                             )
                         }
                     }

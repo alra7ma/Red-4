@@ -1484,6 +1484,43 @@ object AppIcons {
                 }
             }.also { _visibilityOff = it }
 
+        private var _lockOpen: ImageVector? = null
+        val LockOpen: ImageVector
+            get() = _lockOpen ?: icon("LockOpen") {
+                fillPath() {
+                    moveTo(12.0f, 17.0f)
+                    curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                    reflectiveCurveToRelative(-0.9f, -2.0f, -2.0f, -2.0f)
+                    reflectiveCurveToRelative(-2.0f, 0.9f, -2.0f, 2.0f)
+                    reflectiveCurveToRelative(0.9f, 2.0f, 2.0f, 2.0f)
+                    close()
+                    moveTo(18.0f, 8.0f)
+                    horizontalLineToRelative(-1.0f)
+                    verticalLineTo(6.0f)
+                    curveToRelative(0.0f, -2.76f, -2.24f, -5.0f, -5.0f, -5.0f)
+                    reflectiveCurveTo(7.0f, 3.24f, 7.0f, 6.0f)
+                    horizontalLineToRelative(1.9f)
+                    curveToRelative(0.0f, -1.71f, 1.39f, -3.1f, 3.1f, -3.1f)
+                    curveToRelative(1.71f, 0.0f, 3.1f, 1.39f, 3.1f, 3.1f)
+                    verticalLineToRelative(2.0f)
+                    horizontalLineTo(6.0f)
+                    curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                    verticalLineToRelative(10.0f)
+                    curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                    horizontalLineToRelative(12.0f)
+                    curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                    verticalLineTo(10.0f)
+                    curveToRelative(0.0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                    close()
+                    moveTo(18.0f, 20.0f)
+                    horizontalLineTo(6.0f)
+                    verticalLineTo(10.0f)
+                    horizontalLineToRelative(12.0f)
+                    verticalLineToRelative(10.0f)
+                    close()
+                }
+            }.also { _lockOpen = it }
+
     }
 
     object Outlined {

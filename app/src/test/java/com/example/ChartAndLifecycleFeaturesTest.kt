@@ -545,7 +545,7 @@ class ChartAndLifecycleFeaturesTest {
     }
 
     @Test
-    fun `FloatingOverlayConfig always resolves to fixed Red minimal config in DataStore and backup`() = runTest {
+    fun `FloatingOverlayConfig keeps Red layout fixed while persisting clamped scale and opacity`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val settings = SettingsDataStore(context)
 
@@ -561,12 +561,17 @@ class ChartAndLifecycleFeaturesTest {
             showCloseButton = false,
             primaryTapAction = FloatingTapAction.OPEN_VIP,
             longPressAction = FloatingTapAction.OPEN_LIVE_PAGE,
+            scalePercent = 120,
+            opacityPercent = 70,
         )
         settings.setFloatingOverlayConfig(customConfig)
 
-        val expectedFixed = FloatingOverlayConfig.FIXED
+        val expectedNormalized = FloatingOverlayConfig.FIXED.copy(
+            scalePercent = 120,
+            opacityPercent = 70,
+        )
         val loaded = settings.toMonitorPreferences(settings.rawDataFlow.first())
-        assertEquals(expectedFixed, loaded.floatingOverlayConfig)
+        assertEquals(expectedNormalized, loaded.floatingOverlayConfig)
         assertEquals(MonitorTarget.KEY_RED, loaded.floatingOverlayConfig.pinnedCounterKey)
         assertTrue(loaded.floatingOverlayConfig.showStatusDot)
         assertFalse(loaded.floatingOverlayConfig.showCounterName)
@@ -578,14 +583,16 @@ class ChartAndLifecycleFeaturesTest {
         assertTrue(loaded.floatingOverlayConfig.showCloseButton)
         assertEquals(FloatingTapAction.CHECK_NOW, loaded.floatingOverlayConfig.primaryTapAction)
         assertEquals(FloatingTapAction.OPEN_APP, loaded.floatingOverlayConfig.longPressAction)
+        assertEquals(120, loaded.floatingOverlayConfig.scalePercent)
+        assertEquals(70, loaded.floatingOverlayConfig.opacityPercent)
 
         val json = LocalBackupHelper.serialize(prefs = loaded)
         val parsed = LocalBackupHelper.parse(json)
-        assertEquals(expectedFixed, parsed?.floatingOverlayConfig)
+        assertEquals(expectedNormalized, parsed?.floatingOverlayConfig)
     }
 
     @Test
-    fun `FloatingOverlayCustomizerCard shows fixed Red preview and removes customization controls`() {
+    fun `FloatingOverlayCustomizerCard shows live preview with scale and opacity sliders only`() {
         val sampleCounters = listOf(
             CounterProfile(
                 key = MonitorTarget.KEY_RED,
@@ -613,8 +620,6 @@ class ChartAndLifecycleFeaturesTest {
                     FloatingOverlayCustomizerCard(
                         config = FloatingOverlayConfig.FIXED,
                         counters = sampleCounters,
-                        activeCounterKey = MonitorTarget.KEY_FLEX,
-                        activeCounterName = "فليكس",
                         onConfigChange = {},
                     )
                 }
@@ -623,6 +628,9 @@ class ChartAndLifecycleFeaturesTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("floating_overlay_live_preview").assertExists()
+        composeRule.onNodeWithTag("floating_overlay_scale_slider").assertExists()
+        composeRule.onNodeWithTag("floating_overlay_opacity_slider").assertExists()
+        composeRule.onNodeWithTag("floating_overlay_reset_style_button").assertDoesNotExist()
         composeRule.onNodeWithTag("floating_config_reset_button").assertDoesNotExist()
         composeRule.onNodeWithTag("floating_counter_follow_active").assertDoesNotExist()
         composeRule.onNodeWithTag("floating_counter_option_${MonitorTarget.KEY_FLEX}").assertDoesNotExist()
@@ -634,19 +642,13 @@ class ChartAndLifecycleFeaturesTest {
         composeRule.onNodeWithTag("floating_toggle_close_button").assertDoesNotExist()
         composeRule.onNodeWithTag("floating_tap_action_open_vip").assertDoesNotExist()
         composeRule.onNodeWithTag("floating_long_press_action_toggle_monitoring").assertDoesNotExist()
-        composeRule.onNodeWithText("محتوى زر العداد العائم").assertDoesNotExist()
-        composeRule.onNodeWithText("العداد المعروض").assertDoesNotExist()
-        composeRule.onNodeWithText("فودافون ريد").assertDoesNotExist()
-        composeRule.onNodeWithText("المعلومات المعروضة").assertDoesNotExist()
-        composeRule.onNodeWithText("نقطة الحالة ورقم العداد").assertDoesNotExist()
-        composeRule.onNodeWithText("فحص فوري").assertExists()
-        composeRule.onNodeWithText("فتح التطبيق").assertExists()
-        composeRule.onNodeWithText("الزر داخل العداد").assertDoesNotExist()
-        composeRule.onNodeWithText("زر الإغلاق فقط").assertDoesNotExist()
+        composeRule.onNodeWithText("الحجم").assertExists()
+        composeRule.onNodeWithText("الشفافية").assertExists()
+        composeRule.onNodeWithText("الضغط: فحص فوري • الضغط مطولاً: فتح التطبيق").assertExists()
     }
 
     @Test
-    fun `SettingsScreen hides floating preview card and shows it for 3 seconds on enable`() {
+    fun `SettingsScreen shows floating overlay customizer inline without temporary overlay`() {
         val sampleCounters = listOf(
             CounterProfile(
                 key = MonitorTarget.KEY_RED,
@@ -658,12 +660,11 @@ class ChartAndLifecycleFeaturesTest {
                 stats = CounterStats(lastKnownCount = 921L),
             ),
         )
-        var enabledState = false
-        composeRule.mainClock.autoAdvance = false
+        val enabledState = androidx.compose.runtime.mutableStateOf(false)
         composeRule.setContent {
             RedCounterTheme {
                 SettingsScreen(
-                    prefs = MonitorPreferences(floatingOverlayEnabled = enabledState),
+                    prefs = MonitorPreferences(floatingOverlayEnabled = enabledState.value),
                     counters = sampleCounters,
                     isIgnoringBatteryOptimizations = true,
                     isBackgroundDataUnrestricted = true,
@@ -683,7 +684,7 @@ class ChartAndLifecycleFeaturesTest {
                     onThemePaletteChange = {},
                     onRequestIgnoreBatteryOptimizations = {},
                     onRequestUnrestrictedData = {},
-                    onFloatingOverlayChange = { enabledState = it },
+                    onFloatingOverlayChange = { enabledState.value = it },
                     onRequestOverlayPermission = {},
                     onTestAlert = {},
                     onSelectCounter = {},
@@ -694,22 +695,16 @@ class ChartAndLifecycleFeaturesTest {
                 )
             }
         }
-        composeRule.mainClock.advanceTimeBy(100L)
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("floating_overlay_hint_notice").assertDoesNotExist()
         composeRule.onNodeWithTag("floating_overlay_customizer_card").assertDoesNotExist()
 
         composeRule.onNodeWithTag("switch_floating_overlay").performClick()
-        composeRule.mainClock.advanceTimeBy(500L)
-        composeRule.onNodeWithTag("floating_overlay_hint_notice").assertExists()
-        composeRule.onNodeWithTag("floating_overlay_customizer_card").assertExists()
-        composeRule.onNodeWithText("الضغط على جسم العداد").assertExists()
-        composeRule.onNodeWithText("فحص فوري").assertExists()
-        composeRule.onNodeWithText("الضغط مطولاً").assertExists()
-        composeRule.onNodeWithText("فتح التطبيق").assertExists()
-
-        composeRule.mainClock.advanceTimeBy(3_500L)
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("floating_overlay_hint_notice").assertDoesNotExist()
-        composeRule.onNodeWithTag("floating_overlay_customizer_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("floating_overlay_customizer_card").assertExists()
+        composeRule.onNodeWithTag("floating_overlay_scale_slider").assertExists()
+        composeRule.onNodeWithTag("floating_overlay_opacity_slider").assertExists()
     }
 
     @Test
@@ -1026,8 +1021,7 @@ class ChartAndLifecycleFeaturesTest {
 
         composeRule.onNodeWithTag("settings_list")
             .performScrollToNode(hasTestTag("export_local_backup_button"))
-        composeRule.onNodeWithText("بيانات غير مقيدة").assertExists()
-        composeRule.onNodeWithText("بيانات غير مقيدة ✓").assertDoesNotExist()
+        composeRule.onNodeWithText("بيانات غير مقيدة ✓").assertExists()
         composeRule.onNodeWithText("النسخ الاحتياطي الشامل").assertExists()
         composeRule.onNodeWithText("النسخ الاحتياطي الشامل (JSON)").assertDoesNotExist()
         composeRule.onNodeWithTag("export_local_backup_button").assertExists()
@@ -1041,7 +1035,8 @@ class ChartAndLifecycleFeaturesTest {
         composeRule.onNodeWithText("استيراد عدة نسخ").assertDoesNotExist()
         composeRule.onNodeWithText("استيراد نسخة").assertDoesNotExist()
         composeRule.onNodeWithText("استيراد عدة نسخ دفعة واحدة").assertDoesNotExist()
-        composeRule.onNodeWithTag("change_backup_folder_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("change_backup_folder_button").assertExists()
+        composeRule.onNodeWithText("تغيير مجلد النسخ الاحتياطي التلقائي").assertExists()
         composeRule.onNodeWithText("فتح مجلد النسخ الاحتياطية").assertDoesNotExist()
 
         composeRule.onNodeWithTag("settings_list")

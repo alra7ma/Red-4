@@ -30,7 +30,6 @@ import com.example.ui.components.DropHeatmapCard
 import com.example.ui.components.SnapshotCleanupButtonsRow
 import com.example.ui.components.TelemetrySparklineCard
 import com.example.ui.screens.dashboard.AlertTonePromptButton
-import com.example.ui.screens.dashboard.BackupFolderPermissionStrip
 import com.example.ui.screens.dashboard.CadenceAndStopwatchStrip
 import com.example.ui.screens.dashboard.CounterSwitcherBar
 import com.example.ui.screens.dashboard.HeroCounterCard
@@ -178,14 +177,6 @@ fun DashboardScreen(
             }
         }
 
-        if (!isBackupFolderLinked) {
-            item(key = "dashboard_backup_folder_permissions", contentType = "permissions_strip") {
-                BackupFolderPermissionStrip(
-                    onRequestBackupFolderAccess = onRequestBackupFolderAccess,
-                )
-            }
-        }
-
         if (prefs.needsAlertToneSelection) {
             item(key = "dashboard_alert_tone_prompt", contentType = "prompt_button") {
                 AlertTonePromptButton(
@@ -238,7 +229,6 @@ fun DashboardScreen(
                 lastChangedTimestampMs = prefs.lastChangedTimestampMs,
                 lastCheckTimestampMs = state.lastCompletedCheckTimestampMs,
                 nowMs = nowMs,
-                accentColor = activeAccentColor,
             )
         }
 

@@ -18,6 +18,7 @@ import com.example.ui.screens.groupSnapshotsByDayAndPeriod
 import com.example.ui.screens.isSameManualOrProgrammaticNumber
 import com.example.ui.screens.normalizeManualReserveDigits
 import com.example.ui.screens.resolveManualReserveDebounceMs
+import com.example.ui.screens.shouldStartManualReserve
 import com.example.util.HourlyBackupScheduler
 import java.util.Calendar
 import org.junit.Assert.*
@@ -623,5 +624,15 @@ class ExampleUnitTest {
     val js = VodafoneReserveScript.buildDetectSearchInputPhoneJs()
     assertTrue(js.contains("toAsciiDigits"))
     assertTrue(js.contains("vf-lines-pool"))
+    assertTrue(js.contains("hasMatchingLine"))
+    assertTrue(js.contains("noNumbers"))
+    assertTrue(js.contains("counterValue"))
+    assertTrue(js.contains("لا توجد ارقام"))
+
+    assertFalse(shouldStartManualReserve(hasMatchingLine = false, noNumbers = false, counterValue = 1))
+    assertFalse(shouldStartManualReserve(hasMatchingLine = true, noNumbers = true, counterValue = 1))
+    assertFalse(shouldStartManualReserve(hasMatchingLine = true, noNumbers = false, counterValue = 0))
+    assertTrue(shouldStartManualReserve(hasMatchingLine = true, noNumbers = false, counterValue = 1))
+    assertTrue(shouldStartManualReserve(hasMatchingLine = true, noNumbers = false, counterValue = -1))
   }
 }

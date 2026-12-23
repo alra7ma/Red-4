@@ -105,7 +105,7 @@ fun RegistryTabScreen(
         mutableStateMapOf<ClassificationRule, Boolean>()
     }
 
-    var showNewOnly by remember(isFirstRunAfterIncrease) { mutableStateOf(false) }
+    var showNewOnly by remember(isFirstRunAfterIncrease, newlyArrivedNumbers.isNotEmpty()) { mutableStateOf(false) }
 
     val filteredAccepted = remember(analysisResult.analyzedNumbers) {
         analysisResult.analyzedNumbers
@@ -117,11 +117,10 @@ fun RegistryTabScreen(
 
     val displayedAccepted = remember(
         filteredAccepted,
-        isFirstRunAfterIncrease,
         showNewOnly,
         newlyArrivedNumbers,
     ) {
-        if (isFirstRunAfterIncrease && showNewOnly) {
+        if (showNewOnly && (isFirstRunAfterIncrease || newlyArrivedNumbers.isNotEmpty())) {
             filteredAccepted.filter { it.number in newlyArrivedNumbers }
         } else {
             filteredAccepted
@@ -345,6 +344,8 @@ fun RegistryTabScreen(
                 item(key = "registry_new_drop_banner") {
                     Surface(
                         onClick = {
+                            val nextFilter = !showNewOnly
+                            showNewOnly = nextFilter
                             ClassificationGroup.entries.forEach { group ->
                                 expandedGroups[group] = true
                             }
@@ -355,8 +356,15 @@ fun RegistryTabScreen(
                             }
                         },
                         shape = MaterialTheme.shapes.medium,
-                        color = SignalEmerald.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, SignalEmerald.copy(alpha = 0.55f)),
+                        color = if (showNewOnly) {
+                            SignalEmerald.copy(alpha = 0.22f)
+                        } else {
+                            SignalEmerald.copy(alpha = 0.14f)
+                        },
+                        border = BorderStroke(
+                            width = if (showNewOnly) 1.6.dp else 1.dp,
+                            color = SignalEmerald.copy(alpha = if (showNewOnly) 0.85f else 0.55f),
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("registry_new_drop_radar_banner"),
@@ -397,7 +405,7 @@ fun RegistryTabScreen(
                                 }
                             }
                             Text(
-                                text = "عرض الجديدة",
+                                text = if (showNewOnly) "عرض الكل" else "عرض الجديدة",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = SignalEmerald,
@@ -409,7 +417,7 @@ fun RegistryTabScreen(
 
             if (groupedSections.isEmpty()) {
                 item(key = "registry_empty_grouped") {
-                    if (isFirstRunAfterIncrease && showNewOnly) {
+                    if (showNewOnly && (isFirstRunAfterIncrease || newlyArrivedNumbers.isNotEmpty())) {
                         Surface(
                             shape = MaterialTheme.shapes.medium,
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),

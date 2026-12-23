@@ -201,7 +201,7 @@ object LocalBackupHelper {
             put("autoVipSnapshotOnDropEnabled", prefs.autoVipSnapshotOnDropEnabled)
             put("floatingOverlayEnabled", prefs.floatingOverlayEnabled)
             put("floatingOverlayConfig", JSONObject().apply {
-                val fc = FloatingOverlayConfig.FIXED
+                val fc = prefs.floatingOverlayConfig.normalized()
                 put("pinnedCounterKey", fc.pinnedCounterKey)
                 put("showStatusDot", fc.showStatusDot)
                 put("showCounterName", fc.showCounterName)
@@ -213,6 +213,8 @@ object LocalBackupHelper {
                 put("showCloseButton", fc.showCloseButton)
                 put("primaryTapAction", fc.primaryTapAction.name)
                 put("longPressAction", fc.longPressAction.name)
+                put("scalePercent", fc.scalePercent)
+                put("opacityPercent", fc.opacityPercent)
             })
 
             val quietEventsArr = JSONArray()
@@ -623,7 +625,21 @@ object LocalBackupHelper {
                 MonitorPreset.VODAFONE_RED
             }
 
-            val floatingCfg = FloatingOverlayConfig.FIXED
+            val floatingObj = root.optJSONObject("floatingOverlayConfig")
+            val floatingCfg = if (floatingObj != null) {
+                FloatingOverlayConfig(
+                    scalePercent = floatingObj.optInt(
+                        "scalePercent",
+                        FloatingOverlayConfig.DEFAULT_SCALE_PERCENT,
+                    ),
+                    opacityPercent = floatingObj.optInt(
+                        "opacityPercent",
+                        FloatingOverlayConfig.DEFAULT_OPACITY_PERCENT,
+                    ),
+                ).normalized()
+            } else {
+                FloatingOverlayConfig.FIXED
+            }
 
             val monitoredArr = root.optJSONArray("monitoredCounterKeys")
             val monitoredCounterKeys = if (monitoredArr != null) {

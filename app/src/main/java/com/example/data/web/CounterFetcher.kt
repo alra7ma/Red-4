@@ -442,7 +442,6 @@ class WebViewCounterFetcher(private val context: Context) : CounterFetcher {
                 mediaPlaybackRequiresUserGesture = true
                 javaScriptCanOpenWindowsAutomatically = false
                 setSupportMultipleWindows(false)
-                databaseEnabled = false
                 @Suppress("DEPRECATION")
                 setGeolocationEnabled(false)
                 allowFileAccess = false
@@ -658,7 +657,7 @@ class WebViewCounterFetcher(private val context: Context) : CounterFetcher {
         }
 
         cont.invokeOnCancellation {
-            foregroundWatchJob?.cancel()
+            foregroundWatchJob.cancel()
             Handler(Looper.getMainLooper()).post {
                 runCatching {
                     webView.evaluateJavascript(VipBatchScrollScript.buildStopJs(), null)

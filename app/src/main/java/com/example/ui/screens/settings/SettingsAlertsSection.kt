@@ -325,7 +325,8 @@ fun SettingsAlertsContent(
                                 RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                             }
                         }.getOrNull()
-                        val started = if (uri != null && uri.scheme.equals("file", ignoreCase = true) && !uri.path.isNullOrBlank()) {
+                        val filePath = uri?.path
+                        val started = if (uri != null && uri.scheme.equals("file", ignoreCase = true) && !filePath.isNullOrBlank()) {
                             runCatching {
                                 val mp = MediaPlayer().apply {
                                     setAudioAttributes(
@@ -334,7 +335,7 @@ fun SettingsAlertsContent(
                                             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                                             .build(),
                                     )
-                                    FileInputStream(uri.path!!).use { fis ->
+                                    FileInputStream(filePath).use { fis ->
                                         setDataSource(fis.fd)
                                     }
                                     setOnCompletionListener {

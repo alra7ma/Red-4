@@ -371,7 +371,6 @@ fun CadenceAndStopwatchStrip(
     lastChangedTimestampMs: Long?,
     lastCheckTimestampMs: Long?,
     nowMs: Long,
-    @Suppress("UNUSED_PARAMETER") accentColor: Color,
 ) {
     val changedLabel = lastChangedTimestampMs?.let {
         TimeFormatter.formatArabicElapsedForChange(it, nowMs)

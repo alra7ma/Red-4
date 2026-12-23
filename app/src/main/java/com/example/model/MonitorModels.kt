@@ -181,8 +181,22 @@ data class FloatingOverlayConfig(
     val showCloseButton: Boolean = true,
     val primaryTapAction: FloatingTapAction = FloatingTapAction.CHECK_NOW,
     val longPressAction: FloatingTapAction = FloatingTapAction.OPEN_APP,
+    val scalePercent: Int = DEFAULT_SCALE_PERCENT,
+    val opacityPercent: Int = DEFAULT_OPACITY_PERCENT,
 ) {
+    fun normalized(): FloatingOverlayConfig = FIXED.copy(
+        scalePercent = scalePercent.coerceIn(MIN_SCALE_PERCENT, MAX_SCALE_PERCENT),
+        opacityPercent = opacityPercent.coerceIn(MIN_OPACITY_PERCENT, MAX_OPACITY_PERCENT),
+    )
+
     companion object {
+        const val MIN_SCALE_PERCENT = 75
+        const val MAX_SCALE_PERCENT = 135
+        const val DEFAULT_SCALE_PERCENT = 100
+        const val MIN_OPACITY_PERCENT = 40
+        const val MAX_OPACITY_PERCENT = 100
+        const val DEFAULT_OPACITY_PERCENT = 92
+
         val FIXED = FloatingOverlayConfig()
     }
 }

@@ -94,6 +94,7 @@ fun LiveWebViewScreen(
     onReserveHandled: () -> Unit = {},
     isReserveFlowActive: Boolean = false,
     onExitReserveFlow: () -> Unit = {},
+    onOpenUsersSettings: () -> Unit = {},
     loadReserveUsers: (() -> List<ReserveUserProfile>)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -148,6 +149,7 @@ fun LiveWebViewScreen(
     var lastTriggeredManualDigits by remember { mutableStateOf<String?>(null) }
     var isReserveRunnerActive by remember { mutableStateOf(false) }
     var showChooseMyselfPrompt by remember { mutableStateOf(false) }
+    var showNoUsersBanner by remember { mutableStateOf(false) }
     var pickerUsers by remember { mutableStateOf<List<ReserveUserProfile>?>(null) }
     var fillDetailsJob by remember { mutableStateOf<Job?>(null) }
 
@@ -304,18 +306,16 @@ fun LiveWebViewScreen(
             manualReserveNumber = null
             manualReserveNonce = 0L
         }
-        reserveStatusText = if (isExternal) {
-            "تم نسخ $numberToReserve • جاري فتح خانة الحجز…"
-        } else {
-            "تم رصد الرقم $numberToReserve • جاري استكمال الحجز…"
-        }
+        // Do not display any status badge until the matching line is confirmed to exist on the page.
+        reserveStatusText = null
         if (!webViewAlive || !currentPageTrusted || isLoading) {
             return@LaunchedEffect
         }
 
         isReserveRunnerActive = true
         var finished = false
-        var inputEverFilled = !isExternal
+        var lineNotFoundAborted = false
+        var notFoundConsecutive = 0
         var cardEverClicked = false
         var lineButtonClicked = false
         var planEverClicked = false
@@ -347,9 +347,6 @@ fun LiveWebViewScreen(
                     }.getOrNull()
                     val status = parsed?.optString("status").orEmpty()
                     val remainingMs = parsed?.optLong("remainingMs", 0L) ?: 0L
-                    if (parsed?.optBoolean("inputFilled") == true) {
-                        inputEverFilled = true
-                    }
                     if (parsed?.optBoolean("cardClicked") == true) {
                         cardEverClicked = true
                     }
@@ -367,15 +364,24 @@ fun LiveWebViewScreen(
                         whoDropdownOpened = true
                     }
                     when (status) {
-                        "INPUT_FILLED_WAITING_CARD" -> {
-                            reserveStatusText = if (isExternal) {
-                                "تم لصق $numberToReserve • جاري الضغط على الخط أعلى العداد…"
-                            } else {
-                                "تم رصد $numberToReserve • جاري الضغط على الخط أعلى العداد…"
+                        "LINE_NOT_FOUND" -> {
+                            notFoundConsecutive += 1
+                            reserveStatusText = null
+                            val maxNotFound = if (isManual) 2 else 6
+                            if (!cardEverClicked && notFoundConsecutive >= maxNotFound) {
+                                lineNotFoundAborted = true
+                                break
                             }
+                            nextDelayMs = 600L
+                        }
+                        "INPUT_FILLED_WAITING_CARD" -> {
+                            notFoundConsecutive = 0
+                            // Keep badge hidden until the line card is actually confirmed & clicked.
+                            reserveStatusText = null
                             nextDelayMs = 650L
                         }
                         "CARD_CLICKED_WAITING_DELAY" -> {
+                            notFoundConsecutive = 0
                             reserveStatusText = "تم اختيار الخط $numberToReserve • انتظار ثانيتين…"
                             nextDelayMs = remainingMs.coerceIn(100L, VodafoneReserveScript.POST_CARD_CLICK_DELAY_MS) + 60L
                         }
@@ -422,6 +428,13 @@ fun LiveWebViewScreen(
             lastHandledManualReserveNonce = activeNonce
             manualReserveNumber = null
         }
+        if (lineNotFoundAborted && !cardEverClicked) {
+            if (isManual) {
+                lastTriggeredManualDigits = null
+            } else {
+                lastProgrammaticReserveDigits = null
+            }
+        }
         if (!finished) {
             reserveStatusText = when {
                 whoDropdownOpened -> {
@@ -434,12 +447,7 @@ fun LiveWebViewScreen(
                 }
                 lineButtonClicked -> "تم اختيار $numberToReserve • اضغط «إختار باقة» عند ظهورها"
                 cardEverClicked -> "تم اختيار الخط $numberToReserve • اضغط «إختر هذا الخط» أسفل الصفحة"
-                inputEverFilled -> if (isExternal) {
-                    "تم لصق $numberToReserve • اختر الخط أعلى العداد ثم اضغط «إختر هذا الخط»"
-                } else {
-                    "تم رصد $numberToReserve • اختر الخط أعلى العداد ثم اضغط «إختر هذا الخط»"
-                }
-                else -> "تم نسخ $numberToReserve • الصقه في خانة البحث إن لم تظهر تلقائياً"
+                else -> null
             }
         }
         reserveClearToken += 1
@@ -516,6 +524,14 @@ fun LiveWebViewScreen(
             if (isSameManualOrProgrammaticNumber(digits, lastTriggeredManualDigits) ||
                 isSameManualOrProgrammaticNumber(digits, lastProgrammaticReserveDigits)
             ) {
+                pendingDigits = null
+                pendingSinceMs = 0L
+                continue
+            }
+            val hasMatchingLine = parsed.optBoolean("hasMatchingLine", false)
+            val noNumbers = parsed.optBoolean("noNumbers", false)
+            val counterValue = parsed.optInt("counterValue", -1)
+            if (!shouldStartManualReserve(hasMatchingLine = hasMatchingLine, noNumbers = noNumbers, counterValue = counterValue)) {
                 pendingDigits = null
                 pendingSinceMs = 0L
                 continue
@@ -901,13 +917,15 @@ fun LiveWebViewScreen(
                             showChooseMyselfPrompt = false
                             when {
                                 users.isEmpty() -> {
-                                    reserveStatusText = "لا يوجد مستخدمون محفوظون • أضف مستخدماً من الإعدادات ← المستخدمون"
-                                    reserveClearToken += 1
+                                    reserveStatusText = null
+                                    showNoUsersBanner = true
                                 }
                                 users.size == 1 -> {
+                                    showNoUsersBanner = false
                                     startFillingUserDetails(users.first())
                                 }
                                 else -> {
+                                    showNoUsersBanner = false
                                     pickerUsers = users
                                 }
                             }
@@ -919,6 +937,70 @@ fun LiveWebViewScreen(
                     ) {
                         Text(
                             text = "إتمام العملية",
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        } else if (showNoUsersBanner) {
+            Card(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+                    .testTag("no_users_saved_banner"),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface.copy(alpha = 0.98f)),
+                border = BorderStroke(1.2.dp, colorScheme.primary.copy(alpha = 0.65f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "لا يوجد مستخدمون محفوظون بعد",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = { showNoUsersBanner = false },
+                            modifier = Modifier.testTag("dismiss_no_users_banner_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "إغلاق",
+                                tint = colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            showNoUsersBanner = false
+                            onOpenUsersSettings()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("live_add_user_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Person,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "إضافة مستخدم",
                             fontWeight = FontWeight.Bold,
                         )
                     }
@@ -1100,3 +1182,9 @@ internal fun isSameManualOrProgrammaticNumber(digits: String, reference: String?
     if (reference.length >= 8 && digits.length >= reference.length && digits.endsWith(reference)) return true
     return false
 }
+
+internal fun shouldStartManualReserve(
+    hasMatchingLine: Boolean,
+    noNumbers: Boolean,
+    counterValue: Int,
+): Boolean = hasMatchingLine && !noNumbers && counterValue != 0

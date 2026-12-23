@@ -363,6 +363,10 @@ class VipReserveAndFamiliesTest {
         assertTrue(js.contains("isMyselfConfirmedInDom"))
         assertTrue(js.contains("WAITING_USER_MYSELF"))
         assertTrue(js.contains("who_dropdown_clicked"))
+        assertTrue(js.contains("LINE_NOT_FOUND"))
+        assertTrue(js.contains("getLineAvailabilityState"))
+        assertTrue(js.contains("isNoNumbersText"))
+        assertTrue(js.contains("parseCounterCount"))
         assertTrue(!js.contains("DROPDOWN_OPENED_WAITING_DELAY"))
         assertTrue(!js.contains("VERIFYING_MYSELF_SELECTION"))
     }

@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class FloatingCounterOverlayService : Service() {
 
@@ -75,6 +76,11 @@ class FloatingCounterOverlayService : Service() {
 
     private var statusDotView: View? = null
     private var countView: TextView? = null
+    private var closeBtnView: TextView? = null
+    private var bubbleDrawable: GradientDrawable? = null
+    private var lastAppliedScalePercent: Int = -1
+    private var lastAppliedOpacityPercent: Int = -1
+    private var lastFormattedCount: String = "—"
 
     private fun ensureForegroundOverlayNotification() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -139,6 +145,7 @@ class FloatingCounterOverlayService : Service() {
             setColor(Color.parseColor("#EE14161D"))
             setStroke(dp(1), Color.parseColor("#AAE60000"))
         }
+        bubbleDrawable = densityBg
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -196,6 +203,7 @@ class FloatingCounterOverlayService : Service() {
             setOnClickListener { dismissOverlayFromBubble() }
         }
         container.addView(closeBtn, LinearLayout.LayoutParams(dp(48), dp(48)))
+        closeBtnView = closeBtn
 
         val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -306,15 +314,26 @@ class FloatingCounterOverlayService : Service() {
                     ?: (prefs.activeCounterKey == MonitorTarget.KEY_RED && prefs.isMonitoringEnabled)
                 val isCheckingNow = runtime.isCounterChecking(MonitorTarget.KEY_RED)
 
+                val overlayCfg = prefs.floatingOverlayConfig.normalized()
                 val countFormatted = resolvedCount?.let { CountFormatter.formatCount(it) } ?: "—"
-                countView?.let { cv ->
-                    cv.text = countFormatted
-                    val spSize = when {
-                        countFormatted.length >= 13 -> 13f
-                        countFormatted.length >= 10 -> 15f
-                        else -> 18f
+                val styleChanged = overlayCfg.scalePercent != lastAppliedScalePercent ||
+                    overlayCfg.opacityPercent != lastAppliedOpacityPercent
+                if (styleChanged) {
+                    applyOverlayAppearance(
+                        scalePercent = overlayCfg.scalePercent,
+                        opacityPercent = overlayCfg.opacityPercent,
+                        countFormatted = countFormatted,
+                    )
+                } else if (countFormatted != lastFormattedCount) {
+                    lastFormattedCount = countFormatted
+                    val scale = overlayCfg.scalePercent / 100f
+                    countView?.let { cv ->
+                        cv.text = countFormatted
+                        cv.setTextSize(
+                            TypedValue.COMPLEX_UNIT_SP,
+                            baseCountSp(countFormatted) * scale,
+                        )
                     }
-                    cv.setTextSize(TypedValue.COMPLEX_UNIT_SP, spSize)
                 }
 
                 val dotDrawable = statusDotView?.background as? GradientDrawable
@@ -326,6 +345,76 @@ class FloatingCounterOverlayService : Service() {
                     }
                 )
             }
+        }
+    }
+
+    private fun baseCountSp(countFormatted: String): Float = when {
+        countFormatted.length >= 13 -> 13f
+        countFormatted.length >= 10 -> 15f
+        else -> 18f
+    }
+
+    private fun dpF(value: Float): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP,
+        value,
+        resources.displayMetrics,
+    ).roundToInt()
+
+    private fun applyOverlayAppearance(
+        scalePercent: Int,
+        opacityPercent: Int,
+        countFormatted: String,
+    ) {
+        lastAppliedScalePercent = scalePercent
+        lastAppliedOpacityPercent = opacityPercent
+        lastFormattedCount = countFormatted
+        val scale = scalePercent / 100f
+        val container = rootView ?: return
+
+        container.alpha = (opacityPercent / 100f).coerceIn(0.4f, 1f)
+        container.setPadding(
+            dpF(12f * scale),
+            dpF(6f * scale),
+            dpF(6f * scale),
+            dpF(6f * scale),
+        )
+        bubbleDrawable?.apply {
+            cornerRadius = dpF(22f * scale).toFloat()
+            setStroke(dpF((1f * scale).coerceAtLeast(1f)), Color.parseColor("#AAE60000"))
+        }
+
+        statusDotView?.layoutParams = (statusDotView?.layoutParams as? LinearLayout.LayoutParams
+            ?: LinearLayout.LayoutParams(dpF(9f * scale), dpF(9f * scale))).apply {
+            val dotPx = dpF((9f * scale).coerceAtLeast(6f))
+            width = dotPx
+            height = dotPx
+            marginEnd = dpF(8f * scale)
+        }
+
+        countView?.let { cv ->
+            cv.text = countFormatted
+            cv.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseCountSp(countFormatted) * scale)
+            cv.layoutParams = (cv.layoutParams as? LinearLayout.LayoutParams
+                ?: LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                )).apply {
+                marginEnd = dpF(10f * scale)
+            }
+        }
+
+        closeBtnView?.let { btn ->
+            val btnSizePx = dpF((48f * scale).coerceIn(40f, 64f))
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, (14f * scale).coerceIn(11f, 18f))
+            btn.layoutParams = (btn.layoutParams as? LinearLayout.LayoutParams
+                ?: LinearLayout.LayoutParams(btnSizePx, btnSizePx)).apply {
+                width = btnSizePx
+                height = btnSizePx
+            }
+        }
+
+        layoutParams?.let { params ->
+            runCatching { windowManager?.updateViewLayout(container, params) }
         }
     }
 
