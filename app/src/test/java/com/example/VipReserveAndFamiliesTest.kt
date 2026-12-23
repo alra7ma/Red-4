@@ -51,6 +51,60 @@ class VipReserveAndFamiliesTest {
     }
 
     @Test
+    fun `registry shows added numbers button only on first run after increase and lists accepted and rejected`() {
+        val base = SpecAnalyzer.analyzeHtml(
+            """
+            <p>01000007777</p>
+            <p>01012345678</p>
+            """.trimIndent()
+        )
+        val mixed = base.copy(
+            analyzedNumbers = base.analyzedNumbers.map { item ->
+                if (item.number == "01012345678") {
+                    item.copy(acceptanceStatus = com.example.vip.AcceptanceStatus.REJECTED)
+                } else {
+                    item
+                }
+            }
+        )
+
+        val showFlag = androidx.compose.runtime.mutableStateOf(false)
+        composeRule.setContent {
+            RedCounterTheme {
+                RegistryTabScreen(
+                    analysisResult = mixed,
+                    isFirstRunAfterIncrease = showFlag.value,
+                    allAddedAfterIncreaseNumbers = setOf("01000007777", "01012345678"),
+                    baselineRunTimestampMs = 1_700_000_000_000L,
+                    baselineRunTitle = "فودافون ريد",
+                    previousRunHasAllUnique = true,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("registry_show_all_added_after_surge_button").assertDoesNotExist()
+
+        showFlag.value = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("registry_show_all_added_after_surge_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("added_after_surge_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("added_diff_card_01000007777").assertIsDisplayed()
+        composeRule.onNodeWithTag("added_diff_card_01012345678").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("added_after_surge_filter_rejected").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("added_diff_card_01000007777").assertDoesNotExist()
+        composeRule.onNodeWithTag("added_diff_card_01012345678").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("added_after_surge_filter_accepted").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("added_diff_card_01000007777").assertIsDisplayed()
+        composeRule.onNodeWithTag("added_diff_card_01012345678").assertDoesNotExist()
+    }
+
+    @Test
     fun `families tab wraps pair in its own box with registry-style buttons including reserve`() {
         val analysis = SpecAnalyzer.analyzeHtml(
             """

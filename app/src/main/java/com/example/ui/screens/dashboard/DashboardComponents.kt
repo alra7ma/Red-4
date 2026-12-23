@@ -369,7 +369,7 @@ fun CounterSwitcherBar(
 @Composable
 fun CadenceAndStopwatchStrip(
     lastChangedTimestampMs: Long?,
-    lastSuddenIncreaseTimestampMs: Long?,
+    lastCheckTimestampMs: Long?,
     nowMs: Long,
     @Suppress("UNUSED_PARAMETER") accentColor: Color,
 ) {
@@ -377,27 +377,83 @@ fun CadenceAndStopwatchStrip(
         TimeFormatter.formatArabicElapsedForChange(it, nowMs)
     } ?: "—"
 
+    val checkLabel = lastCheckTimestampMs?.let {
+        TimeFormatter.formatArabicElapsedForCheck(it, nowMs)
+    } ?: "—"
+
+    val areMerged = shouldMergeChangeAndCheckCards(
+        changedLabel = changedLabel,
+        checkLabel = checkLabel,
+        hasChangedTimestamp = lastChangedTimestampMs != null,
+        hasCheckTimestamp = lastCheckTimestampMs != null,
+    )
+
+    if (areMerged) {
+        StatTile(
+            title = stringResource(R.string.stat_last_check),
+            value = checkLabel,
+            accent = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("stat_last_check_merged_tile"),
+        )
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+                .testTag("cadence_stopwatch_strip"),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            StatTile(
+                title = stringResource(R.string.stat_last_change),
+                value = changedLabel,
+                accent = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .testTag("quiet_stretch_stopwatch_card"),
+            )
+
+            StatTile(
+                title = stringResource(R.string.stat_last_check),
+                value = checkLabel,
+                accent = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .testTag("stat_last_check_tile"),
+            )
+        }
+    }
+}
+
+internal fun shouldMergeChangeAndCheckCards(
+    changedLabel: String,
+    checkLabel: String,
+    hasChangedTimestamp: Boolean,
+    hasCheckTimestamp: Boolean,
+): Boolean = hasChangedTimestamp && hasCheckTimestamp && changedLabel == checkLabel
+
+@Composable
+fun TelemetryStatsGrid(
+    lastSuddenIncreaseTimestampMs: Long?,
+    lastSuddenIncreaseDelta: Long?,
+    decreasedSinceLastSuddenIncrease: Long?,
+    nowMs: Long,
+) {
     val increaseLabel = lastSuddenIncreaseTimestampMs?.let {
         TimeFormatter.formatArabicElapsedForIncrease(it, nowMs)
     } ?: "—"
+    val surgeAmountText = lastSuddenIncreaseDelta?.let { CountFormatter.formatCount(it) } ?: "—"
+    val decreasedText = decreasedSinceLastSuddenIncrease?.let { CountFormatter.formatCount(it) } ?: "—"
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min)
-            .testTag("cadence_stopwatch_strip"),
+            .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        StatTile(
-            title = stringResource(R.string.stat_last_change),
-            value = changedLabel,
-            accent = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .testTag("quiet_stretch_stopwatch_card"),
-        )
-
         Card(
             modifier = Modifier
                 .weight(1f)
@@ -405,12 +461,12 @@ fun CadenceAndStopwatchStrip(
                 .testTag("last_sudden_increase_stopwatch_card"),
             shape = MaterialTheme.shapes.medium,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+            border = dashboardStatCardBorder(),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .padding(12.dp),
+                    .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(
@@ -425,9 +481,9 @@ fun CadenceAndStopwatchStrip(
                     )
                     Text(
                         text = stringResource(R.string.stat_last_increase),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -447,37 +503,6 @@ fun CadenceAndStopwatchStrip(
                 )
             }
         }
-    }
-}
-
-@Composable
-fun TelemetryStatsGrid(
-    lastSuddenIncreaseDelta: Long?,
-    decreasedSinceLastSuddenIncrease: Long?,
-    lastCheckMs: Long?,
-    nowMs: Long,
-) {
-    val lastCheckLabel = lastCheckMs?.let {
-        TimeFormatter.formatArabicElapsedForCheck(it, nowMs)
-    } ?: "—"
-    val surgeAmountText = lastSuddenIncreaseDelta?.let { CountFormatter.formatCount(it) } ?: "—"
-    val decreasedText = decreasedSinceLastSuddenIncrease?.let { CountFormatter.formatCount(it) } ?: "—"
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        StatTile(
-            title = stringResource(R.string.stat_last_check),
-            value = lastCheckLabel,
-            accent = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .testTag("stat_last_check_tile"),
-        )
         Card(
             modifier = Modifier
                 .weight(1f)
@@ -487,10 +512,7 @@ fun TelemetryStatsGrid(
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surface,
             ),
-            border = BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-            ),
+            border = dashboardStatCardBorder(),
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(
@@ -552,6 +574,12 @@ fun TelemetryStatsGrid(
 }
 
 @Composable
+private fun dashboardStatCardBorder(): BorderStroke = BorderStroke(
+    width = 1.dp,
+    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
+)
+
+@Composable
 private fun StatTile(
     title: String,
     value: String,
@@ -564,10 +592,7 @@ private fun StatTile(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,
         ),
-        border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-        ),
+        border = dashboardStatCardBorder(),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Text(

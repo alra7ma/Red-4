@@ -243,6 +243,80 @@ object VipRunArchiveSerializer {
         return currentAccepted.filterTo(LinkedHashSet()) { it !in previousAccepted }
     }
 
+    data class AllAddedNumbersDiff(
+        val addedNumbers: Set<String>,
+        val previousRunHasAllUnique: Boolean,
+    )
+
+    /**
+     * Computes ALL newly arrived numbers (accepted AND rejected) relative to a previous run.
+     * Falls back to comparing against the previous run's acceptedNumbers if it is a legacy archive
+     * without saved uniqueNumbers, and reports that via [AllAddedNumbersDiff.previousRunHasAllUnique].
+     */
+    fun computeAllAddedSincePreviousRun(
+        currentAllNumbers: Set<String>,
+        previousRun: VipArchivedRun?,
+    ): AllAddedNumbersDiff {
+        if (previousRun == null || currentAllNumbers.isEmpty()) {
+            return AllAddedNumbersDiff(
+                addedNumbers = emptySet(),
+                previousRunHasAllUnique = previousRun?.uniqueNumbers?.isNotEmpty() == true,
+            )
+        }
+        val prevHasAll = previousRun.uniqueNumbers.isNotEmpty()
+        val prevSet = if (prevHasAll) {
+            (previousRun.uniqueNumbers + previousRun.acceptedNumbers).toSet()
+        } else {
+            previousRun.acceptedNumbers.toSet()
+        }
+        if (prevSet.isEmpty()) {
+            return AllAddedNumbersDiff(
+                addedNumbers = emptySet(),
+                previousRunHasAllUnique = prevHasAll,
+            )
+        }
+        val added = currentAllNumbers.filterTo(LinkedHashSet()) { it !in prevSet }
+        return AllAddedNumbersDiff(
+            addedNumbers = added,
+            previousRunHasAllUnique = prevHasAll,
+        )
+    }
+
+    /**
+     * Finds the closest chronologically preceding run before the currently displayed run
+     * (by timestampMs when available), ensuring an older archived run is compared to the
+     * run right before it rather than a newer run.
+     */
+    fun findPreviousRunBefore(
+        runs: List<VipArchivedRun>,
+        currentRunId: String?,
+        currentTimestampMs: Long? = null,
+        sourceUrl: String? = null,
+    ): VipArchivedRun? {
+        if (currentRunId == ALL_RUNS_MERGED_ID) return null
+        val filtered = if (!sourceUrl.isNullOrBlank()) {
+            val normalizedTarget = normalizeVipSourceUrl(sourceUrl)
+            runs.filter {
+                it.id != ALL_RUNS_MERGED_ID &&
+                    normalizeVipSourceUrl(it.sourceUrl) == normalizedTarget
+            }
+        } else {
+            runs.filter { it.id != ALL_RUNS_MERGED_ID }
+        }
+        val currentRun = currentRunId?.let { id -> filtered.firstOrNull { it.id == id } }
+        val anchorTimestampMs = currentRun?.timestampMs ?: currentTimestampMs
+        val candidates = filtered.filter { run ->
+            run.id != currentRunId &&
+                (run.acceptedNumbers.isNotEmpty() || run.uniqueNumbers.isNotEmpty())
+        }
+        if (anchorTimestampMs != null && anchorTimestampMs > 0L) {
+            return candidates
+                .filter { it.timestampMs < anchorTimestampMs }
+                .maxByOrNull { it.timestampMs }
+        }
+        return candidates.maxByOrNull { it.timestampMs }
+    }
+
     fun findComparisonBaselineRun(
         runs: List<VipArchivedRun>,
         currentRunId: String?,
@@ -384,11 +458,8 @@ class VipRunArchiveStore(context: Context) {
     }
 
     suspend fun loadArchivedResult(run: VipArchivedRun): VipAnalysisResult {
-        // Reconstruct full spec-accurate result offline from archived numbers
-        val numbersToAnalyze = if (
-            run.id == VipRunArchiveSerializer.ALL_RUNS_MERGED_ID &&
-            run.uniqueNumbers.isNotEmpty()
-        ) {
+        // Reconstruct full spec-accurate result offline from archived numbers (accepted + rejected)
+        val numbersToAnalyze = if (run.uniqueNumbers.isNotEmpty()) {
             (run.uniqueNumbers + run.acceptedNumbers).distinct()
         } else {
             run.acceptedNumbers

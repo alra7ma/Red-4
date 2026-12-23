@@ -204,6 +204,82 @@ class LegendaryFeaturesTest {
     }
 
     @Test
+    fun `previous run lookup is chronological and all-added diff includes both accepted and rejected numbers`() {
+        val source = "https://eshop.vodafone.com.eg/en/lines/red/numbers"
+        val run1Before = VipArchivedRun(
+            id = "run1",
+            timestampMs = 1_700_000_000_000L,
+            sourceTitle = "فودافون ريد",
+            sourceUrl = source,
+            rawOccurrencesCount = 4,
+            uniqueCount = 2,
+            acceptedCount = 1,
+            group1Count = 1,
+            group2Count = 0,
+            group3Count = 0,
+            acceptedNumbers = listOf("01000007777"),
+            topGroup1Numbers = listOf("01000007777"),
+            uniqueNumbers = listOf("01000007777", "01012345678"),
+        )
+        val run2FirstAfterSurge = VipArchivedRun(
+            id = "run2",
+            timestampMs = 1_700_000_060_000L,
+            sourceTitle = "فودافون ريد",
+            sourceUrl = source,
+            rawOccurrencesCount = 6,
+            uniqueCount = 4,
+            acceptedCount = 2,
+            group1Count = 1,
+            group2Count = 1,
+            group3Count = 0,
+            acceptedNumbers = listOf("01000007777", "01011223344"),
+            topGroup1Numbers = listOf("01000007777"),
+            isFirstAfterIncrease = true,
+            uniqueNumbers = listOf("01000007777", "01012345678", "01011223344", "01087654321"),
+        )
+        val run3Newer = VipArchivedRun(
+            id = "run3",
+            timestampMs = 1_700_000_120_000L,
+            sourceTitle = "فودافون ريد",
+            sourceUrl = source,
+            rawOccurrencesCount = 8,
+            uniqueCount = 5,
+            acceptedCount = 2,
+            group1Count = 1,
+            group2Count = 1,
+            group3Count = 0,
+            acceptedNumbers = listOf("01000007777", "01099990000"),
+            topGroup1Numbers = listOf("01000007777"),
+            uniqueNumbers = listOf("01000007777", "01099990000", "01055556666"),
+        )
+
+        // Descending list as returned by decodeList()
+        val runsDesc = listOf(run3Newer, run2FirstAfterSurge, run1Before)
+
+        val prevForRun2 = VipRunArchiveSerializer.findPreviousRunBefore(
+            runs = runsDesc,
+            currentRunId = run2FirstAfterSurge.id,
+            sourceUrl = source,
+        )
+        assertEquals("run1", prevForRun2?.id)
+
+        val allDiff = VipRunArchiveSerializer.computeAllAddedSincePreviousRun(
+            currentAllNumbers = run2FirstAfterSurge.uniqueNumbers.toSet(),
+            previousRun = prevForRun2,
+        )
+        assertTrue(allDiff.previousRunHasAllUnique)
+        assertEquals(setOf("01011223344", "01087654321"), allDiff.addedNumbers)
+
+        val legacyPrev = run1Before.copy(uniqueNumbers = emptyList())
+        val legacyDiff = VipRunArchiveSerializer.computeAllAddedSincePreviousRun(
+            currentAllNumbers = run2FirstAfterSurge.uniqueNumbers.toSet(),
+            previousRun = legacyPrev,
+        )
+        assertEquals(false, legacyDiff.previousRunHasAllUnique)
+        assertEquals(setOf("01012345678", "01011223344", "01087654321"), legacyDiff.addedNumbers)
+    }
+
+    @Test
     fun `drop cadence analyzer predicts median next drop and detects recurring minutes`() {
         val baseCal = Calendar.getInstance().apply {
             set(Calendar.MINUTE, 15)

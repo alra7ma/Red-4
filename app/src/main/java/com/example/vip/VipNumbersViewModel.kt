@@ -39,9 +39,20 @@ data class VipNumbersUiState(
     val archivedRuns: List<VipArchivedRun> = emptyList(),
     val firstRunIdsAfterIncrease: Set<String> = emptySet(),
     val activeRunId: String? = null,
+    val isActiveRunFirstAfterIncrease: Boolean = false,
+    val allAddedAfterIncreaseNumbers: Set<String> = emptySet(),
+    val previousRunForDiffHasAllUnique: Boolean = true,
     val isAnalyzing: Boolean = false,
     val vaultEntries: List<VipVaultEntry> = emptyList(),
     val webReloadToken: Int = 0,
+)
+
+private data class SourceComparisonState(
+    val newlyArrivedAccepted: Set<String> = emptySet(),
+    val allAddedNumbers: Set<String> = emptySet(),
+    val baselineRunTimestampMs: Long? = null,
+    val baselineRunTitle: String? = null,
+    val previousRunHasAllUnique: Boolean = true,
 )
 
 private data class VipSourceSession(
@@ -53,9 +64,12 @@ private data class VipSourceSession(
     val pageDetectedNumbersCount: Int = 0,
     val analysisResult: VipAnalysisResult? = null,
     val newlyArrivedNumbers: Set<String> = emptySet(),
+    val allAddedAfterIncreaseNumbers: Set<String> = emptySet(),
+    val previousRunForDiffHasAllUnique: Boolean = true,
     val baselineRunTimestampMs: Long? = null,
     val baselineRunTitle: String? = null,
     val activeRunId: String? = null,
+    val isActiveRunFirstAfterIncrease: Boolean = false,
     val isAnalyzing: Boolean = false,
     val expectedTargetCount: Long? = null,
 )
@@ -152,27 +166,54 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
             pageDetectedNumbersCount = state.pageDetectedNumbersCount,
             analysisResult = state.analysisResult,
             newlyArrivedNumbers = state.newlyArrivedNumbers,
+            allAddedAfterIncreaseNumbers = state.allAddedAfterIncreaseNumbers,
+            previousRunForDiffHasAllUnique = state.previousRunForDiffHasAllUnique,
             baselineRunTimestampMs = state.baselineRunTimestampMs,
             baselineRunTitle = state.baselineRunTitle,
             activeRunId = state.activeRunId,
+            isActiveRunFirstAfterIncrease = state.isActiveRunFirstAfterIncrease,
             isAnalyzing = state.isAnalyzing,
             expectedTargetCount = expectedTargetCount,
         )
 
-    private fun computeSourceBaseline(
+    private fun isRunFirstAfterIncrease(
+        activeRunId: String?,
+        sourceRuns: List<VipArchivedRun>,
+        firstRunIds: Set<String>,
+    ): Boolean {
+        if (activeRunId == null || activeRunId == VipRunArchiveSerializer.ALL_RUNS_MERGED_ID) {
+            return false
+        }
+        if (activeRunId in firstRunIds) return true
+        return sourceRuns.any { it.id == activeRunId && it.isFirstAfterIncrease }
+    }
+
+    private fun computeSourceComparison(
         sourceUrl: String,
         activeRunId: String?,
         analysisResult: VipAnalysisResult?,
         fallbackNewDrops: Set<String> = emptySet(),
+        fallbackAllAdded: Set<String> = emptySet(),
         fallbackBaselineMs: Long? = null,
         fallbackBaselineTitle: String? = null,
-    ): Triple<Set<String>, Long?, String?> {
+        fallbackPrevHasAllUnique: Boolean = true,
+    ): SourceComparisonState {
+        if (activeRunId == VipRunArchiveSerializer.ALL_RUNS_MERGED_ID) {
+            return SourceComparisonState()
+        }
         val sourceRuns = runsForSource(sourceUrl)
-        val baseline = VipRunArchiveSerializer.findComparisonBaselineRun(
+        val baseline = VipRunArchiveSerializer.findPreviousRunBefore(
             runs = sourceRuns,
             currentRunId = activeRunId,
+            currentTimestampMs = analysisResult?.analyzedAtMs,
             sourceUrl = sourceUrl,
         )
+        val currentAll = analysisResult
+            ?.analyzedNumbers
+            ?.asSequence()
+            ?.map { it.number }
+            ?.toSet()
+            .orEmpty()
         val currentAccepted = analysisResult
             ?.analyzedNumbers
             ?.asSequence()
@@ -190,10 +231,28 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             fallbackNewDrops
         }
-        return Triple(
-            newDrops,
-            baseline?.timestampMs ?: fallbackBaselineMs,
-            baseline?.sourceTitle ?: fallbackBaselineTitle,
+        val allDiff = if (currentAll.isNotEmpty() && baseline != null) {
+            VipRunArchiveSerializer.computeAllAddedSincePreviousRun(
+                currentAllNumbers = currentAll,
+                previousRun = baseline,
+            )
+        } else if (baseline == null) {
+            VipRunArchiveSerializer.AllAddedNumbersDiff(
+                addedNumbers = emptySet(),
+                previousRunHasAllUnique = true,
+            )
+        } else {
+            VipRunArchiveSerializer.AllAddedNumbersDiff(
+                addedNumbers = fallbackAllAdded,
+                previousRunHasAllUnique = fallbackPrevHasAllUnique,
+            )
+        }
+        return SourceComparisonState(
+            newlyArrivedAccepted = newDrops,
+            allAddedNumbers = allDiff.addedNumbers,
+            baselineRunTimestampMs = baseline?.timestampMs ?: fallbackBaselineMs,
+            baselineRunTitle = baseline?.sourceTitle ?: fallbackBaselineTitle,
+            previousRunHasAllUnique = allDiff.previousRunHasAllUnique,
         )
     }
 
@@ -207,22 +266,26 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
                 } else {
                     normalizedSavedUrl
                 }
-                val (newDrops, baseMs, baseTitle) = computeSourceBaseline(
+                val comparison = computeSourceComparison(
                     sourceUrl = resolvedUrl,
                     activeRunId = state.activeRunId,
                     analysisResult = state.analysisResult,
                 )
                 val resolvedRuns = runsForSource(resolvedUrl)
+                val firstRunIds = computeFirstRunIdsAfterIncrease(resolvedUrl, resolvedRuns)
                 state.copy(
                     targetUrl = resolvedUrl,
                     extractionMode = saved.extractionMode,
                     liteExtractionMode = true,
                     vaultEntries = vaultForSource(resolvedUrl),
                     archivedRuns = resolvedRuns,
-                    firstRunIdsAfterIncrease = computeFirstRunIdsAfterIncrease(resolvedUrl, resolvedRuns),
-                    newlyArrivedNumbers = newDrops,
-                    baselineRunTimestampMs = baseMs,
-                    baselineRunTitle = baseTitle,
+                    firstRunIdsAfterIncrease = firstRunIds,
+                    isActiveRunFirstAfterIncrease = isRunFirstAfterIncrease(state.activeRunId, resolvedRuns, firstRunIds),
+                    newlyArrivedNumbers = comparison.newlyArrivedAccepted,
+                    allAddedAfterIncreaseNumbers = comparison.allAddedNumbers,
+                    previousRunForDiffHasAllUnique = comparison.previousRunHasAllUnique,
+                    baselineRunTimestampMs = comparison.baselineRunTimestampMs,
+                    baselineRunTitle = comparison.baselineRunTitle,
                 )
             }
         }
@@ -240,20 +303,26 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
                 _uiState.update { state ->
                     val activeSource = normalizeVipSourceUrl(state.targetUrl)
                     val sourceRuns = runsForSource(activeSource)
-                    val (newDrops, baseMs, baseTitle) = computeSourceBaseline(
+                    val firstRunIds = computeFirstRunIdsAfterIncrease(activeSource, sourceRuns)
+                    val comparison = computeSourceComparison(
                         sourceUrl = activeSource,
                         activeRunId = state.activeRunId,
                         analysisResult = state.analysisResult,
                         fallbackNewDrops = state.newlyArrivedNumbers,
+                        fallbackAllAdded = state.allAddedAfterIncreaseNumbers,
                         fallbackBaselineMs = state.baselineRunTimestampMs,
                         fallbackBaselineTitle = state.baselineRunTitle,
+                        fallbackPrevHasAllUnique = state.previousRunForDiffHasAllUnique,
                     )
                     state.copy(
                         archivedRuns = sourceRuns,
-                        firstRunIdsAfterIncrease = computeFirstRunIdsAfterIncrease(activeSource, sourceRuns),
-                        newlyArrivedNumbers = newDrops,
-                        baselineRunTimestampMs = baseMs,
-                        baselineRunTitle = baseTitle,
+                        firstRunIdsAfterIncrease = firstRunIds,
+                        isActiveRunFirstAfterIncrease = isRunFirstAfterIncrease(state.activeRunId, sourceRuns, firstRunIds),
+                        newlyArrivedNumbers = comparison.newlyArrivedAccepted,
+                        allAddedAfterIncreaseNumbers = comparison.allAddedNumbers,
+                        previousRunForDiffHasAllUnique = comparison.previousRunHasAllUnique,
+                        baselineRunTimestampMs = comparison.baselineRunTimestampMs,
+                        baselineRunTitle = comparison.baselineRunTitle,
                     )
                 }
             }
@@ -293,11 +362,17 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
                     surgeTimestampsByCounterKey = groupedSurges
                     _uiState.update { state ->
                         val activeSource = normalizeVipSourceUrl(state.targetUrl)
+                        val firstRunIds = computeFirstRunIdsAfterIncrease(
+                            sourceUrl = activeSource,
+                            sourceRuns = state.archivedRuns,
+                        )
                         state.copy(
-                            firstRunIdsAfterIncrease = computeFirstRunIdsAfterIncrease(
-                                sourceUrl = activeSource,
-                                sourceRuns = state.archivedRuns,
-                            )
+                            firstRunIdsAfterIncrease = firstRunIds,
+                            isActiveRunFirstAfterIncrease = isRunFirstAfterIncrease(
+                                state.activeRunId,
+                                state.archivedRuns,
+                                firstRunIds,
+                            ),
                         )
                     }
                 }
@@ -360,14 +435,18 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
         pendingAutoStartAfterPageLoad = autoStartOnOpen
         lastAutoStartedLaunchUrl = if (autoStartOnOpen) resolvedUrl else null
 
-        val (newDrops, baseMs, baseTitle) = computeSourceBaseline(
+        val comparison = computeSourceComparison(
             sourceUrl = resolvedUrl,
             activeRunId = destinationSession.activeRunId,
             analysisResult = destinationSession.analysisResult,
             fallbackNewDrops = destinationSession.newlyArrivedNumbers,
+            fallbackAllAdded = destinationSession.allAddedAfterIncreaseNumbers,
             fallbackBaselineMs = destinationSession.baselineRunTimestampMs,
             fallbackBaselineTitle = destinationSession.baselineRunTitle,
+            fallbackPrevHasAllUnique = destinationSession.previousRunForDiffHasAllUnique,
         )
+        val resolvedRuns = runsForSource(resolvedUrl)
+        val firstRunIds = computeFirstRunIdsAfterIncrease(resolvedUrl, resolvedRuns)
 
         _uiState.update { state ->
             state.copy(
@@ -378,13 +457,17 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
                 pageDetectedNumbersCount = destinationSession.pageDetectedNumbersCount,
                 analysisTelemetry = destinationSession.analysisTelemetry,
                 analysisResult = destinationSession.analysisResult,
-                newlyArrivedNumbers = newDrops,
-                baselineRunTimestampMs = baseMs,
-                baselineRunTitle = baseTitle,
+                newlyArrivedNumbers = comparison.newlyArrivedAccepted,
+                allAddedAfterIncreaseNumbers = comparison.allAddedNumbers,
+                previousRunForDiffHasAllUnique = comparison.previousRunHasAllUnique,
+                baselineRunTimestampMs = comparison.baselineRunTimestampMs,
+                baselineRunTitle = comparison.baselineRunTitle,
                 activeRunId = destinationSession.activeRunId,
+                isActiveRunFirstAfterIncrease = destinationSession.isActiveRunFirstAfterIncrease ||
+                    isRunFirstAfterIncrease(destinationSession.activeRunId, resolvedRuns, firstRunIds),
                 isAnalyzing = destinationSession.isAnalyzing,
-                archivedRuns = runsForSource(resolvedUrl),
-                firstRunIdsAfterIncrease = computeFirstRunIdsAfterIncrease(resolvedUrl),
+                archivedRuns = resolvedRuns,
+                firstRunIdsAfterIncrease = firstRunIds,
                 vaultEntries = vaultForSource(resolvedUrl),
                 progress = if (autoStartOnOpen) {
                     VipExtractionProgress(
@@ -471,15 +554,19 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
             val result = withContext(Dispatchers.Default) {
                 archiveStore.loadArchivedResult(run)
             }
-            val (newDrops, baseMs, baseTitle) = if (isMergedAllRuns) {
-                Triple<Set<String>, Long?, String?>(emptySet(), null, null)
+            val comparison = if (isMergedAllRuns) {
+                SourceComparisonState()
             } else {
-                computeSourceBaseline(
+                computeSourceComparison(
                     sourceUrl = runSource,
                     activeRunId = run.id,
                     analysisResult = result,
                 )
             }
+            val sourceRuns = runsForSource(runSource)
+            val firstRunIds = computeFirstRunIdsAfterIncrease(runSource, sourceRuns)
+            val isFirstAfterSurge = !isMergedAllRuns &&
+                (run.isFirstAfterIncrease || isRunFirstAfterIncrease(run.id, sourceRuns, firstRunIds))
             val notice = if (isMergedAllRuns) {
                 "تم عرض مجموع كل الجولات (${result.acceptedCount} رقم مقبول بدون تكرار)"
             } else {
@@ -489,10 +576,13 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
             val updatedSession = prevSession.copy(
                 activeTab = VipTab.REGISTRY,
                 activeRunId = run.id,
+                isActiveRunFirstAfterIncrease = isFirstAfterSurge,
                 analysisResult = result,
-                newlyArrivedNumbers = newDrops,
-                baselineRunTimestampMs = baseMs,
-                baselineRunTitle = baseTitle,
+                newlyArrivedNumbers = comparison.newlyArrivedAccepted,
+                allAddedAfterIncreaseNumbers = comparison.allAddedNumbers,
+                previousRunForDiffHasAllUnique = comparison.previousRunHasAllUnique,
+                baselineRunTimestampMs = comparison.baselineRunTimestampMs,
+                baselineRunTitle = comparison.baselineRunTitle,
                 isAnalyzing = false,
                 progress = prevSession.progress.copy(
                     completionNotice = notice,
@@ -506,10 +596,13 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
                         isAnalyzing = false,
                         activeTab = VipTab.REGISTRY,
                         activeRunId = run.id,
+                        isActiveRunFirstAfterIncrease = isFirstAfterSurge,
                         analysisResult = result,
-                        newlyArrivedNumbers = newDrops,
-                        baselineRunTimestampMs = baseMs,
-                        baselineRunTitle = baseTitle,
+                        newlyArrivedNumbers = comparison.newlyArrivedAccepted,
+                        allAddedAfterIncreaseNumbers = comparison.allAddedNumbers,
+                        previousRunForDiffHasAllUnique = comparison.previousRunHasAllUnique,
+                        baselineRunTimestampMs = comparison.baselineRunTimestampMs,
+                        baselineRunTitle = comparison.baselineRunTitle,
                         progress = state.progress.copy(
                             completionNotice = notice,
                             errorText = null,
@@ -896,25 +989,33 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
                 }.getOrNull()
             } else null
 
-            val (newDrops, baseMs, baseTitle) = computeSourceBaseline(
+            val comparison = computeSourceComparison(
                 sourceUrl = normalizedSource,
                 activeRunId = savedRun?.id,
                 analysisResult = result,
             )
+            val savedIsFirstAfterSurge = savedRun?.isFirstAfterIncrease == true
 
             val prevSession = sessions[normalizedSource] ?: VipSourceSession()
             val updatedSession = prevSession.copy(
                 isAnalyzing = false,
                 activeTab = if (hasSortedNumbers) VipTab.REGISTRY else prevSession.activeTab,
                 activeRunId = savedRun?.id ?: prevSession.activeRunId,
+                isActiveRunFirstAfterIncrease = if (hasSortedNumbers) {
+                    savedIsFirstAfterSurge
+                } else {
+                    prevSession.isActiveRunFirstAfterIncrease
+                },
                 analysisResult = if (hasSortedNumbers || prevSession.analysisResult == null) {
                     result
                 } else {
                     prevSession.analysisResult
                 },
-                newlyArrivedNumbers = if (hasSortedNumbers) newDrops else prevSession.newlyArrivedNumbers,
-                baselineRunTimestampMs = if (hasSortedNumbers) baseMs else prevSession.baselineRunTimestampMs,
-                baselineRunTitle = if (hasSortedNumbers) baseTitle else prevSession.baselineRunTitle,
+                newlyArrivedNumbers = if (hasSortedNumbers) comparison.newlyArrivedAccepted else prevSession.newlyArrivedNumbers,
+                allAddedAfterIncreaseNumbers = if (hasSortedNumbers) comparison.allAddedNumbers else prevSession.allAddedAfterIncreaseNumbers,
+                previousRunForDiffHasAllUnique = if (hasSortedNumbers) comparison.previousRunHasAllUnique else prevSession.previousRunForDiffHasAllUnique,
+                baselineRunTimestampMs = if (hasSortedNumbers) comparison.baselineRunTimestampMs else prevSession.baselineRunTimestampMs,
+                baselineRunTitle = if (hasSortedNumbers) comparison.baselineRunTitle else prevSession.baselineRunTitle,
                 pageParagraphCount = maxOf(prevSession.pageParagraphCount, result.extraction.sourceParagraphCount),
                 pageDetectedNumbersCount = if (hasSortedNumbers) {
                     result.analyzedNumbers.size
@@ -937,14 +1038,21 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
                         isAnalyzing = false,
                         activeTab = if (hasSortedNumbers) VipTab.REGISTRY else state.activeTab,
                         activeRunId = savedRun?.id ?: state.activeRunId,
+                        isActiveRunFirstAfterIncrease = if (hasSortedNumbers) {
+                            savedIsFirstAfterSurge
+                        } else {
+                            state.isActiveRunFirstAfterIncrease
+                        },
                         analysisResult = if (hasSortedNumbers || state.analysisResult == null) {
                             result
                         } else {
                             state.analysisResult
                         },
-                        newlyArrivedNumbers = if (hasSortedNumbers) newDrops else state.newlyArrivedNumbers,
-                        baselineRunTimestampMs = if (hasSortedNumbers) baseMs else state.baselineRunTimestampMs,
-                        baselineRunTitle = if (hasSortedNumbers) baseTitle else state.baselineRunTitle,
+                        newlyArrivedNumbers = if (hasSortedNumbers) comparison.newlyArrivedAccepted else state.newlyArrivedNumbers,
+                        allAddedAfterIncreaseNumbers = if (hasSortedNumbers) comparison.allAddedNumbers else state.allAddedAfterIncreaseNumbers,
+                        previousRunForDiffHasAllUnique = if (hasSortedNumbers) comparison.previousRunHasAllUnique else state.previousRunForDiffHasAllUnique,
+                        baselineRunTimestampMs = if (hasSortedNumbers) comparison.baselineRunTimestampMs else state.baselineRunTimestampMs,
+                        baselineRunTitle = if (hasSortedNumbers) comparison.baselineRunTitle else state.baselineRunTitle,
                         pageParagraphCount = maxOf(state.pageParagraphCount, result.extraction.sourceParagraphCount),
                         pageDetectedNumbersCount = if (hasSortedNumbers) {
                             result.analyzedNumbers.size

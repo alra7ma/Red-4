@@ -129,6 +129,11 @@ rm -f "$TMPKS"
 ### ج. قسم الأرقام المميزة (VIP)
 يتألف من 5 تبويبات: **الاستخراج** • **السجل** • **العائلات** • **الإحصاءات** • **الخزنة**.
 
+- **زر عرض جميع الأرقام الزائدة بعد الزيادة في السجل (`RegistryTabScreen.kt` و`AddedAfterSurgeDialog.kt`):**
+  - عندما يكون السجل المعروض هو **«أول فرز بعد الزيادة»** (`isActiveRunFirstAfterIncrease == true` سواءً من الفرز الفوري أو عند استعادة جولة مؤرشفة تحمل الشارة نفسها)، يظهر أعلى تبويب السجل زر **`عرض كل الأرقام الزائدة عن الجولة السابقة (N)`** (`registry_show_all_added_after_surge_button`).
+  - عند الضغط عليه تُفتح نافذة `AddedAfterSurgeNumbersDialog` (تسمح بلقطات الشاشة عبر `SecureFlagPolicy.SecureOff`) تعرض **جميع الأرقام التي زادت مقارنة بالجولة التي قبلها زمنياً** (بما فيها **الأرقام المقبولة وغير المقبولة**) مع فلاتر **`الكل`** / **`مقبولة`** / **`غير مقبولة`** وشارة حالة واضحة لكل رقم وأزرار النسخ والنجمة والحجز.
+  - أُصلح أيضاً تحديد الجولة المرجعية للمقارنة في `VipRunArchiveSerializer.findPreviousRunBefore(...)` لتختار **الجولة السابقة زمنياً** (`timestampMs < anchorTimestampMs`) بدلاً من اختيار جولة أحدث عند استعراض جولة أرشيفية أقدم، وتم تحديث `VipRunArchiveStore.loadArchivedResult(...)` لاستعادة قائمة `uniqueNumbers` كاملةً عند توفرها في الأرشيف (مع إظهار تنبيه واضح إن كانت الجولة السابقة من أرشيف قديم لا يحتوي إلا على المقبول فقط).
+
 1. **زر «حجز» بجانب كل رقم:**
    - متاح في: **السجل** (`registry_reserve_<number>`)، **العائلات** (`family_..._reserve_<number>`)، **الإحصاءات** (تفاصيل البنود العادية `stats_reserve_<number>` وبنود السلاسل/الأزواج `stats_chain_...` / `stats_pair_...`)، و**الخزنة** (`vault_reserve_btn_<number>`).
    - **لا يظهر زر «حجز» في الخزنة للأرقام التي لم تعد متوفرة في السجل الحالي** (`isUnavailable`).
@@ -248,7 +253,7 @@ rm -f "$TMPKS"
 │       │   │   │   ├── navigation/           # AppNavigationModels
 │       │   │   │   ├── screens/              # Dashboard, History, LiveWebView, Settings (بما فيها SettingsUsersSection)
 │       │   │   │   ├── theme/                # Color, Theme, Type
-│       │   │   │   └── vip/                  # Extract, Registry, Families, FamilyExplorerSection, Stats, Vault, Overlay...
+│       │   │   │   └── vip/                  # Extract, Registry, AddedAfterSurgeDialog, Families, FamilyExplorerSection, Stats, Vault, Overlay...
 │       │   │   ├── util/                     # Clipboard, Backup, AlertToneStorageHelper, PermissionReturnWatcher, StartupPermissionFlow, QuietHours, ReserveUsersStore, Crypto...
 │       │   │   ├── vip/                      # SpecAnalyzer, VipMetricsCalculator, VipModels, Stores, Reports...
 │       │   │   └── widget/                   # Providers, Updater, ActionReceiver
@@ -323,6 +328,17 @@ if [ ! -f debug.keystore ]; then base64 -d debug.keystore.base64 > debug.keystor
 ## 8. سجل التغييرات التفصيلي (Changelog)
 
 ### 2026-12-23
+- **زر عرض جميع الأرقام الزائدة (المقبولة وغير المقبولة) أعلى سجل «أول فرز بعد الزيادة» (`VipRunArchiveStore.kt` و`VipNumbersViewModel.kt` و`RegistryCards.kt` و`AddedAfterSurgeDialog.kt` و`RegistryTabScreen.kt` و`VipNumbersOverlay.kt` و`LegendaryFeaturesTest.kt` و`VipReserveAndFamiliesTest.kt`):**
+  - إضافة `VipRunArchiveSerializer.findPreviousRunBefore(...)` لاختيار **الجولة السابقة زمنياً** بدقة عند استعراض جولة مؤرشفة قديمة أو حديثة (مع تجاهل العنصر المدمج `ALL_RUNS_MERGED_ID`).
+  - إضافة `VipRunArchiveSerializer.computeAllAddedSincePreviousRun(...)` لحساب **كل** الأرقام الزائدة (المقبولة وغير المقبولة معاً) مقارنةً بالجولة التي قبلها، وتحديث `VipRunArchiveStore.loadArchivedResult(...)` لتحميل `uniqueNumbers` الكاملة لجميع الجولات المؤرشفة عند توفرها.
+  - إضافة `isActiveRunFirstAfterIncrease` و`allAddedAfterIncreaseNumbers` و`previousRunForDiffHasAllUnique` في `VipNumbersUiState` وتمريرها إلى `RegistryTabScreen`، وإضافة `showStatusBadge` اختيارياً في `AnalyzedNumberCard`.
+  - إضافة زر **`عرض كل الأرقام الزائدة عن الجولة السابقة (N)`** أعلى `RegistryTabScreen` يظهر حصراً في **«أول فرز بعد الزيادة»** ويفتح نافذة `AddedAfterSurgeNumbersDialog` (`SecureFlagPolicy.SecureOff`) بفلاتر **`الكل`** و**`مقبولة`** و**`غير مقبولة`** وتنبيه صريح إذا كانت الجولة السابقة من أرشيف قديم يحفظ الأرقام المقبولة فقط.
+  - إضافة اختباري وحدة وRobolectric Compose في `LegendaryFeaturesTest.kt` و`VipReserveAndFamiliesTest.kt`.
+- **تبديل موضع مربعي «آخر زيادة كبيرة» و«آخر فحص» ودمج «آخر زيادة أو نقص» مع «آخر فحص» عند تطابقهما وتوحيد صيغة الوقت (`DashboardScreen.kt` و`DashboardComponents.kt` و`TimeFormatter.kt` و`ExampleUnitTest.kt`):**
+  - نقل مربع **`آخر فحص`** ليكون بجوار **`آخر زيادة أو نقص`** في الصف العلوي أسفل البطاقة الغامقة، ونقل **`آخر زيادة كبيرة`** إلى الصف الثاني بجوار **`مقدار الزيادة الأخيرة وكم نقصت`**.
+  - دمج مربعي **`آخر زيادة أو نقص`** و**`آخر فحص`** تلقائياً في مستطيل واحد بعرض الصف بعنوان **`آخر فحص`** متى تطابقت القيمة المعروضة بداخلهما (`shouldMergeChangeAndCheckCards`).
+  - توحيد عرض المدة الزمنية في المربعات الثلاثة عبر `TimeFormatter.formatArabicUnifiedElapsed(...)`: كلمة كاملة بعد الرقم عند عرض وحدة واحدة (`منذ 43 ثانية`، `منذ 5 دقائق`، `منذ 4 ساعات`، `منذ 1 يوم`)، وحروف مختصرة عند عرض وحدتين (`منذ 3د و 56ث`، `منذ 5س و 34د`، `منذ 3ي و 12س`)، وتحديث الاختبارات الوحدوية.
+  - تحديد المربعات الأربعة (والبطاقة المدمجة عند التطابق) بإطار خفيف وواضح موحّد عبر `dashboardStatCardBorder()` (`1.dp` بلون `onSurfaceVariant` بشفافية `0.28f`) بدلاً من `outline` الباهت.
 - **نسخة احتياطية على رأس كل ساعة + فصل فلاتر السجل وتبويباته القابلة للطي + استكمال الحجز اليدوي + رفع حد الزيادات الكبيرة (`HourlyBackupScheduler.kt` و`HourlyBackupReceiver.kt` و`MonitorBootReceiver.kt` و`RedCounterApp.kt` و`HistoryScreen.kt` و`HistoryGrouping.kt` و`TelemetrySparkline.kt` و`ChartFilterComponents.kt` و`VodafoneReserveScript.kt` و`LiveWebViewScreen.kt` و`strings.xml` و`AndroidManifest.xml` و`ExampleUnitTest.kt`):**
   - **نسخة احتياطية على رأس كل ساعة:** إضافة `HourlyBackupScheduler.computeNextTopOfHourMs` و`syncHourlyBackupAlarm` و`HourlyBackupReceiver` (مسجَّل في `AndroidManifest.xml`) واستدعاؤها من `RedCounterApp.onCreate` و`MonitorBootReceiver` لتشغيل `runHourlyAutoBackup()` تلقائياً عند `HH:00:00` وإعادة جدولة الساعة التالية.
   - **فصل أزرار فلتر تبويب السجل:** فصل `الأخطاء والثوابت` إلى زرين مستقلين بترتيب RTL: **`الثوابت`** على اليمين (`filter_unchanged_chip`) و**`الأخطاء`** على الشمال (`filter_error_chip`).

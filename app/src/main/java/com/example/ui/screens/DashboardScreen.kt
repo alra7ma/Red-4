@@ -233,22 +233,20 @@ fun DashboardScreen(
             )
         }
 
-        if (prefs.lastChangedTimestampMs != null || effectiveLastSuddenIncreaseTimestampMs != null) {
-            item(key = "dashboard_cadence_stopwatch", contentType = "cadence_strip") {
-                CadenceAndStopwatchStrip(
-                    lastChangedTimestampMs = prefs.lastChangedTimestampMs,
-                    lastSuddenIncreaseTimestampMs = effectiveLastSuddenIncreaseTimestampMs,
-                    nowMs = nowMs,
-                    accentColor = activeAccentColor,
-                )
-            }
+        item(key = "dashboard_cadence_stopwatch", contentType = "cadence_strip") {
+            CadenceAndStopwatchStrip(
+                lastChangedTimestampMs = prefs.lastChangedTimestampMs,
+                lastCheckTimestampMs = state.lastCompletedCheckTimestampMs,
+                nowMs = nowMs,
+                accentColor = activeAccentColor,
+            )
         }
 
         item(key = "dashboard_telemetry_stats", contentType = "stats_grid") {
             TelemetryStatsGrid(
+                lastSuddenIncreaseTimestampMs = effectiveLastSuddenIncreaseTimestampMs,
                 lastSuddenIncreaseDelta = state.lastSuddenIncreaseDelta,
                 decreasedSinceLastSuddenIncrease = state.decreasedSinceLastSuddenIncrease,
-                lastCheckMs = state.lastCompletedCheckTimestampMs,
                 nowMs = nowMs,
             )
         }

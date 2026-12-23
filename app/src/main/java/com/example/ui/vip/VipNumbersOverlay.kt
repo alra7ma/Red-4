@@ -489,6 +489,9 @@ fun VipNumbersOverlay(
                                         newlyArrivedNumbers = uiState.newlyArrivedNumbers,
                                         baselineRunTimestampMs = uiState.baselineRunTimestampMs,
                                         baselineRunTitle = uiState.baselineRunTitle,
+                                        isFirstRunAfterIncrease = uiState.isActiveRunFirstAfterIncrease,
+                                        allAddedAfterIncreaseNumbers = uiState.allAddedAfterIncreaseNumbers,
+                                        previousRunHasAllUnique = uiState.previousRunForDiffHasAllUnique,
                                         starredNumbers = starredNumbers,
                                         onToggleStar = toggleStar,
                                         onAddAllToVault = { items ->

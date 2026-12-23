@@ -478,33 +478,49 @@ class ExampleUnitTest {
   @Test
   fun timeFormatter_formatsDashboardElapsedLabelsCorrectly() {
     val now = 1_700_000_000_000L
-    // آخر زيادة كبيرة
-    assertEquals("منذ 43ث", com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - 43_000L, now))
-    assertEquals("منذ 1د", com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - 60_000L, now))
-    assertEquals("منذ 3د و 56ث", com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - (3L * 60_000L + 56_000L), now))
-    assertEquals("منذ 5س", com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - 5L * 3_600_000L, now))
-    assertEquals(
-      "منذ 5س و 34د",
-      com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - (5L * 3_600_000L + 34L * 60_000L), now),
+    val expectedSamples = listOf(
+      "منذ 43 ثانية" to (now - 43_000L),
+      "منذ 5 دقائق" to (now - 5L * 60_000L),
+      "منذ 3د و 56ث" to (now - (3L * 60_000L + 56_000L)),
+      "منذ 4 ساعات" to (now - 4L * 3_600_000L),
+      "منذ 5س و 34د" to (now - (5L * 3_600_000L + 34L * 60_000L)),
+      "منذ 1 يوم" to (now - 24L * 3_600_000L),
+      "منذ 3ي و 12س" to (now - 84L * 3_600_000L),
+      "منذ 1 دقيقة" to (now - 60_000L),
+      "منذ 25 ثانية" to (now - 25_000L),
+      "منذ 12 دقيقة" to (now - 12L * 60_000L),
+      "منذ 2س و 5د" to (now - 125L * 60_000L),
     )
-    assertEquals(
-      "منذ 1ي",
-      com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - (24L * 3_600_000L), now),
+    for ((expected, ts) in expectedSamples) {
+      assertEquals(expected, com.example.util.TimeFormatter.formatArabicElapsedForIncrease(ts, now))
+      assertEquals(expected, com.example.util.TimeFormatter.formatArabicElapsedForChange(ts, now))
+      assertEquals(expected, com.example.util.TimeFormatter.formatArabicElapsedForCheck(ts, now))
+    }
+
+    assertTrue(
+      com.example.ui.screens.dashboard.shouldMergeChangeAndCheckCards(
+        changedLabel = "منذ 25 ثانية",
+        checkLabel = "منذ 25 ثانية",
+        hasChangedTimestamp = true,
+        hasCheckTimestamp = true,
+      ),
     )
-    assertEquals(
-      "منذ 3ي و 12س",
-      com.example.util.TimeFormatter.formatArabicElapsedForIncrease(now - (84L * 3_600_000L), now),
+    assertFalse(
+      com.example.ui.screens.dashboard.shouldMergeChangeAndCheckCards(
+        changedLabel = "منذ 25 ثانية",
+        checkLabel = "منذ 10 ثوانٍ",
+        hasChangedTimestamp = true,
+        hasCheckTimestamp = true,
+      ),
     )
-    // آخر زيادة أو نقص
-    assertEquals("منذ 45 ثانية", com.example.util.TimeFormatter.formatArabicElapsedForChange(now - 45_000L, now))
-    assertEquals("منذ دقيقة وثانية", com.example.util.TimeFormatter.formatArabicElapsedForChange(now - 61_000L, now))
-    assertEquals("منذ دقيقتين و5 ثوانٍ", com.example.util.TimeFormatter.formatArabicElapsedForChange(now - 125_000L, now))
-    assertEquals("منذ دقيقتين", com.example.util.TimeFormatter.formatArabicElapsedForChange(now - 120_000L, now))
-    assertEquals("منذ 65 دقيقة و10 ثوانٍ", com.example.util.TimeFormatter.formatArabicElapsedForChange(now - (65L * 60_000L + 10_000L), now))
-    // آخر فحص
-    assertEquals("منذ 15 ثانية", com.example.util.TimeFormatter.formatArabicElapsedForCheck(now - 15_000L, now))
-    assertEquals("منذ 12 دقيقة", com.example.util.TimeFormatter.formatArabicElapsedForCheck(now - 12L * 60_000L, now))
-    assertEquals("منذ 125 دقيقة", com.example.util.TimeFormatter.formatArabicElapsedForCheck(now - 125L * 60_000L, now))
+    assertFalse(
+      com.example.ui.screens.dashboard.shouldMergeChangeAndCheckCards(
+        changedLabel = "—",
+        checkLabel = "—",
+        hasChangedTimestamp = false,
+        hasCheckTimestamp = false,
+      ),
+    )
   }
 
   @Test

@@ -160,6 +160,7 @@ internal fun AnalyzedNumberCard(
     onReserve: (() -> Unit)? = null,
     showReserveButton: Boolean = onReserve != null,
     cardTagPrefix: String = "registry",
+    showStatusBadge: Boolean = false,
 ) {
     val palette = VipColors.statusPalette(item.acceptanceStatus)
     val isOled = LocalOledProMode.current
@@ -252,13 +253,32 @@ internal fun AnalyzedNumberCard(
                     }
                 }
 
-                if (isDual || isNewDrop) {
+                if (showStatusBadge || isDual || isNewDrop) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.padding(bottom = 4.dp),
                     ) {
-                        if (isDual) {
+                        if (showStatusBadge) {
+                            val statusText = when (item.acceptanceStatus) {
+                                AcceptanceStatus.ACCEPTED_DUAL -> "مقبول • مرجعي ونمطي معاً"
+                                AcceptanceStatus.ACCEPTED_REFERENCE_ONLY -> "مقبول • مرجعي فقط"
+                                AcceptanceStatus.ACCEPTED_PATTERN_ONLY -> "مقبول • نمطي فقط"
+                                AcceptanceStatus.REJECTED -> "غير مقبول"
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = palette.container,
+                            ) {
+                                Text(
+                                    text = statusText,
+                                    color = palette.content,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        } else if (isDual) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = palette.container,

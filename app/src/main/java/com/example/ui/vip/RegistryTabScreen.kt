@@ -18,14 +18,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -48,6 +52,9 @@ fun RegistryTabScreen(
     newlyArrivedNumbers: Set<String> = emptySet(),
     baselineRunTimestampMs: Long? = null,
     baselineRunTitle: String? = null,
+    isFirstRunAfterIncrease: Boolean = false,
+    allAddedAfterIncreaseNumbers: Set<String> = emptySet(),
+    previousRunHasAllUnique: Boolean = true,
     starredNumbers: Set<String> = emptySet(),
     onToggleStar: (AnalyzedNumber) -> Unit = {},
     onAddAllToVault: (List<AnalyzedNumber>) -> Unit = {},
@@ -110,6 +117,44 @@ fun RegistryTabScreen(
         SpecAnalyzer.groupAcceptedIntoFirstThreeGroups(filteredAccepted)
     }
 
+    val allAddedItems = remember(analysisResult.analyzedNumbers, allAddedAfterIncreaseNumbers) {
+        if (allAddedAfterIncreaseNumbers.isEmpty()) {
+            emptyList()
+        } else {
+            analysisResult.analyzedNumbers
+                .asSequence()
+                .filter { it.number in allAddedAfterIncreaseNumbers }
+                .sortedWith(
+                    compareByDescending<AnalyzedNumber> { it.isAccepted }
+                        .thenBy { it.primaryGroup.ordinal }
+                        .thenBy { it.number },
+                )
+                .toList()
+        }
+    }
+
+    var showAddedAfterSurgeDialog by remember { mutableStateOf(false) }
+
+    if (showAddedAfterSurgeDialog) {
+        AddedAfterSurgeNumbersDialog(
+            items = allAddedItems,
+            baselineRunTimestampMs = baselineRunTimestampMs,
+            baselineRunTitle = baselineRunTitle,
+            previousRunHasAllUnique = previousRunHasAllUnique,
+            starredNumbers = starredNumbers,
+            onToggleStar = onToggleStar,
+            onCopy = { number ->
+                context.copyPlainTextToClipboard(number)
+                onCopied("تم نسخ $number")
+            },
+            onReserveNumber = { number ->
+                showAddedAfterSurgeDialog = false
+                onReserveNumber(number)
+            },
+            onDismiss = { showAddedAfterSurgeDialog = false },
+        )
+    }
+
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
@@ -121,6 +166,42 @@ fun RegistryTabScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (isFirstRunAfterIncrease) {
+                item(key = "registry_show_all_added_after_surge") {
+                    FilledTonalButton(
+                        onClick = { showAddedAfterSurgeDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("registry_show_all_added_after_surge_button"),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = VipColors.GeminiSapphire.copy(alpha = 0.14f),
+                            contentColor = VipColors.GeminiSapphire,
+                        ),
+                        border = BorderStroke(1.dp, VipColors.GeminiSapphire.copy(alpha = 0.45f)),
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        val labelText = if (baselineRunTimestampMs != null) {
+                            "عرض كل الأرقام الزائدة عن الجولة السابقة (${allAddedItems.size})"
+                        } else {
+                            "عرض كل الأرقام الزائدة عن الجولة السابقة"
+                        }
+                        Text(
+                            text = labelText,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
 
             if (filteredAccepted.any { it.number !in starredNumbers }) {
                 item(key = "registry_add_all_to_vault") {
