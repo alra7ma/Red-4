@@ -70,6 +70,9 @@ android {
     localeFilters += listOf("ar", "en")
   }
   packaging {
+    jniLibs {
+      useLegacyPackaging = true
+    }
     resources {
       excludes += setOf(
         "/META-INF/{AL2.0,LGPL2.1}",
@@ -79,6 +82,8 @@ android {
         "META-INF/**/LICENSE*",
         "META-INF/NOTICE*",
         "META-INF/**/NOTICE*",
+        "**/*.kotlin_builtins",
+        "**/*.kotlin_module",
         "kotlin-tooling-metadata.json",
         "DebugProbesKt.bin",
       )

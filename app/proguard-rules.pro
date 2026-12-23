@@ -13,13 +13,14 @@
 }
 
 -keep class com.example.data.web.BackgroundVipJsBridge { *; }
--keepclassmembers class com.example.data.web.BackgroundVipJsBridge { *; }
-
 -keep class com.example.vip.VipNumbersViewModel$WebExtractorJsBridge { *; }
--keepclassmembers class com.example.vip.VipNumbersViewModel$WebExtractorJsBridge { *; }
 
 -keep class * extends androidx.room.RoomDatabase
 -keep @androidx.room.Entity class *
+
+# Flat root package for obfuscated classes and compact source file metadata in Release R8 builds
+-repackageclasses ''
+-renamesourcefileattribute SourceFile
 
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);

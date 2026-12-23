@@ -327,12 +327,21 @@ if [ ! -f debug.keystore ]; then base64 -d debug.keystore.base64 > debug.keystor
 17. **تحذير `DEPRECATION` غير مؤثّر في `PermissionReturnWatcher.kt:114`:** الثابت `ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED` مُشار إليه كـ deprecated على API 36، لكنه يظل مدعوماً ومطلوباً لضمان إرسال `PendingIntent` من الخلفية على Android 14–16 فور تفعيل إذن العرض فوق التطبيقات.
 
 18. **حجم ملف APK والتعبئة التزايدية (`app-debug.apk`) + `ui-test-manifest`:** لوحظ سابقاً أن التعبئة التزايدية لـ Gradle تركت فراغ حشو غير مضغوط بحجم ~`4.4 MB` قبل `classes.dex`؛ بعد إعادة حزم `app-debug.apk` انخفض الحجم الفعلي من **`8.9 MB`** إلى **`4.65 MB` (`~4.7 MB`)** بانخفاض **`47.5%`**. كما تبقى مكتبة `androidx.compose.ui:ui-test-manifest` ضمن `debugImplementation` لأن اختبارات Compose تحت Robolectric تعتمد على `ComponentActivity` داخل الـ Manifest المدمج لنسخة `debug`.
+19. **ضغط المكتبات الأصلية (`useLegacyPackaging = true`) ونسخة `Release`:** تم تفعيل ضغط ملفات `.so` داخل APK مع الإبقاء على جميع المعماريات الأربع (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`) لتوفير `~33 KB` من حجم التحميل مقابل زيادة `~60 KB` فقط على الجهاز بعد التثبيت. كما أن الفارق الأكبر في الحجم بين `app-debug.apk` (**`4.700 MB`**) ونسخة `Release` (**`1.819 MB`** قبل التوقيع) ناتج عن تعطيل تحسينات وإخفاء R8 تلقائياً عند `isDebuggable = true`. لبناء `app-release.apk` موقّع، يجب توفير `my-upload-key.jks` ومتغيرات `STORE_PASSWORD` و`KEY_PASSWORD`.
 
 ---
 
 ## 8. سجل التغييرات التفصيلي (Changelog)
 
 ### 2026-12-23
+- **تحسين وتقليل حجم ملف APK دون أي تغيير بصري أو وظيفي (`app/build.gradle.kts`، `app/proguard-rules.pro`، `AppIcons.kt`، صور `res/drawable` و`res/mipmap-*`):**
+  - تحويل جميع صور PNG الـ 11 (`ic_launcher_vodafone_badge.png` وأيقونات `mipmap-*`) إلى **Lossless WebP** (`AE = 0` — تطابق بكسلي تام 100%) مع تقليص حجم الصور المصدرية من `216,530` إلى `137,546` بايت (`-36.5%`).
+  - استبعاد بيانات Kotlin الوصفية غير المطلوبة أثناء التشغيل (`**/*.kotlin_builtins` و`**/*.kotlin_module`) من `packaging.resources.excludes` مع الإبقاء على `META-INF/services/*` الخاصة بـ `kotlinx.coroutines`.
+  - تفعيل `packaging.jniLibs.useLegacyPackaging = true` لضغط ملفات `.so` داخل الـ APK مع الإبقاء على المعماريات الأربع كافة (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`).
+  - تنظيف قواعد `app/proguard-rules.pro` (إزالة التكرار الزائد وإضافة `-repackageclasses ''` و`-renamesourcefileattribute SourceFile`) مع الحفاظ على جميع قواعد `JavascriptInterface` و`RoomDatabase` و`@Entity`.
+  - حذف أيقونة `AppIcons.Filled.Timer` غير المستخدمة من `AppIcons.kt`.
+  - **النتائج المقاسة:** انخفض `app-debug.apk` من **`5,123,412`** إلى **`4,927,973` بايت** (`-190.9 KB` / `-3.81%`)، وانخفضت حزمة `Release` غير الموقّعة من **`2,018,191`** إلى **`1,907,825` بايت** (`-107.8 KB` / `-5.47%`؛ أي **`-62.8%`** مقارنةً بـ `app-debug.apk` الأصلي).
+  - نجاح جميع الاختبارات (`124` اختباراً، `0` فشل) و`apksigner verify` و`zipalign -c 4` لملف `app-debug.apk` والتحقق من احتفاظ R8 بكل مكونات `JS Bridge` و`Room` والخدمات والويدجت.
 - **إصلاح خطأ ترجمة في `VipNumbersViewModel.kt` عند الاستيراد:**
   - نقل استدعاء `autoLoadLatestArchivedRunIfNeeded(activeSourceAfterUpdate)` وحساب `activeSourceAfterUpdate` إلى خارج كتلة `_uiState.update { ... }` في كتلة `init` بحيث تُرجع اللامبدا كائن `VipNumbersUiState` المطلوب بدلاً من `Unit`، ثم التحقق من نجاح `compile_applet` و`./gradlew :app:testDebugUnitTest`.
 - **إضافة فترات فحص جديدة (30 د لريد، و3 س و12 س لفليكس) + العرض التلقائي لآخر جولة فرز محفوظة (`MonitorModels.kt` و`SettingsMonitoringSection.kt` و`VipNumbersViewModel.kt` و`SniperAndBackupTest.kt` و`ChartAndLifecycleFeaturesTest.kt`):**
