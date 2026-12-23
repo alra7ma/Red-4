@@ -635,4 +635,22 @@ class ExampleUnitTest {
     assertTrue(shouldStartManualReserve(hasMatchingLine = true, noNumbers = false, counterValue = 1))
     assertTrue(shouldStartManualReserve(hasMatchingLine = true, noNumbers = false, counterValue = -1))
   }
+
+  @Test
+  fun ensureWebViewCacheDirs_createsNestedDirsAndRecoversFromBlockingFile() {
+    val root = kotlin.io.path.createTempDirectory("webview_cache_test").toFile()
+    try {
+      val blockingFile = java.io.File(root, "WebView/Default/HTTP Cache/Code Cache/js")
+      blockingFile.parentFile?.mkdirs()
+      blockingFile.writeText("corrupt")
+
+      val ready = com.example.data.web.ensureWebViewCacheDirs(root)
+      assertTrue(ready)
+      assertTrue(java.io.File(root, "WebView/Default/HTTP Cache/Code Cache/js").isDirectory)
+      assertTrue(java.io.File(root, "WebView/Default/HTTP Cache/Code Cache/wasm").isDirectory)
+      assertTrue(java.io.File(root, "WebView/Default/HTTP Cache/Cache_Data").isDirectory)
+    } finally {
+      root.deleteRecursively()
+    }
+  }
 }

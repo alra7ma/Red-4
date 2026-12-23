@@ -76,6 +76,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.web.WebResourceBlocker
 import com.example.data.web.disposeSafely
+import com.example.data.web.ensureWebViewCacheDirs
 import com.example.model.MonitorTarget
 import com.example.vip.AnalyzedNumber
 import com.example.vip.VipNumbersViewModel
@@ -118,6 +119,7 @@ fun VipNumbersOverlay(
     }
 
     val backgroundWebView = remember(context, webViewGeneration) {
+        ensureWebViewCacheDirs(context)
         WebView(context).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,

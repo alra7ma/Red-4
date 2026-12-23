@@ -1,9 +1,57 @@
 package com.example.data.web
 
+import android.content.Context
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import java.io.File
+
+private val WEBVIEW_CACHE_SUBPATHS = listOf(
+    "WebView/Default/HTTP Cache/Code Cache/js",
+    "WebView/Default/HTTP Cache/Code Cache/wasm",
+    "WebView/Default/HTTP Cache/Cache_Data",
+)
+
+private val cacheDirLock = Any()
+
+/**
+ * Ensures Chromium's nested SimpleCache directories exist under [cacheDir] before
+ * a [WebView] initializes so `simple_backend_impl` does not fail creating
+ * `Code Cache/js` when parent directories are missing or temporarily cleared.
+ */
+fun ensureWebViewCacheDirs(cacheDir: File?): Boolean {
+    if (cacheDir == null) return false
+    return synchronized(cacheDirLock) {
+        runCatching {
+            if (!cacheDir.exists()) {
+                cacheDir.mkdirs()
+            }
+            var allReady = true
+            for (subPath in WEBVIEW_CACHE_SUBPATHS) {
+                val target = File(cacheDir, subPath)
+                if (target.isDirectory) continue
+                // Clear any unexpected regular file occupying a directory segment.
+                var cursor: File? = target
+                while (cursor != null && cursor != cacheDir) {
+                    if (cursor.exists() && !cursor.isDirectory) {
+                        cursor.delete()
+                    }
+                    cursor = cursor.parentFile
+                }
+                if (!target.mkdirs() && !target.isDirectory) {
+                    allReady = false
+                }
+            }
+            allReady
+        }.getOrDefault(false)
+    }
+}
+
+fun ensureWebViewCacheDirs(context: Context): Boolean =
+    runCatching {
+        ensureWebViewCacheDirs(context.applicationContext.cacheDir)
+    }.getOrDefault(false)
 
 /**
  * Replacement WebViewClient installed during teardown so that any late

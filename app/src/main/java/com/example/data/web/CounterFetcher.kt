@@ -419,6 +419,7 @@ class WebViewCounterFetcher(private val context: Context) : CounterFetcher {
             return existing
         }
 
+        ensureWebViewCacheDirs(context)
         return WebView(context.applicationContext).apply {
             measure(
                 View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),

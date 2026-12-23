@@ -9,6 +9,7 @@ import com.example.data.MonitorRepository
 import com.example.data.local.AppDatabase
 import com.example.data.local.SettingsDataStore
 import com.example.data.web.WebViewCounterFetcher
+import com.example.data.web.ensureWebViewCacheDirs
 import com.example.notifications.NotificationHelper
 import com.example.service.FloatingCounterOverlayService
 import com.example.service.MonitorQuickTileService
@@ -277,6 +278,7 @@ class RedCounterApp : Application() {
         container = AppContainer(this)
 
         appScope.launch {
+            ensureWebViewCacheDirs(this@RedCounterApp)
             attemptAutoRestoreOnLaunch()
             val prefs = container.repository.preferencesFlow.first()
             container.notificationHelper.createChannels(prefs.alertToneUri)

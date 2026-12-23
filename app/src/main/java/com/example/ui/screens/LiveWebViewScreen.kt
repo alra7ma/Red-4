@@ -70,6 +70,7 @@ import com.example.data.web.VodafoneReserveScript
 import com.example.data.web.WebResourceBlocker
 import com.example.data.web.WebViewThemeScript
 import com.example.data.web.disposeSafely
+import com.example.data.web.ensureWebViewCacheDirs
 import com.example.data.web.WebViewThemeSpec
 import com.example.model.MonitorPreset
 import com.example.ui.theme.LocalIsDarkTheme
@@ -190,6 +191,7 @@ fun LiveWebViewScreen(
     }
 
     val webView = remember(context, webViewGeneration) {
+        ensureWebViewCacheDirs(context)
         WebView(context).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
