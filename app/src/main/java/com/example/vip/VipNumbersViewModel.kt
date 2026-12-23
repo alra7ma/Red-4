@@ -741,7 +741,7 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
         val clamped = percent.coerceIn(0, 100)
         updatePageLoadPercent(clamped)
         if (pendingAutoStartAfterPageLoad &&
-            clamped >= 95 &&
+            clamped >= 85 &&
             currentUrl != null &&
             currentUrl != "about:blank" &&
             currentUrl.startsWith("https://")
@@ -758,13 +758,13 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
             state.copy(
                 progress = state.progress.copy(
                     isRunning = true,
-                    statusText = "سيبدأ الفرز تلقائياً بعد ثانية…",
+                    statusText = "جاري بدء الفرز الصاروخي…",
                     errorText = null,
                 )
             )
         }
         autoStartDelayJob = viewModelScope.launch {
-            delay(1_000L)
+            delay(150L)
             if (!userStoppedManually && activeWebView != null) {
                 startBatchScrollExtraction(allowEarlyDomStart = true, isAutoTrigger = true)
             }
@@ -893,7 +893,7 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
             }
             return
         }
-        val minReadyPercent = if (allowEarlyDomStart) 95 else 99
+        val minReadyPercent = if (allowEarlyDomStart) 85 else 99
         if (_uiState.value.pageLoadPercent in 1 until minReadyPercent) {
             pendingAutoStartAfterPageLoad = true
             _uiState.update {
@@ -937,7 +937,7 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
                 VipBatchScrollScript.buildBatch28ScrollJs(
                     targetCount = targetSnapshot,
                     liteMode = true,
-                    preScrollDelayMs = if (isAutoTrigger) 0L else 400L,
+                    preScrollDelayMs = 0L,
                 ),
                 null,
             )
@@ -1062,11 +1062,16 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
             }
+            var lastTelemetryEmitMs = 0L
             val result = withContext(Dispatchers.Default) {
                 SpecAnalyzer.analyzeHtmlFast(
                     rawHtml = html,
                     includeExtendedPartitions = isFlexVipSource(normalizedSource),
                 ) { telemetry ->
+                    val nowMs = System.currentTimeMillis()
+                    val isTerminal = telemetry.analyzedCount >= telemetry.totalCount
+                    if (!isTerminal && nowMs - lastTelemetryEmitMs < 75L) return@analyzeHtmlFast
+                    lastTelemetryEmitMs = nowMs
                     if (normalizeVipSourceUrl(_uiState.value.targetUrl) == normalizedSource) {
                         _uiState.update { state ->
                             if (state.analysisTelemetry.analyzedCount == telemetry.analyzedCount &&

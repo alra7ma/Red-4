@@ -7,10 +7,6 @@ object HtmlParagraphExtractor {
         pattern = "<(script|style|noscript|template)\\b[^>]*>[\\s\\S]*?</\\1>",
         options = setOf(RegexOption.IGNORE_CASE),
     )
-    private val PARAGRAPH_REGEX = Regex(
-        pattern = "<p\\b[^>]*>([\\s\\S]*?)</p>",
-        options = setOf(RegexOption.IGNORE_CASE),
-    )
     private val BR_REGEX = Regex("(?i)<br\\s*/?>")
     private val INNER_TAG_REGEX = Regex("<[^>]+>")
     private val DECIMAL_ENTITY_REGEX = Regex("&#(\\d+);")
@@ -43,26 +39,68 @@ object HtmlParagraphExtractor {
             }
         }
 
-        val rawOccurrences = mutableListOf<NumberOccurrence>()
-        val uniqueSet = LinkedHashSet<String>()
-        val firstIndexMap = LinkedHashMap<String, Int>()
-        val matchedRecords = mutableListOf<MatchedParagraphRecord>()
+        val estCapacity = (sanitizedHtml.length / 20).coerceIn(16, 4096)
+        val rawOccurrences = ArrayList<NumberOccurrence>(estCapacity)
+        val uniqueSet = LinkedHashSet<String>(estCapacity)
+        val firstIndexMap = LinkedHashMap<String, Int>(estCapacity)
+        val matchedRecords = ArrayList<MatchedParagraphRecord>(minOf(estCapacity, 400))
 
         var paragraphCount = 0
-        PARAGRAPH_REGEX.findAll(sanitizedHtml).forEach { pMatch ->
+        var searchPos = 0
+        val htmlLen = sanitizedHtml.length
+        while (searchPos < htmlLen) {
+            val openIdx = findOpenPTag(sanitizedHtml, searchPos)
+            if (openIdx < 0) break
+            val contentStart = sanitizedHtml.indexOf('>', openIdx + 2)
+            if (contentStart < 0) break
+            val closeIdx = findClosePTag(sanitizedHtml, contentStart + 1)
+            if (closeIdx < 0) break
+            searchPos = closeIdx + 4
+
             paragraphCount++
-            val innerRaw = pMatch.groupValues[1]
-            if (!innerRaw.contains("010") && !innerRaw.contains("01")) return@forEach
+            val innerStart = contentStart + 1
+            val innerLen = closeIdx - innerStart
+            if (innerLen < 11) continue
+
+            // Ultra-fast zero-regex path for compact <p>010xxxxxxxx</p> emitted by VipBatchScrollScript
+            if (innerLen == 11 && isExact010Digits(sanitizedHtml, innerStart)) {
+                val num = sanitizedHtml.substring(innerStart, closeIdx)
+                val occurrenceIdx = rawOccurrences.size
+                rawOccurrences += NumberOccurrence(
+                    rawFormatted = num,
+                    number = num,
+                    paragraphIndex = paragraphCount,
+                    occurrenceIndex = occurrenceIdx,
+                )
+                if (uniqueSet.add(num)) {
+                    firstIndexMap[num] = occurrenceIdx
+                }
+                if (matchedRecords.size < 400) {
+                    matchedRecords += MatchedParagraphRecord(
+                        paragraphIndex = paragraphCount,
+                        cleanText = num,
+                        extractedNumbers = listOf(num),
+                    )
+                }
+                continue
+            }
+
+            val innerRaw = sanitizedHtml.substring(innerStart, closeIdx)
+            if (!innerRaw.contains("010") && !innerRaw.contains("01")) continue
 
             val cleanText = cleanParagraphInnerHtml(innerRaw)
-            if (cleanText.isBlank() || !cleanText.contains("010")) return@forEach
+            if (cleanText.length < 11 || !cleanText.contains("010")) continue
 
-            val numbersInParagraph = mutableListOf<String>()
+            val numbersInParagraph = ArrayList<String>(2)
             CANDIDATE_NUMBER_REGEX.findAll(cleanText).forEach { numMatch ->
                 val rawFormatted = numMatch.value.trim()
-                val digitsOnly = buildString(11) {
-                    for (ch in rawFormatted) {
-                        if (ch in '0'..'9') append(ch)
+                val digitsOnly = if (rawFormatted.length == 11 && isExact010Digits(rawFormatted, 0)) {
+                    rawFormatted
+                } else {
+                    buildString(11) {
+                        for (ch in rawFormatted) {
+                            if (ch in '0'..'9') append(ch)
+                        }
                     }
                 }
                 if (digitsOnly.length == 11 && digitsOnly.startsWith("010")) {
@@ -98,6 +136,49 @@ object HtmlParagraphExtractor {
         )
     }
 
+    private fun isExact010Digits(text: String, start: Int): Boolean {
+        if (start + 11 > text.length) return false
+        if (text[start] != '0' || text[start + 1] != '1' || text[start + 2] != '0') return false
+        for (i in 3 until 11) {
+            val ch = text[start + i]
+            if (ch < '0' || ch > '9') return false
+        }
+        return true
+    }
+
+    private fun findOpenPTag(html: String, fromIndex: Int): Int {
+        var idx = fromIndex
+        val len = html.length
+        while (idx + 2 < len) {
+            val lt = html.indexOf('<', idx)
+            if (lt < 0 || lt + 2 >= len) return -1
+            val c1 = html[lt + 1]
+            if (c1 == 'p' || c1 == 'P') {
+                val c2 = html[lt + 2]
+                if (c2 == '>' || c2 == ' ' || c2 == '\n' || c2 == '\r' || c2 == '\t' || c2 == '/') {
+                    return lt
+                }
+            }
+            idx = lt + 1
+        }
+        return -1
+    }
+
+    private fun findClosePTag(html: String, fromIndex: Int): Int {
+        var idx = fromIndex
+        val len = html.length
+        while (idx + 3 < len) {
+            val lt = html.indexOf("</", idx)
+            if (lt < 0 || lt + 3 >= len) return -1
+            val c2 = html[lt + 2]
+            if ((c2 == 'p' || c2 == 'P') && html[lt + 3] == '>') {
+                return lt
+            }
+            idx = lt + 2
+        }
+        return -1
+    }
+
     internal fun cleanParagraphInnerHtml(innerHtml: String): String {
         val withoutTags = if (innerHtml.contains('<')) {
             innerHtml
@@ -111,10 +192,17 @@ object HtmlParagraphExtractor {
         } else {
             withoutTags
         }
-        return decoded
-            .replace(INVISIBLE_CHARS_REGEX, "")
-            .replace(COLLAPSE_SPACE_REGEX, " ")
-            .trim()
+        val noInvisible = if (INVISIBLE_CHARS_REGEX.containsMatchIn(decoded)) {
+            decoded.replace(INVISIBLE_CHARS_REGEX, "")
+        } else {
+            decoded
+        }
+        val trimmed = noInvisible.trim()
+        return if (trimmed.contains("  ") || trimmed.contains('\n') || trimmed.contains('\t')) {
+            trimmed.replace(COLLAPSE_SPACE_REGEX, " ")
+        } else {
+            trimmed
+        }
     }
 
     internal fun decodeHtmlEntities(input: String): String {

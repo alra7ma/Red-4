@@ -60,8 +60,8 @@ object SpecAnalyzer {
             return@coroutineScope res
         }
 
-        val workerCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
-        val microBatchSize = (total / (workerCount * 4)).coerceIn(24, 120)
+        val workerCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
+        val microBatchSize = (total / (workerCount * 4)).coerceIn(32, 160)
         val completed = java.util.concurrent.atomic.AtomicInteger(0)
         val chunks = unique.chunked(microBatchSize)
         val workerBuckets = List(workerCount) { mutableListOf<List<String>>() }
@@ -169,10 +169,10 @@ object SpecAnalyzer {
         includeMarkdown: Boolean = true,
     ): VipAnalysisResult {
         // Section 8: Group 4 applies strictly to ACCEPTED unique numbers (Groups 1–3 combined)
-        val acceptedUniqueNumbers = baseAnalyzed.asSequence()
-            .filter { it.isAccepted }
-            .map { it.number }
-            .toList()
+        val acceptedUniqueNumbers = ArrayList<String>(baseAnalyzed.size)
+        for (item in baseAnalyzed) {
+            if (item.isAccepted) acceptedUniqueNumbers.add(item.number)
+        }
 
         val (chains, pairs, step10) = computeGroup4Relations(acceptedUniqueNumbers)
 
@@ -433,9 +433,9 @@ object SpecAnalyzer {
     ): Triple<List<ReferencePartition>, List<ReferencePartition>, List<ReferencePartition>> {
         if (number.length != 11) return Triple(emptyList(), emptyList(), emptyList())
 
-        val p3 = ArrayList<ReferencePartition>(4)
-        val p4 = ArrayList<ReferencePartition>(8)
-        val p5 = ArrayList<ReferencePartition>(16)
+        var p3: ArrayList<ReferencePartition>? = null
+        var p4: ArrayList<ReferencePartition>? = null
+        var p5: ArrayList<ReferencePartition>? = null
         val path = arrayOfNulls<ReferenceUnit>(5)
         val digitTable = ReferenceRepository.unitsByDigitArray
 
@@ -444,9 +444,18 @@ object SpecAnalyzer {
             if (remainingChars == 0) {
                 val units = List(depth) { idx -> path[idx] ?: return }
                 when (depth) {
-                    3 -> p3.add(ReferencePartition(3, units))
-                    4 -> p4.add(ReferencePartition(4, units))
-                    5 -> p5.add(ReferencePartition(5, units))
+                    3 -> {
+                        val list = p3 ?: ArrayList<ReferencePartition>(2).also { p3 = it }
+                        list.add(ReferencePartition(3, units))
+                    }
+                    4 -> {
+                        val list = p4 ?: ArrayList<ReferencePartition>(4).also { p4 = it }
+                        list.add(ReferencePartition(4, units))
+                    }
+                    5 -> {
+                        val list = p5 ?: ArrayList<ReferencePartition>(8).also { p5 = it }
+                        list.add(ReferencePartition(5, units))
+                    }
                 }
                 return
             }
@@ -470,10 +479,10 @@ object SpecAnalyzer {
         }
 
         dfs(0, 0)
-        if (p3.size > 1) p3.sortWith(PARTITION_COMPARATOR)
-        if (p4.size > 1) p4.sortWith(PARTITION_COMPARATOR)
-        if (p5.size > 1) p5.sortWith(PARTITION_COMPARATOR)
-        return Triple(p3, p4, p5)
+        val out3 = p3?.also { if (it.size > 1) it.sortWith(PARTITION_COMPARATOR) } ?: emptyList()
+        val out4 = p4?.also { if (it.size > 1) it.sortWith(PARTITION_COMPARATOR) } ?: emptyList()
+        val out5 = p5?.also { if (it.size > 1) it.sortWith(PARTITION_COMPARATOR) } ?: emptyList()
+        return Triple(out3, out4, out5)
     }
 
     internal fun findExtendedPartitions(
@@ -535,36 +544,36 @@ object SpecAnalyzer {
 
     internal fun matchPatterns(s: String): List<PatternId> {
         if (s.length != 11 || s[0] != '0' || s[1] != '1' || s[2] != '0') return emptyList()
-        val matched = ArrayList<PatternId>(3)
+        var matched: ArrayList<PatternId>? = null
 
         // Pattern 1: 010000ABCDE
         if (s[3] == '0' && s[4] == '0' && s[5] == '0') {
-            matched += PatternId.PATTERN_1
+            (matched ?: ArrayList<PatternId>(2).also { matched = it }).add(PatternId.PATTERN_1)
         }
 
         // Pattern 2: 010ABCDABCD
         if (s[3] == s[7] && s[4] == s[8] && s[5] == s[9] && s[6] == s[10]) {
-            matched += PatternId.PATTERN_2
+            (matched ?: ArrayList<PatternId>(2).also { matched = it }).add(PatternId.PATTERN_2)
         }
 
         // Pattern 3: 010ABABCDCD
         if (s[3] == s[5] && s[4] == s[6] && s[7] == s[9] && s[8] == s[10]) {
-            matched += PatternId.PATTERN_3
+            (matched ?: ArrayList<PatternId>(2).also { matched = it }).add(PatternId.PATTERN_3)
         }
 
         // Pattern 4: 010AABBCCDD
         if (s[3] == s[4] && s[5] == s[6] && s[7] == s[8] && s[9] == s[10]) {
-            matched += PatternId.PATTERN_4
+            (matched ?: ArrayList<PatternId>(2).also { matched = it }).add(PatternId.PATTERN_4)
         }
 
         // Pattern 5: 010ABCDDCBA
         if (s[3] == s[10] && s[4] == s[9] && s[5] == s[8] && s[6] == s[7]) {
-            matched += PatternId.PATTERN_5
+            (matched ?: ArrayList<PatternId>(2).also { matched = it }).add(PatternId.PATTERN_5)
         }
 
         // Pattern 6: 010ABCBA010
         if (s[8] == '0' && s[9] == '1' && s[10] == '0' && s[3] == s[7] && s[4] == s[6]) {
-            matched += PatternId.PATTERN_6
+            (matched ?: ArrayList<PatternId>(2).also { matched = it }).add(PatternId.PATTERN_6)
         }
 
         // Pattern 7: Ascending tail — last 4 digits in 0123..6789 (which covers last 5 in 01234..56789)
@@ -572,10 +581,10 @@ object SpecAnalyzer {
             s[8].code + 1 == s[9].code &&
             s[9].code + 1 == s[10].code
         ) {
-            matched += PatternId.PATTERN_7
+            (matched ?: ArrayList<PatternId>(2).also { matched = it }).add(PatternId.PATTERN_7)
         }
 
-        return matched
+        return matched ?: emptyList()
     }
 
     internal fun computeGroup4Relations(

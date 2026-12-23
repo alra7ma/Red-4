@@ -235,6 +235,7 @@ object VodafoneReserveScript {
         attemptNonce: Long = 0L,
         postCardClickDelayMs: Long = POST_CARD_CLICK_DELAY_MS,
         resumeStage: String = STAGE_START,
+        preferredMyselfStrategy: String? = null,
     ): String {
         val digits = phoneNumber.filter { it.isDigit() }
         val short9Digits = if (digits.length == 11 && digits.startsWith("01")) digits.substring(2) else digits
@@ -244,6 +245,7 @@ object VodafoneReserveScript {
         val escapedShort8Digits = JSONObject.quote(short8Digits)
         val attemptKey = JSONObject.quote("${digits}_$attemptNonce")
         val escapedResumeStage = JSONObject.quote(resumeStage)
+        val escapedPreferredStrategy = JSONObject.quote(preferredMyselfStrategy.orEmpty().trim().uppercase())
         val delayMs = postCardClickDelayMs.coerceAtLeast(0L)
 
         return """
@@ -253,6 +255,7 @@ object VodafoneReserveScript {
             var short8 = $escapedShort8Digits;
             var attemptKey = $attemptKey;
             var resumeStage = $escapedResumeStage;
+            var preferredStrategy = $escapedPreferredStrategy;
             var requiredDelayMs = $delayMs;
 
             if (!fullNum) {
@@ -288,11 +291,16 @@ object VodafoneReserveScript {
                     myselfClickedAt: 0,
                     myselfClicks: 0,
                     keyboardTried: false,
+                    reactTried: false,
+                    pointerTried: false,
+                    realTapSent: false,
                     scrollDownCount: 0,
                     bottomBtnRetries: 0,
                     planBtnRetries: 0,
                     lineCardRetries: 0,
-                    myselfSelected: false
+                    myselfSelected: false,
+                    lastStrategy: "",
+                    triedStrategies: []
                 };
             }
             var state = window.__vfReserveStates[attemptKey];
@@ -392,15 +400,39 @@ object VodafoneReserveScript {
                 return false;
             }
 
+            function recordStrategy(name) {
+                if (!name) return;
+                state.lastStrategy = name;
+                if (state.triedStrategies.indexOf(name) === -1) {
+                    state.triedStrategies.push(name);
+                }
+            }
+
             function getViewportTapPoint(el) {
                 if (!el) return null;
                 try {
                     var rect = el.getBoundingClientRect();
-                    var vw = window.innerWidth || document.documentElement.clientWidth || 0;
-                    var vh = window.innerHeight || document.documentElement.clientHeight || 0;
-                    if (vw <= 0 || vh <= 0 || rect.width <= 0 || rect.height <= 0) return null;
+                    if (rect.width <= 0 || rect.height <= 0) return null;
                     var cx = rect.left + rect.width / 2;
                     var cy = rect.top + rect.height / 2;
+                    // Accumulate offsets if element lives inside same-origin iframe(s)
+                    var curWin = el.ownerDocument ? el.ownerDocument.defaultView : window;
+                    for (var f = 0; curWin && curWin !== window && f < 4; f++) {
+                        var fe = curWin.frameElement;
+                        if (!fe) break;
+                        var fr = fe.getBoundingClientRect();
+                        cx += fr.left;
+                        cy += fr.top;
+                        curWin = fe.ownerDocument ? fe.ownerDocument.defaultView : null;
+                    }
+                    var vv = window.visualViewport;
+                    var vw = (vv && vv.width > 0) ? vv.width : (window.innerWidth || document.documentElement.clientWidth || 0);
+                    var vh = (vv && vv.height > 0) ? vv.height : (window.innerHeight || document.documentElement.clientHeight || 0);
+                    if (vv) {
+                        cx -= (vv.offsetLeft || 0);
+                        cy -= (vv.offsetTop || 0);
+                    }
+                    if (vw <= 0 || vh <= 0) return null;
                     if (cx < 0 || cx > vw || cy < 0 || cy > vh) return null;
                     return {
                         x: Math.round(cx),
@@ -425,6 +457,8 @@ object VodafoneReserveScript {
                     myselfSelected: state.myselfSelected,
                     remainingMs: remainingMs || 0,
                     detail: detail || "",
+                    strategyUsed: state.lastStrategy || "",
+                    triedStrategies: state.triedStrategies.join(","),
                     needsRealTap: !!tapPoint,
                     tapX: tapPoint ? tapPoint.x : -1,
                     tapY: tapPoint ? tapPoint.y : -1,
@@ -639,12 +673,68 @@ object VodafoneReserveScript {
                 input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, composed: true }));
             }
 
+            function invokeReactPropsHandler(el, handlerName) {
+                if (!el) return false;
+                var cur = el;
+                for (var d = 0; cur && d < 3; d++) {
+                    try {
+                        var keys = Object.keys(cur);
+                        for (var k = 0; k < keys.length; k++) {
+                            var key = keys[k];
+                            if (key.indexOf("__reactProps$") === 0 || key.indexOf("__reactEventHandlers$") === 0) {
+                                var props = cur[key];
+                                if (props && typeof props[handlerName] === "function") {
+                                    props[handlerName]({
+                                        target: el,
+                                        currentTarget: cur,
+                                        bubbles: true,
+                                        cancelable: true,
+                                        defaultPrevented: false,
+                                        preventDefault: function() { this.defaultPrevented = true; },
+                                        stopPropagation: function() {},
+                                        persist: function() {},
+                                        nativeEvent: { target: el, isTrusted: true }
+                                    });
+                                    return true;
+                                }
+                            }
+                        }
+                    } catch (e) {}
+                    cur = cur.parentElement;
+                }
+                return false;
+            }
+
+            function dispatchPointerMouseClick(el) {
+                if (!el) return false;
+                try {
+                    var r = el.getBoundingClientRect();
+                    var cx = r.left + r.width / 2;
+                    var cy = r.top + r.height / 2;
+                    var opts = { bubbles: true, cancelable: true, composed: true, view: window, clientX: cx, clientY: cy, button: 0, buttons: 1 };
+                    if (typeof PointerEvent === "function") {
+                        el.dispatchEvent(new PointerEvent("pointerdown", opts));
+                    }
+                    el.dispatchEvent(new MouseEvent("mousedown", opts));
+                    var upOpts = { bubbles: true, cancelable: true, composed: true, view: window, clientX: cx, clientY: cy, button: 0, buttons: 0 };
+                    if (typeof PointerEvent === "function") {
+                        el.dispatchEvent(new PointerEvent("pointerup", upOpts));
+                    }
+                    el.dispatchEvent(new MouseEvent("mouseup", upOpts));
+                    el.dispatchEvent(new MouseEvent("click", upOpts));
+                    return true;
+                } catch (e) {
+                    return dispatchSimpleClick(el);
+                }
+            }
+
             function selectNativeOption(selectEl) {
                 if (!selectEl || !selectEl.options) return { found: false, alreadySelected: false, applied: false };
                 var opts = selectEl.options;
                 for (var oi = 0; oi < opts.length; oi++) {
                     var opt = opts[oi];
-                    var optLabel = opt.text || opt.label || opt.textContent || "";
+                    var optLabel = opt.text || opt.label || opt.textContent ||
+                        (opt.getAttribute ? (opt.getAttribute("aria-label") || opt.getAttribute("title") || "") : "");
                     var optDataVal = opt.getAttribute ? (opt.getAttribute("data-value") || "") : "";
                     if (isMyselfOptionText(optLabel) || isMyselfOptionValue(opt.value) || isMyselfOptionValue(optDataVal)) {
                         if (selectEl.selectedIndex === oi && opt.selected) {
@@ -662,11 +752,28 @@ object VodafoneReserveScript {
                         }
                         selectEl.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
                         selectEl.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+                        invokeReactPropsHandler(selectEl, "onChange");
                         selectEl.dispatchEvent(new Event("blur", { bubbles: true, composed: true }));
                         return { found: true, alreadySelected: false, applied: true };
                     }
                 }
                 return { found: false, alreadySelected: false, applied: false };
+            }
+
+            function findLabelForElement(el) {
+                if (!el || !el.id) return null;
+                try {
+                    var root = (typeof el.getRootNode === "function") ? el.getRootNode() : document;
+                    if (root && root.querySelector) {
+                        var local = root.querySelector("label[for='" + el.id + "']");
+                        if (local) return local;
+                    }
+                } catch (e) {}
+                try {
+                    return document.querySelector("label[for='" + el.id + "']");
+                } catch (e) {
+                    return null;
+                }
             }
 
             function dispatchKey(el, key, code, keyCode) {
@@ -1020,40 +1127,51 @@ object VodafoneReserveScript {
             function findCustomDropdownUnderLabel(labelEl, cardEl) {
                 var labelRect = labelEl ? labelEl.getBoundingClientRect() : null;
                 var scope = cardEl || document;
-                var nodes = queryAllDeep("button, [role='combobox'], [role='listbox'], [role='button'], [aria-haspopup], input, a, div, span, p, label", scope);
+                var nodes = queryAllDeep("button, [role='combobox'], [role='listbox'], [role='button'], [aria-haspopup], [aria-controls], [aria-owns], mat-select, ng-select, p-dropdown, vf-dropdown, vf-select, input, a, div, span, p, label", scope);
                 var best = null;
                 var bestScore = -1e9;
 
                 for (var i = 0; i < nodes.length; i++) {
                     var el = nodes[i];
                     if (el === labelEl || (labelEl && labelEl.contains(el))) continue;
-                    if (el.children.length > 5 || !isVisible(el) || isDisabled(el, true)) continue;
-                    if (el.tagName === "INPUT" && el.readOnly !== true && (el.type === "text" || el.type === "tel" || el.type === "number")) {
+                    var elTag = el.tagName || "";
+                    var elRole = (el.getAttribute("role") || "").toLowerCase();
+                    if (elTag === "LABEL" || elTag === "LI" ||
+                        elRole === "radio" || elRole === "option" || elRole === "menuitem" || elRole === "tab" ||
+                        (elTag === "INPUT" && (el.type === "radio" || el.type === "checkbox"))) {
                         continue;
                     }
-                    var raw = norm(el.tagName === "INPUT" ? (el.value || el.placeholder || "") : (el.textContent || el.innerText || ""));
+                    if (el.children.length > 6 || !isVisible(el) || isDisabled(el, true)) continue;
+                    if (elTag === "INPUT" && el.readOnly !== true && (el.type === "text" || el.type === "tel" || el.type === "number")) {
+                        continue;
+                    }
+                    var raw = norm(elTag === "INPUT" ? (el.value || el.placeholder || "") : (el.textContent || el.innerText || ""));
                     var normText = normArabic(raw);
                     if (isBuyingForWhoText(raw) || isChooseLineText(raw) || isChoosePlanText(raw)) continue;
                     if (normText === "اضف" || normText === "تغيير" || normText === "تعديل") continue;
 
                     var rect = el.getBoundingClientRect();
                     if (labelRect) {
-                        var isBelow = rect.top >= labelRect.top - 10 && rect.top <= labelRect.bottom + 200;
+                        var isBelow = rect.top >= labelRect.top - 10 && rect.top <= labelRect.bottom + 240;
                         if (!isBelow && !cardEl) continue;
                     }
 
                     var isPlaceholder = isSelectPlaceholderText(raw);
-                    var isAlreadyMyself = isMyselfOptionText(raw);
-                    var role = (el.getAttribute("role") || "").toLowerCase();
-                    var cls = typeof el.className === "string" ? el.className : "";
-                    var isControl = el.tagName === "BUTTON" || role === "combobox" || el.hasAttribute("aria-haspopup") || /\b(select|dropdown|picker)\b/i.test(cls);
+                    var isControl = elTag === "BUTTON" || elTag === "MAT-SELECT" || elTag === "NG-SELECT" || elTag === "P-DROPDOWN" ||
+                        elTag === "VF-DROPDOWN" || elTag === "VF-SELECT" ||
+                        elRole === "combobox" || el.hasAttribute("aria-haspopup") ||
+                        el.hasAttribute("aria-controls") || el.hasAttribute("aria-owns") ||
+                        /\b(select|dropdown|picker)\b/i.test(typeof el.className === "string" ? el.className : "") ||
+                        /who|buy|myself|owner/.test((el.getAttribute("data-testid") || "").toLowerCase());
+                    // Only treat "لنفسي" as an already-selected value on an actual dropdown/select control (never on a bare radio label or option)
+                    var isAlreadyMyself = isMyselfOptionText(raw) && isControl;
 
                     if (!isPlaceholder && !isAlreadyMyself && !isControl) continue;
 
                     var score = 0;
                     if (isPlaceholder) score += 260;
                     if (isAlreadyMyself) score += 220;
-                    if (isControl) score += 120;
+                    if (isControl) score += 130;
                     if (labelRect) {
                         var dy = Math.abs(rect.top - labelRect.bottom);
                         score += Math.max(0, 120 - dy);
@@ -1099,7 +1217,26 @@ object VodafoneReserveScript {
 
             function findMyselfOptionInPopup(triggerEl, labelEl) {
                 var triggerRect = triggerEl ? triggerEl.getBoundingClientRect() : null;
-                var nodes = queryAllDeep("li, [role='option'], [role='menuitem'], [role='radio'], [role='tab'], .mat-option, .mat-mdc-option, .ng-option, .p-dropdown-item, .dropdown-item, [data-value], button, a, label, div, span, p, input[type='radio']");
+                var extraRoots = [];
+                if (triggerEl && triggerEl.getAttribute) {
+                    var refIds = ((triggerEl.getAttribute("aria-controls") || "") + " " + (triggerEl.getAttribute("aria-owns") || "")).trim();
+                    if (refIds) {
+                        var parts = refIds.split(/\s+/);
+                        for (var r = 0; r < parts.length; r++) {
+                            var refEl = document.getElementById(parts[r]);
+                            if (refEl) extraRoots.push(refEl);
+                        }
+                    }
+                }
+                var selector = "li, [role='option'], [role='menuitem'], [role='radio'], [role='tab'], .mat-option, .mat-mdc-option, .ng-option, .p-dropdown-item, .dropdown-item, [data-value], button, a, label, div, span, p, input[type='radio']";
+                var nodes = [];
+                for (var er = 0; er < extraRoots.length; er++) {
+                    var rn = queryAllDeep(selector, extraRoots[er]);
+                    for (var ri = 0; ri < rn.length; ri++) nodes.push(rn[ri]);
+                }
+                var globalNodes = queryAllDeep(selector);
+                for (var gi = 0; gi < globalNodes.length; gi++) nodes.push(globalNodes[gi]);
+
                 var best = null;
                 var bestScore = -1e9;
 
@@ -1108,10 +1245,8 @@ object VodafoneReserveScript {
                     if (el.tagName === "OPTION") continue;
                     if (el.tagName === "INPUT" && el.type === "radio") {
                         var assocLabel = "";
-                        if (el.id) {
-                            var lbl = document.querySelector("label[for='" + el.id + "']");
-                            if (lbl) assocLabel = lbl.textContent || "";
-                        }
+                        var lbl = findLabelForElement(el);
+                        if (lbl) assocLabel = lbl.textContent || "";
                         if (!assocLabel && el.parentElement) assocLabel = el.parentElement.textContent || "";
                         if (isMyselfOptionText(assocLabel) && isVisibleAllowZeroOpacity(el)) {
                             return el;
@@ -1122,7 +1257,7 @@ object VodafoneReserveScript {
                     if (labelEl && (el === labelEl || labelEl.contains(el))) continue;
                     if (triggerEl && el === triggerEl) continue;
 
-                    var raw = norm(el.textContent || el.innerText || el.getAttribute("aria-label") || "");
+                    var raw = norm(el.textContent || el.innerText || el.getAttribute("aria-label") || el.getAttribute("title") || "");
                     var dataVal = el.getAttribute("data-value") || el.getAttribute("value") || "";
                     var textMatches = isMyselfOptionText(raw);
                     var valMatches = isMyselfOptionValue(dataVal);
@@ -1130,7 +1265,7 @@ object VodafoneReserveScript {
 
                     // Ignore the closed trigger text unless it sits inside an open popup menu
                     if (triggerEl && triggerEl.contains(el)) {
-                        var insidePopup = el.closest && el.closest("[role='listbox'], [role='menu'], ul, .dropdown-menu, .ng-dropdown-panel, .p-dropdown-panel, .cdk-overlay-pane, [class*='options'], [class*='menu']");
+                        var insidePopup = el.closest && el.closest("[role='listbox'], [role='menu'], [role='radiogroup'], ul, .dropdown-menu, .ng-dropdown-panel, .p-dropdown-panel, .cdk-overlay-pane, [class*='options'], [class*='menu']");
                         if (!insidePopup) continue;
                     }
 
@@ -1145,7 +1280,7 @@ object VodafoneReserveScript {
                     if (el.tagName === "LI" || role === "option" || role === "menuitem" || role === "radio" || role === "tab") score += 200;
                     if (/\b(mat-option|mat-mdc-option|ng-option|p-dropdown-item|dropdown-item|option)\b/i.test(cls)) score += 160;
                     if (el.tagName === "BUTTON" || el.tagName === "LABEL" || el.tagName === "A") score += 90;
-                    if (el.closest && el.closest("[role='listbox'], [role='menu'], [class*='dropdown'], [class*='menu'], [class*='option'], [class*='list'], .cdk-overlay-pane, .ng-dropdown-panel, .p-dropdown-panel, ul")) score += 160;
+                    if (el.closest && el.closest("[role='listbox'], [role='menu'], [role='radiogroup'], [class*='dropdown'], [class*='menu'], [class*='option'], [class*='list'], .cdk-overlay-pane, .ng-dropdown-panel, .p-dropdown-panel, ul")) score += 160;
                     if (el.children.length === 0) score += 45;
                     if (triggerRect) {
                         var rect = el.getBoundingClientRect();
@@ -1159,7 +1294,7 @@ object VodafoneReserveScript {
                 return resolveClickableMyselfOption(best, labelEl, triggerEl);
             }
 
-            function selectPopupMyselfOption(optionEl) {
+            function selectPopupMyselfOption(optionEl, mode) {
                 if (!optionEl) return false;
                 try { optionEl.scrollIntoView({ behavior: "auto", block: "center" }); } catch (e) {}
                 if (optionEl.tagName === "INPUT" && optionEl.type === "radio") {
@@ -1170,8 +1305,22 @@ object VodafoneReserveScript {
                     } catch (e) { optionEl.checked = true; }
                     optionEl.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
                     optionEl.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+                    invokeReactPropsHandler(optionEl, "onChange");
+                    var lbl = findLabelForElement(optionEl);
+                    if (lbl) dispatchSimpleClick(lbl);
+                    return dispatchSimpleClick(optionEl);
                 }
-                return dispatchTapClick(optionEl, false, true);
+                if (mode === "REACT_PROPS_DIRECT") {
+                    var fired = invokeReactPropsHandler(optionEl, "onClick");
+                    if (!fired) fired = invokeReactPropsHandler(optionEl, "onMouseDown");
+                    if (!fired) fired = invokeReactPropsHandler(optionEl, "onPointerDown");
+                    return fired;
+                }
+                if (mode === "POPUP_POINTER_MOUSE") {
+                    return dispatchPointerMouseClick(optionEl);
+                }
+                // POPUP_CLEAN_CLICK: single clean click prevents double-toggling popups
+                return dispatchSimpleClick(optionEl);
             }
 
             function isMyselfConfirmedInDom(whoLabel, whoCard) {
@@ -1320,13 +1469,15 @@ object VodafoneReserveScript {
                 }
             }
 
-            // Step 6: On the summary page, scroll instantly to "بتشتري لمين؟" and aggressively
-            // auto-select "لنفسي" using every available mechanism:
-            // (1) Direct native <select> mutation (no OS dialog)
-            // (2) Open popup / radio / pill click across Shadow DOM & same-origin iframes
-            // (3) Custom dropdown trigger click + immediate same-tick option lookup
-            // (4) Real isTrusted MotionEvent tap coordinates returned to Android WebView
-            // (5) Keyboard navigation (ArrowDown + Enter / Space)
+            // Step 6: On the summary page, scroll instantly to "بتشتري لمين؟" and deterministically
+            // auto-select "لنفسي" prioritizing the previously winning strategy (if pinned):
+            // (1) NATIVE_SELECT — Direct <select> mutation (no OS dialog)
+            // (2) RADIO_DIRECT — Direct radio input + Shadow DOM label activation
+            // (3) POPUP_CLEAN_CLICK — Single clean .click() on option (avoids open+close double-toggle)
+            // (4) POPUP_POINTER_MOUSE — pointerdown/mousedown/pointerup/mouseup/click
+            // (5) REACT_PROPS_DIRECT — Direct __reactProps$ handler invocation
+            // (6) REAL_OS_TAP — Genuine isTrusted MotionEvent tap from Android WebView (iframe-adjusted)
+            // (7) KEYBOARD_COMBOBOX — Focus + Space / ArrowDown / Enter
             var whoLabel = findBuyingForWhoLabel();
             if (!whoLabel) {
                 if (state.scrollDownCount < 8) {
@@ -1348,10 +1499,12 @@ object VodafoneReserveScript {
             }
 
             state.whoAttemptCount++;
+            var MAX_WHO_ATTEMPTS = 28;
 
             // Strategy 1: Native <select> (including hidden/opacity-0 styled overlays) — NEVER click it!
             var nativeSelect = findAnyNativeSelectForMyself(whoLabel, whoCard);
             if (nativeSelect) {
+                recordStrategy("NATIVE_SELECT");
                 var selResult = selectNativeOption(nativeSelect);
                 if (selResult.found) {
                     state.whoDropdownClicked = true;
@@ -1368,39 +1521,104 @@ object VodafoneReserveScript {
             var dropdownInfo = findCustomDropdownUnderLabel(whoLabel, whoCard);
             var dropdownEl = dropdownInfo.el;
 
-            // Strategy 2: Look for an already-rendered "لنفسي" option (open menu, radio, pill, list item)
-            var popupOption = findMyselfOptionInPopup(dropdownEl, whoLabel);
-            if (popupOption) {
-                selectPopupMyselfOption(popupOption);
+            function trySelectVisibleOption(opt) {
+                var isRadio = opt.tagName === "INPUT" && opt.type === "radio";
+                var mode;
+                if (isRadio) {
+                    mode = "RADIO_DIRECT";
+                } else if (state.myselfClicks === 0) {
+                    // Prioritize pinned strategy when it matches a popup option strategy
+                    if (preferredStrategy === "POPUP_POINTER_MOUSE" || preferredStrategy === "REACT_PROPS_DIRECT") {
+                        mode = preferredStrategy;
+                    } else {
+                        mode = "POPUP_CLEAN_CLICK";
+                    }
+                } else if (state.myselfClicks === 1) {
+                    mode = (preferredStrategy === "POPUP_POINTER_MOUSE") ? "POPUP_CLEAN_CLICK" : "POPUP_POINTER_MOUSE";
+                } else if (state.myselfClicks === 2 && !state.reactTried) {
+                    state.reactTried = true;
+                    mode = "REACT_PROPS_DIRECT";
+                } else if (state.myselfClicks === 3) {
+                    mode = "REAL_OS_TAP";
+                } else {
+                    mode = "POPUP_POINTER_MOUSE";
+                }
+                recordStrategy(mode);
+                if (mode === "REAL_OS_TAP") {
+                    state.myselfClicked = true;
+                    state.myselfClicks++;
+                    state.myselfClickedAt = Date.now();
+                    state.realTapSent = true;
+                    return makeResponse("VERIFYING_MYSELF_SELECTION", 0, "popup_real_os_tap", getViewportTapPoint(opt));
+                }
+                selectPopupMyselfOption(opt, mode);
                 state.myselfClicked = true;
                 state.myselfClicks++;
                 state.myselfClickedAt = Date.now();
                 if (isMyselfConfirmedInDom(whoLabel, whoCard)) {
                     state.myselfSelected = true;
-                    return makeResponse("MYSELF_SELECTED", 0, "popup_option_confirmed");
+                    return makeResponse("MYSELF_SELECTED", 0, "popup_confirmed_" + mode.toLowerCase());
                 }
-                // Request genuine isTrusted MotionEvent tap if JS click didn't confirm immediately
-                var optTapPoint = (state.myselfClicks >= 1) ? getViewportTapPoint(popupOption) : null;
-                if (state.whoAttemptCount >= 12) {
+                var wantRealTap = (mode === "POPUP_POINTER_MOUSE" || preferredStrategy === "REAL_OS_TAP") ? getViewportTapPoint(opt) : null;
+                if (wantRealTap) {
+                    recordStrategy("REAL_OS_TAP");
+                    state.realTapSent = true;
+                }
+                if (state.whoAttemptCount >= MAX_WHO_ATTEMPTS) {
                     return makeResponse("WAITING_USER_MYSELF", 0, "myself_exhausted_after_option");
                 }
-                return makeResponse("VERIFYING_MYSELF_SELECTION", 0, "popup_option_clicked", optTapPoint);
+                return makeResponse("VERIFYING_MYSELF_SELECTION", 0, "popup_clicked_" + mode.toLowerCase(), wantRealTap);
             }
 
-            // Strategy 3: Open the custom dropdown trigger and check synchronously for "لنفسي"
+            // Strategy 2: Already-rendered "لنفسي" option (open menu, radio, pill, list item, aria-controls target)
+            var popupOption = findMyselfOptionInPopup(dropdownEl, whoLabel);
+            if (popupOption) {
+                return trySelectVisibleOption(popupOption);
+            }
+
+            // Strategy 3: Open the custom dropdown trigger cleanly (one event family per attempt to avoid open+close toggle!)
             if (dropdownEl && dropdownEl.tagName !== "SELECT") {
-                var shouldClickTrigger = state.whoDropdownClicks === 0 || (Date.now() - state.whoDropdownClickedAt >= 260);
+                var elapsedSinceTrigger = Date.now() - state.whoDropdownClickedAt;
+                var shouldClickTrigger = state.whoDropdownClicks === 0 || elapsedSinceTrigger >= 300;
                 var triggerTapPoint = null;
                 if (shouldClickTrigger) {
                     try { dropdownEl.scrollIntoView({ behavior: "auto", block: "center" }); } catch (e) {}
-                    dispatchTapClick(dropdownEl, false, true);
+                    try { dropdownEl.focus(); } catch (e) {}
                     state.whoDropdownClicked = true;
                     state.whoDropdownClicks++;
                     state.whoDropdownClickedAt = Date.now();
 
+                    if (state.whoDropdownClicks === 1) {
+                        if (preferredStrategy === "REAL_OS_TAP") {
+                            recordStrategy("REAL_OS_TAP");
+                            triggerTapPoint = getViewportTapPoint(dropdownEl);
+                        } else if (preferredStrategy === "POPUP_POINTER_MOUSE") {
+                            dispatchPointerMouseClick(dropdownEl);
+                        } else if (preferredStrategy === "REACT_PROPS_DIRECT") {
+                            if (!invokeReactPropsHandler(dropdownEl, "onClick")) {
+                                invokeReactPropsHandler(dropdownEl, "onMouseDown");
+                            }
+                        } else {
+                            // Clean single click first so dropdown doesn't open on pointerdown and close on click
+                            dispatchSimpleClick(dropdownEl);
+                        }
+                    } else if (state.whoDropdownClicks === 2) {
+                        dispatchPointerMouseClick(dropdownEl);
+                        recordStrategy("REAL_OS_TAP");
+                        triggerTapPoint = getViewportTapPoint(dropdownEl);
+                    } else if (state.whoDropdownClicks === 3) {
+                        if (!invokeReactPropsHandler(dropdownEl, "onClick")) {
+                            invokeReactPropsHandler(dropdownEl, "onMouseDown");
+                        }
+                        triggerTapPoint = getViewportTapPoint(dropdownEl);
+                    } else {
+                        triggerTapPoint = getViewportTapPoint(dropdownEl);
+                    }
+
                     // Re-check synchronously in case opening mounted a <select> or popup immediately
                     var lateNative = findAnyNativeSelectForMyself(whoLabel, whoCard);
                     if (lateNative && selectNativeOption(lateNative).found) {
+                        recordStrategy("NATIVE_SELECT");
                         state.myselfClicked = true;
                         if (isMyselfConfirmedInDom(whoLabel, whoCard)) {
                             state.myselfSelected = true;
@@ -1410,25 +1628,14 @@ object VodafoneReserveScript {
                     }
                     var syncOption = findMyselfOptionInPopup(dropdownEl, whoLabel);
                     if (syncOption) {
-                        selectPopupMyselfOption(syncOption);
-                        state.myselfClicked = true;
-                        state.myselfClicks++;
-                        if (isMyselfConfirmedInDom(whoLabel, whoCard)) {
-                            state.myselfSelected = true;
-                            return makeResponse("MYSELF_SELECTED", 0, "sync_option_confirmed");
-                        }
-                        return makeResponse("VERIFYING_MYSELF_SELECTION", 0, "sync_option_clicked", getViewportTapPoint(syncOption));
-                    }
-
-                    // If first JS click didn't open anything, ask Android WebView for a genuine isTrusted tap!
-                    if (state.whoDropdownClicks >= 2 && state.whoDropdownClicks <= 4) {
-                        triggerTapPoint = getViewportTapPoint(dropdownEl);
+                        return trySelectVisibleOption(syncOption);
                     }
                 }
 
-                // Strategy 4: Keyboard fallback (ArrowDown + Enter) after repeated opens fail to show DOM popup
-                if (state.whoDropdownClicks >= 3 && !state.keyboardTried) {
+                // Strategy 4: Keyboard fallback (ArrowDown + Enter / Space) after repeated opens fail to show DOM popup
+                if (state.whoDropdownClicks >= 4 && !state.keyboardTried) {
                     state.keyboardTried = true;
+                    recordStrategy("KEYBOARD_COMBOBOX");
                     try { dropdownEl.focus(); } catch (e) {}
                     dispatchKey(dropdownEl, " ", "Space", 32);
                     dispatchKey(dropdownEl, "ArrowDown", "ArrowDown", 40);
@@ -1439,13 +1646,13 @@ object VodafoneReserveScript {
                     }
                 }
 
-                if (state.whoAttemptCount >= 12) {
+                if (state.whoAttemptCount >= MAX_WHO_ATTEMPTS) {
                     return makeResponse("WAITING_USER_MYSELF", 0, "who_dropdown_exhausted");
                 }
                 return makeResponse("DROPDOWN_OPENED_WAITING_MYSELF", 0, "who_dropdown_clicked", triggerTapPoint);
             }
 
-            if (state.whoAttemptCount >= 12) {
+            if (state.whoAttemptCount >= MAX_WHO_ATTEMPTS) {
                 return makeResponse("WAITING_USER_MYSELF", 0, "waiting_who_dropdown_exhausted");
             }
             return makeResponse("WAITING_BUYING_FOR_WHO", 0, "waiting_who_dropdown");

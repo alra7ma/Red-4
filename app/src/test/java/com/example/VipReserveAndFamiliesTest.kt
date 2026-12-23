@@ -344,12 +344,14 @@ class VipReserveAndFamiliesTest {
             phoneNumber = "010 4333-3506",
             attemptNonce = 7L,
             resumeStage = VodafoneReserveScript.STAGE_AFTER_PLAN_CHOSEN,
+            preferredMyselfStrategy = "POPUP_POINTER_MOUSE",
         )
         assertTrue(js.contains("01043333506"))
         assertTrue(js.contains("043333506"))
         assertTrue(js.contains("43333506"))
         assertTrue(js.contains("01043333506_7"))
         assertTrue(js.contains("350"))
+        assertTrue(js.contains("preferredStrategy = \"POPUP_POINTER_MOUSE\""))
         assertTrue(js.contains("عدد الخطوط"))
         assertTrue(js.contains("CARD_CLICKED_WAITING_DELAY"))
         assertTrue(js.contains("اختر هذا الخط"))
@@ -366,6 +368,12 @@ class VipReserveAndFamiliesTest {
         assertTrue(js.contains("VERIFYING_MYSELF_SELECTION"))
         assertTrue(js.contains("selectNativeOption("))
         assertTrue(js.contains("findMyselfOptionInPopup("))
+        assertTrue(js.contains("invokeReactPropsHandler"))
+        assertTrue(js.contains("dispatchPointerMouseClick"))
+        assertTrue(js.contains("findLabelForElement"))
+        assertTrue(js.contains("frameElement"))
+        assertTrue(js.contains("strategyUsed"))
+        assertTrue(js.contains("triedStrategies"))
         assertTrue(js.contains("needsRealTap"))
         assertTrue(js.contains("setFrameworkValue"))
         assertTrue(js.contains("dispatchKey"))
@@ -375,6 +383,44 @@ class VipReserveAndFamiliesTest {
         assertTrue(js.contains("getLineAvailabilityState"))
         assertTrue(js.contains("isNoNumbersText"))
         assertTrue(js.contains("parseCounterCount"))
+    }
+
+    @Test
+    fun `myself strategy store pins winning strategy counts wins and records fallback report`() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        context.getSharedPreferences(com.example.data.web.MyselfSelectionStrategyStore.PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        val store = com.example.data.web.MyselfSelectionStrategyStore(context)
+
+        assertTrue(store.getPinnedStrategy() == null)
+        val first = store.recordWin(
+            strategy = com.example.data.web.MyselfSelectionStrategy.NATIVE_SELECT,
+            detail = "native_select_confirmed",
+            triedSummary = "NATIVE_SELECT",
+            nowMs = 1_000L,
+        )
+        assertEquals(com.example.data.web.MyselfSelectionStrategy.NATIVE_SELECT, first.pinnedStrategy)
+        assertEquals(1, first.winCount)
+        assertTrue(first.lastAttemptReport.contains("تعديل قائمة <select> الأصلية مباشرة"))
+
+        val second = store.recordWin(
+            strategy = com.example.data.web.MyselfSelectionStrategy.NATIVE_SELECT,
+            detail = "native_select_confirmed",
+            nowMs = 2_000L,
+        )
+        assertEquals(2, second.winCount)
+
+        val switched = store.recordWin(
+            strategy = com.example.data.web.MyselfSelectionStrategy.REAL_OS_TAP,
+            detail = "myself_confirmed",
+            triedSummary = "POPUP_CLEAN_CLICK,REAL_OS_TAP",
+            nowMs = 3_000L,
+        )
+        assertEquals(com.example.data.web.MyselfSelectionStrategy.REAL_OS_TAP, switched.pinnedStrategy)
+        assertEquals(1, switched.winCount)
+
+        store.recordFallback("POPUP_CLEAN_CLICK,KEYBOARD_COMBOBOX")
+        assertTrue(store.loadSnapshot().lastAttemptReport.contains("POPUP_CLEAN_CLICK,KEYBOARD_COMBOBOX"))
     }
 
     @Test

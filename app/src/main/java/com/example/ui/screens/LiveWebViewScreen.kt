@@ -70,6 +70,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
 import com.example.data.parser.CounterTextParser
+import com.example.data.web.MyselfSelectionStrategy
+import com.example.data.web.MyselfSelectionStrategyStore
 import com.example.data.web.VodafoneCounterScript
 import com.example.data.web.VodafoneReserveScript
 import com.example.data.web.WebResourceBlocker
@@ -108,6 +110,7 @@ fun LiveWebViewScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val usersStore = remember(context) { ReserveUsersStore(context.applicationContext) }
+    val strategyStore = remember(context) { MyselfSelectionStrategyStore(context.applicationContext) }
     val isDarkTheme = LocalIsDarkTheme.current
     val isOledMode = LocalOledProMode.current
     val colorScheme = MaterialTheme.colorScheme
@@ -162,6 +165,7 @@ fun LiveWebViewScreen(
     var myselfReadyForFill by remember { mutableStateOf(false) }
     var pickerDismissedForNonce by remember { mutableLongStateOf(0L) }
     var pendingAutoFillUser by remember { mutableStateOf<ReserveUserProfile?>(null) }
+    var lastMyselfDiagnosticReport by remember { mutableStateOf("") }
     var fillDetailsJob by remember { mutableStateOf<Job?>(null) }
     var keepScreenOn by remember { mutableStateOf(false) }
     val hostView = LocalView.current
@@ -364,6 +368,7 @@ fun LiveWebViewScreen(
         var whoDropdownOpened = false
         var lastRealTapAtMs = 0L
         var resumeStage = VodafoneReserveScript.STAGE_START
+        val pinnedMyselfStrategy = strategyStore.getPinnedStrategy()
         var attempt = 0
         try {
             while (attempt < 150 && !finished && webViewAlive && currentPageTrusted) {
@@ -372,6 +377,7 @@ fun LiveWebViewScreen(
                     phoneNumber = numberToReserve,
                     attemptNonce = activeNonce,
                     resumeStage = resumeStage,
+                    preferredMyselfStrategy = pinnedMyselfStrategy?.wireId,
                 )
                 val rawResult = kotlinx.coroutines.suspendCancellableCoroutine<String?> { cont ->
                     runCatching {
@@ -419,7 +425,7 @@ fun LiveWebViewScreen(
                     // Dispatch genuine OS-level isTrusted MotionEvent tap if JS requests it
                     if (parsed?.optBoolean("needsRealTap") == true && webViewAlive) {
                         val nowMs = SystemClock.uptimeMillis()
-                        if (nowMs - lastRealTapAtMs >= 160L) {
+                        if (nowMs - lastRealTapAtMs >= 120L) {
                             lastRealTapAtMs = nowMs
                             val tapX = parsed.optDouble("tapX", -1.0).toFloat()
                             val tapY = parsed.optDouble("tapY", -1.0).toFloat()
@@ -472,27 +478,43 @@ fun LiveWebViewScreen(
                             myselfConfirmed = true
                             myselfReadyForFill = true
                             showChooseMyselfPrompt = false
+                            val rawStrategy = parsed?.optString("strategyUsed").orEmpty()
+                            val detail = parsed?.optString("detail").orEmpty()
+                            val triedSummary = parsed?.optString("triedStrategies").orEmpty()
+                            val winningStrategy = MyselfSelectionStrategy.fromWireId(rawStrategy)
+                                ?: pinnedMyselfStrategy
+                            val strategyBadge = if (winningStrategy != null) {
+                                val saved = strategyStore.recordWin(
+                                    strategy = winningStrategy,
+                                    detail = detail,
+                                    triedSummary = triedSummary,
+                                )
+                                lastMyselfDiagnosticReport = saved.lastAttemptReport
+                                " (${winningStrategy.arabicLabel} • مثبتة)"
+                            } else {
+                                ""
+                            }
                             val chosen = selectedReserveUser
                             if (chosen != null) {
-                                reserveStatusText = "تم اختيار «لنفسي» • جاري إدخال بيانات ${chosen.fullName}…"
+                                reserveStatusText = "تم اختيار «لنفسي»$strategyBadge • جاري إدخال بيانات ${chosen.fullName}…"
                                 pendingAutoFillUser = chosen
                             } else {
                                 val users = loadReserveUsers?.invoke() ?: usersStore.loadUsers()
                                 when {
                                     users.isEmpty() -> {
-                                        reserveStatusText = null
+                                        reserveStatusText = "تم اختيار «لنفسي»$strategyBadge"
                                         showNoUsersBanner = true
                                     }
                                     users.size == 1 -> {
                                         val single = users.first()
                                         selectedReserveUser = single
-                                        reserveStatusText = "تم اختيار «لنفسي» • جاري إدخال بيانات ${single.fullName}…"
+                                        reserveStatusText = "تم اختيار «لنفسي»$strategyBadge • جاري إدخال بيانات ${single.fullName}…"
                                         pendingAutoFillUser = single
                                     }
                                     else -> {
                                         showNoUsersBanner = false
                                         pickerUsers = users
-                                        reserveStatusText = "تم اختيار «لنفسي» • اختر المستخدم لشراء الخط"
+                                        reserveStatusText = "تم اختيار «لنفسي»$strategyBadge • اختر المستخدم لشراء الخط"
                                     }
                                 }
                             }
@@ -501,6 +523,13 @@ fun LiveWebViewScreen(
                         "WAITING_USER_MYSELF" -> {
                             finished = true
                             whoDropdownOpened = true
+                            val triedSummary = parsed?.optString("triedStrategies").orEmpty()
+                            strategyStore.recordFallback(triedSummary)
+                            lastMyselfDiagnosticReport = if (triedSummary.isNotBlank()) {
+                                "الطرق المجربة: $triedSummary"
+                            } else {
+                                ""
+                            }
                             reserveStatusText = null
                             showChooseMyselfPrompt = true
                             break
@@ -1017,6 +1046,13 @@ fun LiveWebViewScreen(
                                 tint = colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                    if (lastMyselfDiagnosticReport.isNotBlank()) {
+                        Text(
+                            text = lastMyselfDiagnosticReport,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant,
+                        )
                     }
                     Button(
                         onClick = {

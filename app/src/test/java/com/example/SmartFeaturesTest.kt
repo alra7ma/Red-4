@@ -159,6 +159,25 @@ class SmartFeaturesTest {
         assertTrue(js.contains("updateSpeedMetrics"))
         assertTrue(js.contains("rollingLatencyMs"))
         assertTrue(js.contains("window.__vipTargetCount = 280"))
+        assertTrue(js.contains("WeakSet"))
+        assertTrue(js.contains("pendingAddedParagraphs"))
+        assertTrue(js.contains("readFastParagraphText"))
+        assertTrue(js.contains("cachedLoaderAt"))
+    }
+
+    @Test
+    fun `fast paragraph extractor handles compact digits uppercase tags and formatted numbers`() {
+        val html = """
+            <p>01012345678</p>
+            <P class="num">010-9876-5432</P>
+            <p><span>010&nbsp;1111&nbsp;2222</span></p>
+            <p>لا يوجد</p>
+            <p>01012345678</p>
+        """.trimIndent()
+        val res = com.example.vip.HtmlParagraphExtractor.extract(html)
+        assertEquals(5, res.sourceParagraphCount)
+        assertEquals(listOf("01012345678", "01098765432", "01011112222"), res.uniqueNumbers)
+        assertEquals(4, res.rawOccurrences.size)
     }
 
     @Test

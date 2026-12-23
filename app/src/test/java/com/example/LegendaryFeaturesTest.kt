@@ -371,7 +371,7 @@ class LegendaryFeaturesTest {
         val liteJs = VipBatchScrollScript.buildBatch28ScrollJs(targetCount = 100L, liteMode = true)
         assertTrue(liteJs.contains("var isLiteMode = true"))
         assertTrue(liteJs.contains("__vip_fast_scroll_style"))
-        assertTrue(liteJs.contains("img, svg, video, picture { visibility: hidden !important; }"))
+        assertTrue(liteJs.contains("img, video, picture { display: none !important; } svg { visibility: hidden !important; }"))
 
         val collectJs = VodafoneCounterScript.buildCollectParagraphsForVipJs()
         assertTrue(collectJs.contains("querySelectorAll('p')"))
