@@ -55,6 +55,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.GeminiCosmicDark
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalOledProMode
+import com.example.ui.theme.OledPureBlack
 import com.example.ui.theme.SignalAmber
 import com.example.ui.theme.SignalEmerald
 import com.example.util.TimeFormatter
@@ -121,20 +124,38 @@ fun ExtractTabScreen(
         )
     }
 
-    val cockpitBorderBrush = remember {
+    val isDarkTheme = LocalIsDarkTheme.current
+    val isOledMode = LocalOledProMode.current
+    val cockpitContainerColor = when {
+        isOledMode -> OledPureBlack
+        isDarkTheme -> GeminiCosmicDark
+        else -> Color(0xFF161E31)
+    }
+    val cockpitTailColor = when {
+        isOledMode -> OledPureBlack.copy(alpha = 0.96f)
+        isDarkTheme -> GeminiCosmicDark.copy(alpha = 0.94f)
+        else -> Color(0xFF1E2942).copy(alpha = 0.96f)
+    }
+    val cockpitBoost = when {
+        isOledMode -> 0.85f
+        isDarkTheme -> 1f
+        else -> 0.78f
+    }
+
+    val cockpitBorderBrush = remember(isDarkTheme, isOledMode) {
         Brush.linearGradient(
             colors = listOf(
-                VipColors.GeminiSapphire.copy(alpha = 0.65f),
-                VipColors.GeminiViolet.copy(alpha = 0.55f),
+                VipColors.GeminiSapphire.copy(alpha = if (isOledMode) 0.72f else if (isDarkTheme) 0.65f else 0.50f),
+                VipColors.GeminiViolet.copy(alpha = if (isOledMode) 0.60f else if (isDarkTheme) 0.55f else 0.42f),
             )
         )
     }
-    val cockpitBgBrush = remember {
+    val cockpitBgBrush = remember(isDarkTheme, isOledMode) {
         Brush.linearGradient(
             colors = listOf(
-                VipColors.GeminiSapphire.copy(alpha = 0.18f),
-                VipColors.GeminiViolet.copy(alpha = 0.14f),
-                Color(0xF00A0D16),
+                VipColors.GeminiSapphire.copy(alpha = 0.18f * cockpitBoost),
+                VipColors.GeminiViolet.copy(alpha = 0.14f * cockpitBoost),
+                cockpitTailColor,
             )
         )
     }
@@ -164,7 +185,7 @@ fun ExtractTabScreen(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.extraLarge,
-                    colors = CardDefaults.cardColors(containerColor = GeminiCosmicDark),
+                    colors = CardDefaults.cardColors(containerColor = cockpitContainerColor),
                     border = BorderStroke(1.dp, cockpitBorderBrush),
                 ) {
                     Column(

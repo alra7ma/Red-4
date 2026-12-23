@@ -16,7 +16,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.AppThemeMode
-import com.example.model.AppThemePalette
 import com.example.model.MonitorPreferences
 import com.example.ui.icons.AppIcons
 
@@ -24,7 +23,6 @@ import com.example.ui.icons.AppIcons
 fun SettingsAppearanceSystemContent(
     prefs: MonitorPreferences,
     onThemeModeChange: (AppThemeMode) -> Unit,
-    @Suppress("UNUSED_PARAMETER") onThemePaletteChange: (AppThemePalette) -> Unit,
 ) {
     // Theme Selector (palette is always locked to CARBON_DARK)
     SettingsSectionHeader(

@@ -8,7 +8,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.isZeroBaselineAnchor
 import com.example.model.ChangeDirection
+import com.example.model.MonitorPreset
 import com.example.model.MonitorTarget
+import com.example.notifications.NotificationHelper
+import com.example.util.QuietHoursHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -16,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1103,6 +1107,46 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
                 SourceComparisonState()
             }
             val savedIsFirstAfterSurge = savedRun?.isFirstAfterIncrease == true
+
+            if (hasAcceptedNumbers && comparison.newlyArrivedAccepted.isNotEmpty()) {
+                val newGroup1Numbers = result.analyzedNumbers
+                    .asSequence()
+                    .filter {
+                        it.isAccepted &&
+                            it.primaryGroup == ClassificationGroup.GROUP_1 &&
+                            it.number in comparison.newlyArrivedAccepted
+                    }
+                    .map { it.number }
+                    .distinct()
+                    .toList()
+                if (newGroup1Numbers.isNotEmpty()) {
+                    runCatching {
+                        val prefs = monitorRepository?.preferencesFlow?.first()
+                        val alertsEnabled = prefs?.alertOnGroup1NewNumbers ?: true
+                        val inQuiet = prefs?.let {
+                            it.quietHoursEnabled && QuietHoursHelper.isWithinQuietHours(
+                                nowMs = System.currentTimeMillis(),
+                                startMinutes = it.quietStartMinutes,
+                                endMinutes = it.quietEndMinutes,
+                            )
+                        } ?: false
+                        if (alertsEnabled && !inQuiet) {
+                            val preset = if (normalizedSource == MonitorTarget.FLEX_URL) {
+                                MonitorPreset.VODAFONE_FLEX
+                            } else {
+                                MonitorPreset.VODAFONE_RED
+                            }
+                            NotificationHelper(appContext).showGroup1VipAlert(
+                                sourceTitle = vipSourceDisplayTitle(normalizedSource),
+                                resolvedPreset = preset,
+                                newGroup1Numbers = newGroup1Numbers,
+                                vibrationEnabled = prefs?.vibrationEnabled ?: true,
+                                alertToneUriString = prefs?.alertToneUri.orEmpty(),
+                            )
+                        }
+                    }
+                }
+            }
 
             val prevSession = sessions[normalizedSource] ?: VipSourceSession()
             val shouldReplaceSessionResult = hasAcceptedNumbers

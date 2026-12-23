@@ -89,6 +89,7 @@ data class LocalBackupPayload(
     val themeMode: AppThemeMode,
     val themePalette: AppThemePalette = AppThemePalette.CARBON_DARK,
     val autoVipSnapshotOnDropEnabled: Boolean = true,
+    val alertOnGroup1NewNumbers: Boolean = true,
     val floatingOverlayConfig: FloatingOverlayConfig = FloatingOverlayConfig(),
     val counterConfigs: Map<String, CounterConfig> = emptyMap(),
     val version: Int = LocalBackupHelper.BACKUP_VERSION,
@@ -199,6 +200,7 @@ object LocalBackupHelper {
             put("themeMode", prefs.themeMode.name)
             put("themePalette", AppThemePalette.CARBON_DARK.name)
             put("autoVipSnapshotOnDropEnabled", prefs.autoVipSnapshotOnDropEnabled)
+            put("alertOnGroup1NewNumbers", prefs.alertOnGroup1NewNumbers)
             put("floatingOverlayEnabled", prefs.floatingOverlayEnabled)
             put("floatingOverlayConfig", JSONObject().apply {
                 val fc = prefs.floatingOverlayConfig.normalized()
@@ -684,6 +686,7 @@ object LocalBackupHelper {
                 themeMode = theme,
                 themePalette = palette,
                 autoVipSnapshotOnDropEnabled = root.optBoolean("autoVipSnapshotOnDropEnabled", true),
+                alertOnGroup1NewNumbers = root.optBoolean("alertOnGroup1NewNumbers", true),
                 floatingOverlayConfig = floatingCfg,
                 counterConfigs = configsMap,
                 version = version,

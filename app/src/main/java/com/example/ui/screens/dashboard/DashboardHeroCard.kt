@@ -58,6 +58,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalOledProMode
+import com.example.ui.theme.OledPureBlack
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -124,19 +127,37 @@ fun HeroCounterCard(
         pulseAlpha = 0f
     }
 
-    val cardBorderBrush = remember(isMonitoringActive) {
+    val isDarkTheme = LocalIsDarkTheme.current
+    val isOledMode = LocalOledProMode.current
+    val heroContainerColor = when {
+        isOledMode -> OledPureBlack
+        isDarkTheme -> GeminiCosmicDark
+        else -> Color(0xFF161E31)
+    }
+    val heroTailColor = when {
+        isOledMode -> OledPureBlack.copy(alpha = 0.96f)
+        isDarkTheme -> GeminiCosmicDark.copy(alpha = 0.94f)
+        else -> Color(0xFF1E2942).copy(alpha = 0.96f)
+    }
+    val heroGradientBoost = when {
+        isOledMode -> 0.85f
+        isDarkTheme -> 1f
+        else -> 0.78f
+    }
+
+    val cardBorderBrush = remember(isMonitoringActive, isDarkTheme, isOledMode) {
         if (isMonitoringActive) {
             Brush.linearGradient(
                 colors = listOf(
-                    SignalEmerald.copy(alpha = 0.7f),
-                    GeminiSapphire.copy(alpha = 0.6f),
+                    SignalEmerald.copy(alpha = if (isOledMode) 0.78f else if (isDarkTheme) 0.70f else 0.58f),
+                    GeminiSapphire.copy(alpha = if (isOledMode) 0.68f else if (isDarkTheme) 0.60f else 0.48f),
                 )
             )
         } else {
             Brush.linearGradient(
                 colors = listOf(
-                    GeminiSapphire.copy(alpha = 0.42f),
-                    GeminiViolet.copy(alpha = 0.36f),
+                    GeminiSapphire.copy(alpha = if (isOledMode) 0.56f else if (isDarkTheme) 0.42f else 0.34f),
+                    GeminiViolet.copy(alpha = if (isOledMode) 0.48f else if (isDarkTheme) 0.36f else 0.28f),
                 )
             )
         }
@@ -145,7 +166,7 @@ fun HeroCounterCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = GeminiCosmicDark),
+        colors = CardDefaults.cardColors(containerColor = heroContainerColor),
         border = BorderStroke(width = 1.dp, brush = cardBorderBrush),
     ) {
         Box(
@@ -156,16 +177,16 @@ fun HeroCounterCard(
                     val h = size.height
                     val bgBrush = Brush.linearGradient(
                         colors = listOf(
-                            accentColor.copy(alpha = 0.24f),
-                            GeminiSapphire.copy(alpha = 0.16f),
-                            Color(0xF00A0D16),
+                            accentColor.copy(alpha = 0.24f * heroGradientBoost),
+                            GeminiSapphire.copy(alpha = 0.16f * heroGradientBoost),
+                            heroTailColor,
                         ),
                     )
                     val glowCenter = Offset(w * 0.85f, h * 0.18f)
                     val glowRadius = (w * 0.55f).coerceAtLeast(1f)
                     val glowBrush = Brush.radialGradient(
                         colors = listOf(
-                            accentColor.copy(alpha = 0.22f),
+                            accentColor.copy(alpha = 0.22f * heroGradientBoost),
                             Color.Transparent,
                         ),
                         center = glowCenter,

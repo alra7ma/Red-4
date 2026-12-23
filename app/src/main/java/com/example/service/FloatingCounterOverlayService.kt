@@ -1,5 +1,6 @@
 package com.example.service
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Context
@@ -21,6 +22,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -44,6 +46,11 @@ class FloatingCounterOverlayService : Service() {
 
     companion object {
         private const val OVERLAY_NOTIFICATION_ID = 1002
+        private const val PREFS_OVERLAY_POS = "floating_overlay_pos"
+        private const val KEY_POS_IS_RIGHT = "is_right"
+        private const val KEY_POS_Y_FRACTION = "y_fraction"
+        private const val EDGE_MARGIN_DP = 8
+        private const val SNAP_DURATION_MS = 220L
 
         fun canDrawOverlays(context: Context): Boolean =
             Settings.canDrawOverlays(context)
@@ -70,6 +77,7 @@ class FloatingCounterOverlayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var activeLongPressRunnable: Runnable? = null
+    private var snapAnimator: ValueAnimator? = null
     private var windowManager: WindowManager? = null
     private var rootView: LinearLayout? = null
     private var layoutParams: WindowManager.LayoutParams? = null
@@ -212,6 +220,22 @@ class FloatingCounterOverlayService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
+        val posPrefs = getSharedPreferences(PREFS_OVERLAY_POS, Context.MODE_PRIVATE)
+        val savedIsRight = posPrefs.getBoolean(KEY_POS_IS_RIGHT, false)
+        val savedYFraction = posPrefs.getFloat(KEY_POS_Y_FRACTION, -1f)
+        val dmInit = resources.displayMetrics
+        val marginPx = dp(EDGE_MARGIN_DP)
+        val estWidth = dp(120)
+        val estHeight = dp(56)
+        val initMaxX = (dmInit.widthPixels - estWidth - marginPx).coerceAtLeast(marginPx)
+        val initMaxY = (dmInit.heightPixels - estHeight).coerceAtLeast(0)
+        val initX = if (savedIsRight) initMaxX else marginPx
+        val initY = if (savedYFraction in 0f..1f) {
+            (savedYFraction * initMaxY).roundToInt().coerceIn(0, initMaxY)
+        } else {
+            dp(120).coerceIn(0, initMaxY)
+        }
+
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -220,8 +244,8 @@ class FloatingCounterOverlayService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(16)
-            y = dp(120)
+            x = initX
+            y = initY
         }
 
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
@@ -244,6 +268,8 @@ class FloatingCounterOverlayService : Service() {
         container.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    snapAnimator?.cancel()
+                    snapAnimator = null
                     initialX = params.x
                     initialY = params.y
                     initialTouchX = event.rawX
@@ -273,13 +299,18 @@ class FloatingCounterOverlayService : Service() {
                 }
                 MotionEvent.ACTION_UP -> {
                     mainHandler.removeCallbacks(longPressRunnable)
-                    if (!moved && !longPressTriggered) {
+                    if (moved) {
+                        snapToNearestEdgeAndSave(container, params)
+                    } else if (!longPressTriggered) {
                         triggerQuickCheck()
                     }
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     mainHandler.removeCallbacks(longPressRunnable)
+                    if (moved) {
+                        snapToNearestEdgeAndSave(container, params)
+                    }
                     true
                 }
                 else -> false
@@ -289,7 +320,66 @@ class FloatingCounterOverlayService : Service() {
         rootView = container
         layoutParams = params
         runCatching { windowManager?.addView(container, params) }
+            .onSuccess {
+                container.post {
+                    val view = rootView ?: return@post
+                    val lp = layoutParams ?: return@post
+                    val dm = resources.displayMetrics
+                    val margin = dp(EDGE_MARGIN_DP)
+                    val maxX = (dm.widthPixels - view.width.coerceAtLeast(dp(64)) - margin).coerceAtLeast(margin)
+                    val maxY = (dm.heightPixels - view.height.coerceAtLeast(dp(48))).coerceAtLeast(0)
+                    lp.x = if (savedIsRight) maxX else margin
+                    lp.y = if (savedYFraction in 0f..1f) {
+                        (savedYFraction * maxY).roundToInt().coerceIn(0, maxY)
+                    } else {
+                        lp.y.coerceIn(0, maxY)
+                    }
+                    runCatching { windowManager?.updateViewLayout(view, lp) }
+                }
+            }
             .onFailure { stopSelf() }
+    }
+
+    private fun snapToNearestEdgeAndSave(
+        container: View,
+        params: WindowManager.LayoutParams,
+    ) {
+        val dm = resources.displayMetrics
+        val bubbleWidth = container.width.coerceAtLeast(dp(64))
+        val bubbleHeight = container.height.coerceAtLeast(dp(48))
+        val margin = dp(EDGE_MARGIN_DP)
+        val minX = margin
+        val maxX = (dm.widthPixels - bubbleWidth - margin).coerceAtLeast(minX)
+        val maxY = (dm.heightPixels - bubbleHeight).coerceAtLeast(0)
+        val isRight = (params.x + bubbleWidth / 2) >= (dm.widthPixels / 2)
+        val targetX = if (isRight) maxX else minX
+        val clampedY = params.y.coerceIn(0, maxY)
+        params.y = clampedY
+        val yFraction = if (maxY > 0) (clampedY.toFloat() / maxY.toFloat()).coerceIn(0f, 1f) else 0f
+
+        getSharedPreferences(PREFS_OVERLAY_POS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_POS_IS_RIGHT, isRight)
+            .putFloat(KEY_POS_Y_FRACTION, yFraction)
+            .apply()
+
+        snapAnimator?.cancel()
+        val startX = params.x
+        if (startX == targetX) {
+            runCatching { windowManager?.updateViewLayout(container, params) }
+            return
+        }
+        snapAnimator = ValueAnimator.ofInt(startX, targetX).apply {
+            duration = SNAP_DURATION_MS
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                val v = rootView ?: return@addUpdateListener
+                val lp = layoutParams ?: return@addUpdateListener
+                lp.x = anim.animatedValue as Int
+                runCatching { windowManager?.updateViewLayout(v, lp) }
+            }
+            start()
+        }
     }
 
     private fun observeState() {
@@ -451,6 +541,8 @@ class FloatingCounterOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        snapAnimator?.cancel()
+        snapAnimator = null
         activeLongPressRunnable?.let { mainHandler.removeCallbacks(it) }
         activeLongPressRunnable = null
         scope.cancel()

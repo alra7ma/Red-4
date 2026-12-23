@@ -42,9 +42,6 @@ import com.example.ui.theme.SignalEmerald
 import com.example.util.CountFormatter
 import com.example.util.TimeFormatter
 
-private val DecreaseRed = Color(0xFFEF4444)
-private val UnchangedDashBg = Color(0xFF2B313E)
-
 @Composable
 fun SnapshotRowCard(
     snapshot: MonitorSnapshotEntity,
@@ -60,7 +57,7 @@ fun SnapshotRowCard(
             stringResource(R.string.dir_increased),
         )
         ChangeDirection.DECREASED -> Triple(
-            DecreaseRed,
+            MaterialTheme.colorScheme.error,
             AppIcons.AutoMirrored.Filled.TrendingDown,
             stringResource(R.string.dir_decreased),
         )
@@ -159,13 +156,13 @@ fun SnapshotRowCard(
                                 fontFamily = JetBrainsMonoFamily,
                                 fontWeight = FontWeight.ExtraBold,
                             ),
-                            color = DecreaseRed,
+                            color = MaterialTheme.colorScheme.error,
                         )
                     }
                     snapshot.direction == ChangeDirection.UNCHANGED || snapshot.direction == ChangeDirection.BASELINE -> {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = UnchangedDashBg,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
                         ) {
                             Text(
                                 text = "—",
@@ -173,7 +170,7 @@ fun SnapshotRowCard(
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.ExtraBold,
                                 ),
-                                color = Color.White,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }

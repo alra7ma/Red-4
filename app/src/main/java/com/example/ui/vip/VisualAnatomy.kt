@@ -184,23 +184,23 @@ private fun anatomyColors(tone: AnatomyTone): Pair<Color, Color> {
 
     return when (tone) {
         AnatomyTone.PREFIX -> {
-            val fg = if (isDark) Color(0xFF7CB2FF) else Color(0xFF1557B0)
+            val fg = if (isDark) VipColors.AnatomyPrefixDark else VipColors.AnatomyPrefixLight
             fg to fg.copy(alpha = bgAlpha)
         }
         AnatomyTone.GOLD -> {
-            val fg = if (isDark) Color(0xFFFFCA45) else Color(0xFF9C6400)
+            val fg = if (isDark) VipColors.AnatomyGoldDark else VipColors.AnatomyGoldLight
             fg to fg.copy(alpha = bgAlpha)
         }
         AnatomyTone.VIOLET -> {
-            val fg = if (isDark) Color(0xFFC49BFF) else Color(0xFF6200EA)
+            val fg = if (isDark) VipColors.AnatomyVioletDark else VipColors.AnatomyVioletLight
             fg to fg.copy(alpha = bgAlpha)
         }
         AnatomyTone.EMERALD -> {
-            val fg = if (isDark) Color(0xFF6FE3A4) else Color(0xFF147244)
+            val fg = if (isDark) VipColors.AnatomyEmeraldDark else VipColors.AnatomyEmeraldLight
             fg to fg.copy(alpha = bgAlpha)
         }
         AnatomyTone.CYAN -> {
-            val fg = if (isDark) Color(0xFF5CE1E6) else Color(0xFF007680)
+            val fg = if (isDark) VipColors.AnatomyCyanDark else VipColors.AnatomyCyanLight
             fg to fg.copy(alpha = bgAlpha)
         }
         AnatomyTone.NEUTRAL -> {

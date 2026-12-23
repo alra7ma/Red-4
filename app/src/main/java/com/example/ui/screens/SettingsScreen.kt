@@ -26,7 +26,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppThemeMode
-import com.example.model.AppThemePalette
 import com.example.model.CounterConfig
 import com.example.model.CounterProfile
 import com.example.model.FloatingOverlayConfig
@@ -60,7 +59,7 @@ fun SettingsScreen(
     onVibrationChange: (Boolean) -> Unit,
     onSelectAlertTone: (uri: String, title: String) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
-    onThemePaletteChange: (AppThemePalette) -> Unit,
+    onGroup1AlertChange: (Boolean) -> Unit = {},
     onRequestIgnoreBatteryOptimizations: () -> Unit,
     onRequestUnrestrictedData: () -> Unit,
     onOpenAppSettings: () -> Unit = {},
@@ -134,7 +133,6 @@ fun SettingsScreen(
                     SettingsAppearanceSystemContent(
                         prefs = prefs,
                         onThemeModeChange = onThemeModeChange,
-                        onThemePaletteChange = onThemePaletteChange,
                     )
                 }
             }
@@ -145,6 +143,7 @@ fun SettingsScreen(
                         prefs = prefs,
                         onFlashDropAlertChange = onFlashDropAlertChange,
                         onAutoVipSnapshotChange = onAutoVipSnapshotChange,
+                        onGroup1AlertChange = onGroup1AlertChange,
                         onQuietHoursEnabledChange = onQuietHoursEnabledChange,
                         onQuietStartMinutesChange = onQuietStartMinutesChange,
                         onQuietEndMinutesChange = onQuietEndMinutesChange,

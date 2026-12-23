@@ -27,8 +27,26 @@ object VipColors {
     val PatternIndigoDark = Color(0xFFAEC6FF)
     val PatternIndigoContainerDark = Color(0xFF1C2D5A)
 
+    val StarGoldLight = Color(0xFFB37400)
+    val StarGoldDark = Color(0xFFFFB300)
+
+    val AnatomyPrefixLight = Color(0xFF1557B0)
+    val AnatomyPrefixDark = Color(0xFF7CB2FF)
+    val AnatomyGoldLight = Color(0xFF9C6400)
+    val AnatomyGoldDark = Color(0xFFFFCA45)
+    val AnatomyVioletLight = Color(0xFF6200EA)
+    val AnatomyVioletDark = Color(0xFFC49BFF)
+    val AnatomyEmeraldLight = Color(0xFF147244)
+    val AnatomyEmeraldDark = Color(0xFF6FE3A4)
+    val AnatomyCyanLight = Color(0xFF007680)
+    val AnatomyCyanDark = Color(0xFF5CE1E6)
+
     val GeminiSapphire = Color(0xFF1A73E8)
     val GeminiViolet = Color(0xFF7C4DFF)
+
+    @Composable
+    fun starGold(darkTheme: Boolean = LocalIsDarkTheme.current): Color =
+        if (darkTheme) StarGoldDark else StarGoldLight
 
     @Composable
     fun statusPalette(status: AcceptanceStatus, darkTheme: Boolean = LocalIsDarkTheme.current): VipStatusPalette {

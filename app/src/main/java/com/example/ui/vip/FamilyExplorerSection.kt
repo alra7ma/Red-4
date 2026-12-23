@@ -1,5 +1,6 @@
 package com.example.ui.vip
 
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,23 +13,34 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ui.components.CenteredChartChip
 import com.example.ui.icons.AppIcons
+import com.example.util.copyPlainTextToClipboard
 import com.example.vip.AnalyzedNumber
 import com.example.vip.FamilyStepBucket
 import com.example.vip.SpecAnalyzer
+import kotlinx.coroutines.delay
 
 enum class FamilyStepFilter(
     val label: String,
@@ -271,6 +283,15 @@ internal fun FamilyGroupCard(
     onCopy: (String) -> Unit,
     onReserve: (String) -> Unit,
 ) {
+    val context = LocalContext.current
+    var copiedGroup by remember(title, numbers) { mutableStateOf(false) }
+    LaunchedEffect(copiedGroup) {
+        if (copiedGroup) {
+            delay(1800L)
+            copiedGroup = false
+        }
+    }
+
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
@@ -293,9 +314,9 @@ internal fun FamilyGroupCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
                         imageVector = AppIcons.Filled.Layers,
@@ -308,7 +329,9 @@ internal fun FamilyGroupCard(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 4.dp),
                     )
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -319,7 +342,48 @@ internal fun FamilyGroupCard(
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            if (numbers.isNotEmpty()) {
+                                context.copyPlainTextToClipboard(numbers.joinToString("\n"))
+                                copiedGroup = true
+                            }
+                        },
+                        modifier = Modifier.testTag("${cardTagPrefix}_copy_group"),
+                    ) {
+                        Icon(
+                            imageVector = if (copiedGroup) Icons.Filled.Check else AppIcons.Filled.ContentCopy,
+                            contentDescription = if (copiedGroup) "تم نسخ أرقام المجموعة" else "نسخ أرقام المجموعة",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            if (numbers.isNotEmpty()) {
+                                val shareText = buildString {
+                                    appendLine(title)
+                                    numbers.forEach { appendLine(it) }
+                                }.trimEnd()
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, shareText)
+                                }
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(intent, "مشاركة أرقام المجموعة"))
+                                }
+                            }
+                        },
+                        modifier = Modifier.testTag("${cardTagPrefix}_share_group"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = "مشاركة أرقام المجموعة",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }

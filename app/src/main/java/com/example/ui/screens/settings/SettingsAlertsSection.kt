@@ -59,6 +59,7 @@ fun SettingsAlertsContent(
     prefs: MonitorPreferences,
     onFlashDropAlertChange: (Boolean) -> Unit,
     onAutoVipSnapshotChange: (Boolean) -> Unit,
+    onGroup1AlertChange: (Boolean) -> Unit = {},
     onQuietHoursEnabledChange: (Boolean) -> Unit,
     onQuietStartMinutesChange: (Int) -> Unit,
     onQuietEndMinutesChange: (Int) -> Unit,
@@ -137,6 +138,13 @@ fun SettingsAlertsContent(
         checked = prefs.autoVipSnapshotOnDropEnabled,
         onCheckedChange = onAutoVipSnapshotChange,
         testTag = "switch_auto_vip_snapshot",
+    )
+
+    SettingSwitchRow(
+        title = "تنبيه عند أرقام المجموعة 1 الجديدة",
+        checked = prefs.alertOnGroup1NewNumbers,
+        onCheckedChange = onGroup1AlertChange,
+        testTag = "switch_group1_alert",
     )
 
     // Quiet Sleep Hours

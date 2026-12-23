@@ -25,10 +25,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Person
@@ -58,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +76,7 @@ import com.example.data.web.disposeSafely
 import com.example.data.web.ensureWebViewCacheDirs
 import com.example.data.web.WebViewThemeSpec
 import com.example.model.MonitorPreset
+import com.example.ui.icons.AppIcons
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalOledProMode
 import com.example.util.ReserveUserProfile
@@ -153,6 +157,8 @@ fun LiveWebViewScreen(
     var showNoUsersBanner by remember { mutableStateOf(false) }
     var pickerUsers by remember { mutableStateOf<List<ReserveUserProfile>?>(null) }
     var fillDetailsJob by remember { mutableStateOf<Job?>(null) }
+    var keepScreenOn by remember { mutableStateOf(false) }
+    val hostView = LocalView.current
 
     val expectedHost = remember(targetUrl) {
         runCatching { Uri.parse(targetUrl).host?.lowercase() }.getOrNull()
@@ -230,6 +236,20 @@ fun LiveWebViewScreen(
             webView.setBackgroundColor(themeSpec.backgroundArgb)
             runCatching {
                 webView.evaluateJavascript(WebViewThemeScript.buildApplyThemeJs(themeSpec), null)
+            }
+        }
+    }
+
+    val effectiveKeepScreenOn = keepScreenOn || isReserveRunnerActive || showChooseMyselfPrompt
+    DisposableEffect(hostView, webView, webViewAlive, effectiveKeepScreenOn) {
+        hostView.keepScreenOn = effectiveKeepScreenOn
+        if (webViewAlive) {
+            runCatching { webView.keepScreenOn = effectiveKeepScreenOn }
+        }
+        onDispose {
+            hostView.keepScreenOn = false
+            if (webViewAlive) {
+                runCatching { webView.keepScreenOn = false }
             }
         }
     }
@@ -1135,6 +1155,62 @@ fun LiveWebViewScreen(
                         Text(stringResource(R.string.btn_reload_page))
                     }
                 }
+            }
+        }
+
+        Surface(
+            onClick = { keepScreenOn = !keepScreenOn },
+            shape = CircleShape,
+            color = if (effectiveKeepScreenOn) {
+                colorScheme.primaryContainer.copy(alpha = 0.94f)
+            } else {
+                colorScheme.surface.copy(alpha = 0.90f)
+            },
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (effectiveKeepScreenOn) {
+                    colorScheme.primary.copy(alpha = 0.65f)
+                } else {
+                    colorScheme.outline.copy(alpha = 0.35f)
+                },
+            ),
+            shadowElevation = 4.dp,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .navigationBarsPadding()
+                .padding(12.dp)
+                .heightIn(min = 48.dp)
+                .testTag("live_keep_screen_on_toggle"),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = AppIcons.Filled.LightMode,
+                    contentDescription = if (effectiveKeepScreenOn) {
+                        "الشاشة مضاءة تلقائياً"
+                    } else {
+                        "إبقاء الشاشة مضاءة"
+                    },
+                    tint = if (effectiveKeepScreenOn) {
+                        colorScheme.onPrimaryContainer
+                    } else {
+                        colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = if (effectiveKeepScreenOn) "الشاشة نشطة" else "إبقاء الشاشة",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (effectiveKeepScreenOn) {
+                        colorScheme.onPrimaryContainer
+                    } else {
+                        colorScheme.onSurface
+                    },
+                )
             }
         }
     }

@@ -230,7 +230,7 @@ internal fun AnalyzedNumberCard(
                             Icon(
                                 imageVector = if (isStarred) Icons.Filled.Star else AppIcons.Filled.StarBorder,
                                 contentDescription = if (isStarred) "إزالة من الخزنة ${item.number}" else "حفظ في الخزنة ${item.number}",
-                                tint = if (isStarred) Color(0xFFFFB300) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (isStarred) VipColors.starGold() else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(19.dp),
                             )
                         }

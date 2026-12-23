@@ -70,15 +70,9 @@ class MainActivity : ComponentActivity() {
                     controller.isAppearanceLightNavigationBars = !useDarkTheme
                 }
             }
-            val activeCounter = state.counters.firstOrNull { it.key == state.prefs.activeCounterKey }
-            val activeAccentColor = Color(
-                activeCounter?.effectiveAccentColorArgb ?: CounterAccentPalette.CRIMSON_ARGB
-            )
             RedCounterTheme(
                 darkTheme = useDarkTheme,
                 oledMode = state.prefs.themeMode == AppThemeMode.OLED,
-                accentColor = activeAccentColor,
-                themePalette = state.prefs.themePalette,
             ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     RedCounterMonitorRoot(

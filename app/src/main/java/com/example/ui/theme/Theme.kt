@@ -16,7 +16,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.example.model.AppThemePalette
 
 val LocalIsDarkTheme = compositionLocalOf { false }
 val LocalOledProMode = compositionLocalOf { false }
@@ -133,8 +132,6 @@ fun RedCounterTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     oledMode: Boolean = false,
     dynamicColor: Boolean = false,
-    @Suppress("UNUSED_PARAMETER") accentColor: Color = VodafoneCrimson,
-    @Suppress("UNUSED_PARAMETER") themePalette: AppThemePalette = AppThemePalette.CARBON_DARK,
     content: @Composable () -> Unit,
 ) {
     val effectiveDark = darkTheme || oledMode
