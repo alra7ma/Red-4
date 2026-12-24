@@ -221,7 +221,7 @@ fun VisualNumberAnatomyRow(
     val chipHorizontalPadding = if (compact) 3.dp else 6.dp
     val chipVerticalPadding = if (compact) 2.5.dp else 3.dp
     val chipSpacing = if (compact) 1.5.dp else 3.dp
-    val fontSize: TextUnit = if (compact) 11.5.sp else 15.sp
+    val fontSize: TextUnit = if (compact) 13.sp else 15.sp
     val letterSpacing: TextUnit = if (compact) 0.sp else 0.6.sp
     val cornerRadius = if (compact) 6.dp else 7.dp
 

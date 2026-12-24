@@ -10,8 +10,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
@@ -38,12 +41,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import com.example.ui.icons.AppIcons
 import com.example.util.PaymentProofOption
 import com.example.util.ReserveUserProfile
@@ -52,7 +60,14 @@ import com.example.util.ReserveUsersStore
 @Composable
 fun SettingsUsersContent() {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val store = remember(context) { ReserveUsersStore(context.applicationContext) }
+
+    val dismissKeyboard = {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
 
     var hasPin by remember { mutableStateOf(store.hasPin()) }
     var isUnlocked by remember { mutableStateOf(false) }
@@ -146,6 +161,26 @@ fun SettingsUsersContent() {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            val submitSetupPin = {
+                when {
+                    !ReserveUsersStore.isValidPin(pinEntry) -> {
+                        pinError = "أدخل رقماً سرياً من 4 إلى 8 أرقام"
+                    }
+                    pinEntry != confirmPinEntry -> {
+                        pinError = "الرقمان غير متطابقين"
+                    }
+                    store.setPin(pinEntry) -> {
+                        dismissKeyboard()
+                        hasPin = true
+                        isUnlocked = true
+                        pinEntry = ""
+                        confirmPinEntry = ""
+                        pinError = null
+                        users = store.loadUsers()
+                        triggerAutoBackup()
+                    }
+                }
+            }
             PinOutlinedTextField(
                 value = pinEntry,
                 onValueChange = { raw ->
@@ -154,6 +189,7 @@ fun SettingsUsersContent() {
                 },
                 label = "الرقم السري الجديد",
                 testTag = "users_setup_pin_input",
+                imeAction = ImeAction.Next,
             )
             PinOutlinedTextField(
                 value = confirmPinEntry,
@@ -165,27 +201,11 @@ fun SettingsUsersContent() {
                 isError = pinError != null,
                 supportingText = pinError,
                 testTag = "users_setup_pin_confirm_input",
+                imeAction = ImeAction.Done,
+                onDone = submitSetupPin,
             )
             Button(
-                onClick = {
-                    when {
-                        !ReserveUsersStore.isValidPin(pinEntry) -> {
-                            pinError = "أدخل رقماً سرياً من 4 إلى 8 أرقام"
-                        }
-                        pinEntry != confirmPinEntry -> {
-                            pinError = "الرقمان غير متطابقين"
-                        }
-                        store.setPin(pinEntry) -> {
-                            hasPin = true
-                            isUnlocked = true
-                            pinEntry = ""
-                            confirmPinEntry = ""
-                            pinError = null
-                            users = store.loadUsers()
-                            triggerAutoBackup()
-                        }
-                    }
-                },
+                onClick = submitSetupPin,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -196,6 +216,17 @@ fun SettingsUsersContent() {
                 Text("تعيين الرقم السري وفتح القسم")
             }
         } else if (!isUnlocked) {
+            val submitUnlockPin = {
+                if (store.verifyPin(pinEntry)) {
+                    dismissKeyboard()
+                    isUnlocked = true
+                    pinEntry = ""
+                    pinError = null
+                    users = store.loadUsers()
+                } else {
+                    pinError = "الرقم السري غير صحيح"
+                }
+            }
             Text(
                 text = "هذا القسم محمي برقم سري • عدد المستخدمين المحفوظين: ${users.size}",
                 style = MaterialTheme.typography.bodySmall,
@@ -211,18 +242,11 @@ fun SettingsUsersContent() {
                 isError = pinError != null,
                 supportingText = pinError,
                 testTag = "users_pin_input",
+                imeAction = ImeAction.Done,
+                onDone = submitUnlockPin,
             )
             Button(
-                onClick = {
-                    if (store.verifyPin(pinEntry)) {
-                        isUnlocked = true
-                        pinEntry = ""
-                        pinError = null
-                        users = store.loadUsers()
-                    } else {
-                        pinError = "الرقم السري غير صحيح"
-                    }
-                },
+                onClick = submitUnlockPin,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -248,6 +272,7 @@ fun SettingsUsersContent() {
                 }
                 OutlinedButton(
                     onClick = {
+                        dismissKeyboard()
                         isUnlocked = false
                         revealedUserIds = emptySet()
                     },
@@ -397,6 +422,7 @@ fun SettingsUsersContent() {
     pendingDeleteUser?.let { targetUser ->
         AlertDialog(
             onDismissRequest = { pendingDeleteUser = null },
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOff),
             title = { Text("حذف المستخدم نهائياً", fontWeight = FontWeight.Bold) },
             text = {
                 Text("هل تريد حذف بيانات «${targetUser.fullName}» نهائياً؟ لا يمكن التراجع عن هذا الإجراء.")
@@ -445,11 +471,15 @@ private fun ReserveUserEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOff),
         title = {
             Text(if (initialUser == null) "إضافة مستخدم" else "تعديل بيانات المستخدم")
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OutlinedTextField(
                     value = nationalId,
                     onValueChange = { raw ->
@@ -603,9 +633,13 @@ private fun ChangeUsersPinDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOff),
         title = { Text("تغيير الرقم السري") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 PinOutlinedTextField(
                     value = currentPin,
                     onValueChange = {
@@ -682,15 +716,34 @@ private fun PinOutlinedTextField(
     testTag: String,
     isError: Boolean = false,
     supportingText: String? = null,
+    imeAction: ImeAction = ImeAction.Done,
+    onDone: (() -> Unit)? = null,
 ) {
     var visible by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
         singleLine = true,
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+        // Use Number (not NumberPassword) so system IME does not block screenshots with FLAG_SECURE;
+        // characters remain visually masked by PasswordVisualTransformation.
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Number,
+            imeAction = imeAction,
+        ),
+        keyboardActions = KeyboardActions(
+            onDone = {
+                if (onDone != null) {
+                    onDone()
+                } else {
+                    focusManager.clearFocus(force = true)
+                    keyboardController?.hide()
+                }
+            },
+        ),
         isError = isError,
         supportingText = supportingText?.let { msg -> { Text(msg) } },
         trailingIcon = {

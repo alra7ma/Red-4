@@ -672,7 +672,7 @@ class WebViewCounterFetcher(private val context: Context) : CounterFetcher {
                 VipBatchScrollScript.buildBatch28ScrollJs(
                     targetCount = targetCount,
                     liteMode = true,
-                    preScrollDelayMs = 800L,
+                    preScrollDelayMs = 500L,
                 ),
                 null,
             )

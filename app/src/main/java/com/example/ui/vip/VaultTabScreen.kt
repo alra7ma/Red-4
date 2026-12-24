@@ -629,7 +629,7 @@ fun VaultTabScreen(
                                                 style = MaterialTheme.typography.titleMedium.copy(
                                                     fontFamily = JetBrainsMonoFamily,
                                                     fontWeight = FontWeight.Bold,
-                                                    fontSize = 15.sp,
+                                                    fontSize = 16.sp,
                                                 ),
                                             )
                                         }
