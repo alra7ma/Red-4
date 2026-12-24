@@ -3,23 +3,22 @@ package com.example.data.web
 import org.json.JSONObject
 
 /**
- * Builds JavaScript evaluated inside the live Vodafone eShop WebView to execute the full
- * automated reservation flow:
+ * Builds JavaScript evaluated inside the live Vodafone eShop WebView to execute the
+ * reservation flow:
  * 1. Paste the target phone number into the "الرقم يشمل" search/filter input.
  * 2. Click the matching line chip/card located above the "عدد الخطوط" counter.
  * 3. Wait a short settle delay ([POST_CARD_CLICK_DELAY_MS]) after selecting the line and dynamically
  *    click as soon as "إختر هذا الخط" is enabled.
  * 4. Click the sticky "إختر هذا الخط" button at the bottom of the page.
  * 5. Wait for the "الباقات" page and click "إختار باقة" (preferring RED+ ESSENTIAL).
- * 6. On the "الملخص" page, scroll instantly to "بتشتري لمين؟" and auto-select "لنفسي" using:
- *    - Direct native <select> mutation (including hidden/opacity-0 selects, never popping OS picker).
- *    - Already-rendered option/radio/chip matching across Shadow DOM & same-origin iframes.
- *    - Custom dropdown open + instant same-tick option click + React/Angular event dispatch.
- *    - Real viewport coordinate return ([needsRealTap]) so Android WebView dispatches an
- *      isTrusted MotionEvent tap when synthetic clicks are ignored.
- *    - Keyboard ArrowDown/Enter fallback for ARIA/Angular Material/ng-select comboboxes.
- *    Only after exhausting all automated strategies does it fall back to WAITING_USER_MYSELF.
- * 7. [buildFillUserDetailsJs] fills National ID, first name, and last name from the chosen user profile.
+ * 6. On the "الملخص" page, scroll once to "بتشتري لمين؟" and stop at WAITING_USER_MYSELF
+ *    (zero automated clicks/mutations on "لنفسي"). Once the user selects "لنفسي" manually,
+ *    [buildDetectMyselfSelectedJs] detects it so [buildFillUserDetailsJs] resumes automatically.
+ * 7. [buildFillUserDetailsJs] fills National ID, first name, last name, clicks "التالي",
+ *    selects the payment proof option, checks the consent checkbox, and clicks "الذهاب للدفع".
+ * 8. [buildCheckoutStepJs] clicks the sticky "المتابعة إلى الدفع" button on the cart page,
+ *    then scrolls down on the final checkout page so "اتمام عملية الشراء" sits centered on screen
+ *    for the user to tap manually.
  */
 object VodafoneReserveScript {
 
@@ -30,6 +29,9 @@ object VodafoneReserveScript {
     const val STAGE_AFTER_CARD_CLICKED = "AFTER_CARD_CLICKED"
     const val STAGE_AFTER_LINE_CHOSEN = "AFTER_LINE_CHOSEN"
     const val STAGE_AFTER_PLAN_CHOSEN = "AFTER_PLAN_CHOSEN"
+
+    const val CHECKOUT_PHASE_CART_PROCEED = "CART_PROCEED"
+    const val CHECKOUT_PHASE_CENTER_COMPLETE_PURCHASE = "CENTER_COMPLETE_PURCHASE"
 
     /**
      * Lightweight read-only JS check that inspects the Vodafone "الرقم يشمل" search input
@@ -319,7 +321,6 @@ object VodafoneReserveScript {
         attemptNonce: Long = 0L,
         postCardClickDelayMs: Long = POST_CARD_CLICK_DELAY_MS,
         resumeStage: String = STAGE_START,
-        preferredMyselfStrategy: String? = null,
     ): String {
         val digits = phoneNumber.filter { it.isDigit() }
         val short9Digits = if (digits.length == 11 && digits.startsWith("01")) digits.substring(2) else digits
@@ -329,7 +330,6 @@ object VodafoneReserveScript {
         val escapedShort8Digits = JSONObject.quote(short8Digits)
         val attemptKey = JSONObject.quote("${digits}_$attemptNonce")
         val escapedResumeStage = JSONObject.quote(resumeStage)
-        val escapedPreferredStrategy = JSONObject.quote(preferredMyselfStrategy.orEmpty().trim().uppercase())
         val delayMs = postCardClickDelayMs.coerceAtLeast(0L)
 
         return """
@@ -339,7 +339,6 @@ object VodafoneReserveScript {
             var short8 = $escapedShort8Digits;
             var attemptKey = $attemptKey;
             var resumeStage = $escapedResumeStage;
-            var preferredStrategy = $escapedPreferredStrategy;
             var requiredDelayMs = $delayMs;
 
             if (!fullNum) {
@@ -349,8 +348,6 @@ object VodafoneReserveScript {
                     cardClicked: false,
                     buttonClicked: false,
                     planClicked: false,
-                    whoDropdownClicked: false,
-                    myselfClicked: false,
                     myselfSelected: false,
                     remainingMs: 0,
                     detail: ""
@@ -367,24 +364,12 @@ object VodafoneReserveScript {
                     cardClickedAt: 0,
                     buttonClicked: false,
                     planClicked: false,
-                    whoDropdownClicked: false,
-                    whoDropdownClickedAt: 0,
-                    whoDropdownClicks: 0,
-                    whoAttemptCount: 0,
-                    myselfClicked: false,
-                    myselfClickedAt: 0,
-                    myselfClicks: 0,
-                    keyboardTried: false,
-                    reactTried: false,
-                    pointerTried: false,
-                    realTapSent: false,
+                    whoScrolledIntoView: false,
                     scrollDownCount: 0,
                     bottomBtnRetries: 0,
                     planBtnRetries: 0,
                     lineCardRetries: 0,
-                    myselfSelected: false,
-                    lastStrategy: "",
-                    triedStrategies: []
+                    myselfSelected: false
                 };
             }
             var state = window.__vfReserveStates[attemptKey];
@@ -489,14 +474,6 @@ object VodafoneReserveScript {
                 return false;
             }
 
-            function recordStrategy(name) {
-                if (!name) return;
-                state.lastStrategy = name;
-                if (state.triedStrategies.indexOf(name) === -1) {
-                    state.triedStrategies.push(name);
-                }
-            }
-
             function getViewportTapPoint(el) {
                 if (!el) return null;
                 try {
@@ -541,13 +518,9 @@ object VodafoneReserveScript {
                     cardClicked: state.cardClicked,
                     buttonClicked: state.buttonClicked,
                     planClicked: state.planClicked,
-                    whoDropdownClicked: state.whoDropdownClicked,
-                    myselfClicked: state.myselfClicked,
                     myselfSelected: state.myselfSelected,
                     remainingMs: remainingMs || 0,
                     detail: detail || "",
-                    strategyUsed: state.lastStrategy || "",
-                    triedStrategies: state.triedStrategies.join(","),
                     needsRealTap: !!tapPoint,
                     tapX: tapPoint ? tapPoint.x : -1,
                     tapY: tapPoint ? tapPoint.y : -1,
@@ -760,117 +733,6 @@ object VodafoneReserveScript {
                 input.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
                 input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, composed: true }));
                 input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, composed: true }));
-            }
-
-            function invokeReactPropsHandler(el, handlerName) {
-                if (!el) return false;
-                var cur = el;
-                for (var d = 0; cur && d < 3; d++) {
-                    try {
-                        var keys = Object.keys(cur);
-                        for (var k = 0; k < keys.length; k++) {
-                            var key = keys[k];
-                            if (key.indexOf("__reactProps$") === 0 || key.indexOf("__reactEventHandlers$") === 0) {
-                                var props = cur[key];
-                                if (props && typeof props[handlerName] === "function") {
-                                    props[handlerName]({
-                                        target: el,
-                                        currentTarget: cur,
-                                        bubbles: true,
-                                        cancelable: true,
-                                        defaultPrevented: false,
-                                        preventDefault: function() { this.defaultPrevented = true; },
-                                        stopPropagation: function() {},
-                                        persist: function() {},
-                                        nativeEvent: { target: el, isTrusted: true }
-                                    });
-                                    return true;
-                                }
-                            }
-                        }
-                    } catch (e) {}
-                    cur = cur.parentElement;
-                }
-                return false;
-            }
-
-            function dispatchPointerMouseClick(el) {
-                if (!el) return false;
-                try {
-                    var r = el.getBoundingClientRect();
-                    var cx = r.left + r.width / 2;
-                    var cy = r.top + r.height / 2;
-                    var opts = { bubbles: true, cancelable: true, composed: true, view: window, clientX: cx, clientY: cy, button: 0, buttons: 1 };
-                    if (typeof PointerEvent === "function") {
-                        el.dispatchEvent(new PointerEvent("pointerdown", opts));
-                    }
-                    el.dispatchEvent(new MouseEvent("mousedown", opts));
-                    var upOpts = { bubbles: true, cancelable: true, composed: true, view: window, clientX: cx, clientY: cy, button: 0, buttons: 0 };
-                    if (typeof PointerEvent === "function") {
-                        el.dispatchEvent(new PointerEvent("pointerup", upOpts));
-                    }
-                    el.dispatchEvent(new MouseEvent("mouseup", upOpts));
-                    el.dispatchEvent(new MouseEvent("click", upOpts));
-                    return true;
-                } catch (e) {
-                    return dispatchSimpleClick(el);
-                }
-            }
-
-            function selectNativeOption(selectEl) {
-                if (!selectEl || !selectEl.options) return { found: false, alreadySelected: false, applied: false };
-                var opts = selectEl.options;
-                for (var oi = 0; oi < opts.length; oi++) {
-                    var opt = opts[oi];
-                    var optLabel = opt.text || opt.label || opt.textContent ||
-                        (opt.getAttribute ? (opt.getAttribute("aria-label") || opt.getAttribute("title") || "") : "");
-                    var optDataVal = opt.getAttribute ? (opt.getAttribute("data-value") || "") : "";
-                    if (isMyselfOptionText(optLabel) || isMyselfOptionValue(opt.value) || isMyselfOptionValue(optDataVal)) {
-                        if (selectEl.selectedIndex === oi && opt.selected) {
-                            return { found: true, alreadySelected: true, applied: true };
-                        }
-                        try { selectEl.focus(); } catch (e) {}
-                        try {
-                            opt.selected = true;
-                            selectEl.selectedIndex = oi;
-                        } catch (e) {}
-                        try {
-                            setFrameworkValue(window.HTMLSelectElement.prototype, selectEl, opt.value);
-                        } catch (e) {
-                            selectEl.value = opt.value;
-                        }
-                        selectEl.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
-                        selectEl.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
-                        invokeReactPropsHandler(selectEl, "onChange");
-                        selectEl.dispatchEvent(new Event("blur", { bubbles: true, composed: true }));
-                        return { found: true, alreadySelected: false, applied: true };
-                    }
-                }
-                return { found: false, alreadySelected: false, applied: false };
-            }
-
-            function findLabelForElement(el) {
-                if (!el || !el.id) return null;
-                try {
-                    var root = (typeof el.getRootNode === "function") ? el.getRootNode() : document;
-                    if (root && root.querySelector) {
-                        var local = root.querySelector("label[for='" + el.id + "']");
-                        if (local) return local;
-                    }
-                } catch (e) {}
-                try {
-                    return document.querySelector("label[for='" + el.id + "']");
-                } catch (e) {
-                    return null;
-                }
-            }
-
-            function dispatchKey(el, key, code, keyCode) {
-                if (!el) return;
-                try {
-                    el.dispatchEvent(new KeyboardEvent("keydown", { key: key, code: code, keyCode: keyCode, which: keyCode, bubbles: true, cancelable: true, composed: true }));
-                    el.dispatchEvent(new KeyboardEvent("keyup", { key: key, code: code, keyCode: keyCode, which: keyCode, bubbles: true, cancelable: true, composed: true }));
-                } catch (e) {}
             }
 
             function findBestSearchInput() {
@@ -1272,144 +1134,8 @@ object VodafoneReserveScript {
                 }
                 return {
                     rawText: best ? norm(best.tagName === "INPUT" ? (best.value || "") : (best.textContent || best.innerText || "")) : "",
-                    el: resolveDropdownWrapper(best, labelEl)
+                    el: best
                 };
-            }
-
-            function resolveClickableMyselfOption(el, labelEl, triggerEl) {
-                if (!el) return null;
-                var best = el;
-                var cur = el;
-                for (var depth = 0; cur && cur !== document.body && depth < 4; depth++) {
-                    if (cur === labelEl || cur === triggerEl) break;
-                    var text = normArabic(cur.textContent || "");
-                    if (text.length > 48 || text.indexOf("لغيري") !== -1 || text.indexOf("لشخص اخر") !== -1 || isBuyingForWhoText(text)) {
-                        break;
-                    }
-                    var tag = cur.tagName;
-                    var role = (cur.getAttribute("role") || "").toLowerCase();
-                    var cls = typeof cur.className === "string" ? cur.className : "";
-                    var cursor = (window.getComputedStyle(cur).cursor || "").toLowerCase();
-                    if (tag === "LI" || tag === "BUTTON" || tag === "A" || tag === "LABEL" ||
-                        role === "option" || role === "menuitem" || role === "radio" ||
-                        /\b(option|item|menu-item|dropdown-item|select-option|ng-option|mat-option)\b/i.test(cls) ||
-                        cursor === "pointer") {
-                        best = cur;
-                        if (tag === "LI" || tag === "BUTTON" || tag === "LABEL" || role === "option" || role === "menuitem") {
-                            break;
-                        }
-                    }
-                    cur = cur.parentElement;
-                }
-                return best;
-            }
-
-            function findMyselfOptionInPopup(triggerEl, labelEl) {
-                var triggerRect = triggerEl ? triggerEl.getBoundingClientRect() : null;
-                var extraRoots = [];
-                if (triggerEl && triggerEl.getAttribute) {
-                    var refIds = ((triggerEl.getAttribute("aria-controls") || "") + " " + (triggerEl.getAttribute("aria-owns") || "")).trim();
-                    if (refIds) {
-                        var parts = refIds.split(/\s+/);
-                        for (var r = 0; r < parts.length; r++) {
-                            var refEl = document.getElementById(parts[r]);
-                            if (refEl) extraRoots.push(refEl);
-                        }
-                    }
-                }
-                var selector = "li, [role='option'], [role='menuitem'], [role='radio'], [role='tab'], .mat-option, .mat-mdc-option, .ng-option, .p-dropdown-item, .dropdown-item, [data-value], button, a, label, div, span, p, input[type='radio']";
-                var nodes = [];
-                for (var er = 0; er < extraRoots.length; er++) {
-                    var rn = queryAllDeep(selector, extraRoots[er]);
-                    for (var ri = 0; ri < rn.length; ri++) nodes.push(rn[ri]);
-                }
-                var globalNodes = queryAllDeep(selector);
-                for (var gi = 0; gi < globalNodes.length; gi++) nodes.push(globalNodes[gi]);
-
-                var best = null;
-                var bestScore = -1e9;
-
-                for (var i = 0; i < nodes.length; i++) {
-                    var el = nodes[i];
-                    if (el.tagName === "OPTION") continue;
-                    if (el.tagName === "INPUT" && el.type === "radio") {
-                        var assocLabel = "";
-                        var lbl = findLabelForElement(el);
-                        if (lbl) assocLabel = lbl.textContent || "";
-                        if (!assocLabel && el.parentElement) assocLabel = el.parentElement.textContent || "";
-                        if (isMyselfOptionText(assocLabel) && isVisibleAllowZeroOpacity(el)) {
-                            return el;
-                        }
-                        continue;
-                    }
-                    if (el.children.length > 5 || !isVisibleAllowZeroOpacity(el) || isDisabled(el, true)) continue;
-                    if (labelEl && (el === labelEl || labelEl.contains(el))) continue;
-                    if (triggerEl && el === triggerEl) continue;
-
-                    var raw = norm(el.textContent || el.innerText || el.getAttribute("aria-label") || el.getAttribute("title") || "");
-                    var dataVal = el.getAttribute("data-value") || el.getAttribute("value") || "";
-                    var textMatches = isMyselfOptionText(raw);
-                    var valMatches = isMyselfOptionValue(dataVal);
-                    if (!textMatches && !valMatches) continue;
-
-                    // Ignore the closed trigger text unless it sits inside an open popup menu
-                    if (triggerEl && triggerEl.contains(el)) {
-                        var insidePopup = el.closest && el.closest("[role='listbox'], [role='menu'], [role='radiogroup'], ul, .dropdown-menu, .ng-dropdown-panel, .p-dropdown-panel, .cdk-overlay-pane, [class*='options'], [class*='menu']");
-                        if (!insidePopup) continue;
-                    }
-
-                    var normText = normArabic(raw);
-                    var score = 0;
-                    if (normText === "لنفسي") score += 320;
-                    else if (textMatches) score += 160;
-                    if (valMatches) score += 120;
-
-                    var role = (el.getAttribute("role") || "").toLowerCase();
-                    var cls = typeof el.className === "string" ? el.className : "";
-                    if (el.tagName === "LI" || role === "option" || role === "menuitem" || role === "radio" || role === "tab") score += 200;
-                    if (/\b(mat-option|mat-mdc-option|ng-option|p-dropdown-item|dropdown-item|option)\b/i.test(cls)) score += 160;
-                    if (el.tagName === "BUTTON" || el.tagName === "LABEL" || el.tagName === "A") score += 90;
-                    if (el.closest && el.closest("[role='listbox'], [role='menu'], [role='radiogroup'], [class*='dropdown'], [class*='menu'], [class*='option'], [class*='list'], .cdk-overlay-pane, .ng-dropdown-panel, .p-dropdown-panel, ul")) score += 160;
-                    if (el.children.length === 0) score += 45;
-                    if (triggerRect) {
-                        var rect = el.getBoundingClientRect();
-                        if (rect.top >= triggerRect.top - 16) score += 60;
-                    }
-                    if (score > bestScore) {
-                        bestScore = score;
-                        best = el;
-                    }
-                }
-                return resolveClickableMyselfOption(best, labelEl, triggerEl);
-            }
-
-            function selectPopupMyselfOption(optionEl, mode) {
-                if (!optionEl) return false;
-                try { optionEl.scrollIntoView({ behavior: "auto", block: "center" }); } catch (e) {}
-                if (optionEl.tagName === "INPUT" && optionEl.type === "radio") {
-                    try {
-                        var chkSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "checked");
-                        if (chkSetter && chkSetter.set) chkSetter.set.call(optionEl, true);
-                        else optionEl.checked = true;
-                    } catch (e) { optionEl.checked = true; }
-                    optionEl.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
-                    optionEl.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
-                    invokeReactPropsHandler(optionEl, "onChange");
-                    var lbl = findLabelForElement(optionEl);
-                    if (lbl) dispatchSimpleClick(lbl);
-                    return dispatchSimpleClick(optionEl);
-                }
-                if (mode === "REACT_PROPS_DIRECT") {
-                    var fired = invokeReactPropsHandler(optionEl, "onClick");
-                    if (!fired) fired = invokeReactPropsHandler(optionEl, "onMouseDown");
-                    if (!fired) fired = invokeReactPropsHandler(optionEl, "onPointerDown");
-                    return fired;
-                }
-                if (mode === "POPUP_POINTER_MOUSE") {
-                    return dispatchPointerMouseClick(optionEl);
-                }
-                // POPUP_CLEAN_CLICK: single clean click prevents double-toggling popups
-                return dispatchSimpleClick(optionEl);
             }
 
             function isMyselfConfirmedInDom(whoLabel, whoCard) {
@@ -1558,15 +1284,8 @@ object VodafoneReserveScript {
                 }
             }
 
-            // Step 6: On the summary page, scroll instantly to "بتشتري لمين؟" and deterministically
-            // auto-select "لنفسي" prioritizing the previously winning strategy (if pinned):
-            // (1) NATIVE_SELECT — Direct <select> mutation (no OS dialog)
-            // (2) RADIO_DIRECT — Direct radio input + Shadow DOM label activation
-            // (3) POPUP_CLEAN_CLICK — Single clean .click() on option (avoids open+close double-toggle)
-            // (4) POPUP_POINTER_MOUSE — pointerdown/mousedown/pointerup/mouseup/click
-            // (5) REACT_PROPS_DIRECT — Direct __reactProps$ handler invocation
-            // (6) REAL_OS_TAP — Genuine isTrusted MotionEvent tap from Android WebView (iframe-adjusted)
-            // (7) KEYBOARD_COMBOBOX — Focus + Space / ArrowDown / Enter
+            // Step 6: On the summary page, scroll once to "بتشتري لمين؟" and stop for the user
+            // to select "لنفسي" manually. Resume automatically once DOM confirms the selection.
             var whoLabel = findBuyingForWhoLabel();
             if (!whoLabel) {
                 if (state.scrollDownCount < 8) {
@@ -1576,175 +1295,536 @@ object VodafoneReserveScript {
                 return makeResponse("WAITING_BUYING_FOR_WHO", 0, "waiting_buying_for_who");
             }
 
-            try { whoLabel.scrollIntoView({ behavior: "auto", block: "center" }); } catch (e) {}
+            if (!state.whoScrolledIntoView) {
+                state.whoScrolledIntoView = true;
+                try { whoLabel.scrollIntoView({ behavior: "auto", block: "center" }); } catch (e) {}
+            }
             var whoCard = findBuyingForWhoCard(whoLabel);
 
-            // Confirm immediately if "لنفسي" is already selected or NID field is visible
+            // Confirm immediately if the user already selected "لنفسي" (or NID field is visible)
             if (isMyselfConfirmedInDom(whoLabel, whoCard)) {
                 state.myselfSelected = true;
-                state.myselfClicked = true;
-                state.whoDropdownClicked = true;
                 return makeResponse("MYSELF_SELECTED", 0, "myself_confirmed");
             }
 
-            state.whoAttemptCount++;
-            var MAX_WHO_ATTEMPTS = 28;
+            // Never click or mutate "لنفسي" automatically — wait for the user's tap.
+            return makeResponse("WAITING_USER_MYSELF", 0, "awaiting_manual_myself");
+        })();
+        """.trimIndent()
+    }
 
-            // Strategy 1: Native <select> (including hidden/opacity-0 styled overlays) — NEVER click it!
-            var nativeSelect = findAnyNativeSelectForMyself(whoLabel, whoCard);
-            if (nativeSelect) {
-                recordStrategy("NATIVE_SELECT");
-                var selResult = selectNativeOption(nativeSelect);
-                if (selResult.found) {
-                    state.whoDropdownClicked = true;
-                    state.myselfClicked = true;
-                    state.myselfClickedAt = Date.now();
-                    if (isMyselfConfirmedInDom(whoLabel, whoCard)) {
-                        state.myselfSelected = true;
-                        return makeResponse("MYSELF_SELECTED", 0, "native_select_confirmed");
-                    }
-                    return makeResponse("VERIFYING_MYSELF_SELECTION", 0, "native_select_applied");
-                }
-            }
-
-            var dropdownInfo = findCustomDropdownUnderLabel(whoLabel, whoCard);
-            var dropdownEl = dropdownInfo.el;
-
-            function trySelectVisibleOption(opt) {
-                var isRadio = opt.tagName === "INPUT" && opt.type === "radio";
-                var mode;
-                if (isRadio) {
-                    mode = "RADIO_DIRECT";
-                } else if (state.myselfClicks === 0) {
-                    // Prioritize pinned strategy when it matches a popup option strategy
-                    if (preferredStrategy === "POPUP_POINTER_MOUSE" || preferredStrategy === "REACT_PROPS_DIRECT") {
-                        mode = preferredStrategy;
-                    } else {
-                        mode = "POPUP_CLEAN_CLICK";
-                    }
-                } else if (state.myselfClicks === 1) {
-                    mode = (preferredStrategy === "POPUP_POINTER_MOUSE") ? "POPUP_CLEAN_CLICK" : "POPUP_POINTER_MOUSE";
-                } else if (state.myselfClicks === 2 && !state.reactTried) {
-                    state.reactTried = true;
-                    mode = "REACT_PROPS_DIRECT";
-                } else if (state.myselfClicks === 3) {
-                    mode = "REAL_OS_TAP";
-                } else {
-                    mode = "POPUP_POINTER_MOUSE";
-                }
-                recordStrategy(mode);
-                if (mode === "REAL_OS_TAP") {
-                    state.myselfClicked = true;
-                    state.myselfClicks++;
-                    state.myselfClickedAt = Date.now();
-                    state.realTapSent = true;
-                    return makeResponse("VERIFYING_MYSELF_SELECTION", 0, "popup_real_os_tap", getViewportTapPoint(opt));
-                }
-                selectPopupMyselfOption(opt, mode);
-                state.myselfClicked = true;
-                state.myselfClicks++;
-                state.myselfClickedAt = Date.now();
-                if (isMyselfConfirmedInDom(whoLabel, whoCard)) {
-                    state.myselfSelected = true;
-                    return makeResponse("MYSELF_SELECTED", 0, "popup_confirmed_" + mode.toLowerCase());
-                }
-                var wantRealTap = (mode === "POPUP_POINTER_MOUSE" || preferredStrategy === "REAL_OS_TAP") ? getViewportTapPoint(opt) : null;
-                if (wantRealTap) {
-                    recordStrategy("REAL_OS_TAP");
-                    state.realTapSent = true;
-                }
-                if (state.whoAttemptCount >= MAX_WHO_ATTEMPTS) {
-                    return makeResponse("WAITING_USER_MYSELF", 0, "myself_exhausted_after_option");
-                }
-                return makeResponse("VERIFYING_MYSELF_SELECTION", 0, "popup_clicked_" + mode.toLowerCase(), wantRealTap);
-            }
-
-            // Strategy 2: Already-rendered "لنفسي" option (open menu, radio, pill, list item, aria-controls target)
-            var popupOption = findMyselfOptionInPopup(dropdownEl, whoLabel);
-            if (popupOption) {
-                return trySelectVisibleOption(popupOption);
-            }
-
-            // Strategy 3: Open the custom dropdown trigger cleanly (one event family per attempt to avoid open+close toggle!)
-            if (dropdownEl && dropdownEl.tagName !== "SELECT") {
-                var elapsedSinceTrigger = Date.now() - state.whoDropdownClickedAt;
-                var shouldClickTrigger = state.whoDropdownClicks === 0 || elapsedSinceTrigger >= 300;
-                var triggerTapPoint = null;
-                if (shouldClickTrigger) {
-                    try { dropdownEl.scrollIntoView({ behavior: "auto", block: "center" }); } catch (e) {}
-                    try { dropdownEl.focus(); } catch (e) {}
-                    state.whoDropdownClicked = true;
-                    state.whoDropdownClicks++;
-                    state.whoDropdownClickedAt = Date.now();
-
-                    if (state.whoDropdownClicks === 1) {
-                        if (preferredStrategy === "REAL_OS_TAP") {
-                            recordStrategy("REAL_OS_TAP");
-                            triggerTapPoint = getViewportTapPoint(dropdownEl);
-                        } else if (preferredStrategy === "POPUP_POINTER_MOUSE") {
-                            dispatchPointerMouseClick(dropdownEl);
-                        } else if (preferredStrategy === "REACT_PROPS_DIRECT") {
-                            if (!invokeReactPropsHandler(dropdownEl, "onClick")) {
-                                invokeReactPropsHandler(dropdownEl, "onMouseDown");
+    /**
+     * Strictly read-only JS check that detects whether the user has manually selected "لنفسي"
+     * on the Vodafone summary page without clicking, mutating, or scrolling anything.
+     */
+    fun buildDetectMyselfSelectedJs(): String {
+        return """
+        (function() {
+            function queryAllDeep(selector, root) {
+                var results = [];
+                var visited = [];
+                function walk(node) {
+                    if (!node || visited.indexOf(node) !== -1) return;
+                    visited.push(node);
+                    try {
+                        if (node.querySelectorAll) {
+                            var matched = node.querySelectorAll(selector);
+                            for (var i = 0; i < matched.length; i++) results.push(matched[i]);
+                            var all = node.querySelectorAll("*");
+                            for (var j = 0; j < all.length; j++) {
+                                var child = all[j];
+                                if (child.shadowRoot) walk(child.shadowRoot);
+                                if (child.tagName === "IFRAME") {
+                                    try {
+                                        if (child.contentDocument) walk(child.contentDocument);
+                                    } catch (e) {}
+                                }
                             }
-                        } else {
-                            // Clean single click first so dropdown doesn't open on pointerdown and close on click
-                            dispatchSimpleClick(dropdownEl);
                         }
-                    } else if (state.whoDropdownClicks === 2) {
-                        dispatchPointerMouseClick(dropdownEl);
-                        recordStrategy("REAL_OS_TAP");
-                        triggerTapPoint = getViewportTapPoint(dropdownEl);
-                    } else if (state.whoDropdownClicks === 3) {
-                        if (!invokeReactPropsHandler(dropdownEl, "onClick")) {
-                            invokeReactPropsHandler(dropdownEl, "onMouseDown");
-                        }
-                        triggerTapPoint = getViewportTapPoint(dropdownEl);
-                    } else {
-                        triggerTapPoint = getViewportTapPoint(dropdownEl);
-                    }
-
-                    // Re-check synchronously in case opening mounted a <select> or popup immediately
-                    var lateNative = findAnyNativeSelectForMyself(whoLabel, whoCard);
-                    if (lateNative && selectNativeOption(lateNative).found) {
-                        recordStrategy("NATIVE_SELECT");
-                        state.myselfClicked = true;
-                        if (isMyselfConfirmedInDom(whoLabel, whoCard)) {
-                            state.myselfSelected = true;
-                            return makeResponse("MYSELF_SELECTED", 0, "late_native_confirmed");
-                        }
-                        return makeResponse("VERIFYING_MYSELF_SELECTION", 0, "late_native_applied");
-                    }
-                    var syncOption = findMyselfOptionInPopup(dropdownEl, whoLabel);
-                    if (syncOption) {
-                        return trySelectVisibleOption(syncOption);
+                    } catch (e) {}
+                }
+                walk(root || document);
+                return results;
+            }
+            function norm(t) {
+                return (t || "")
+                    .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u00AD\u0640]/g, "")
+                    .replace(/[\u064B-\u065F\u0670]/g, "")
+                    .replace(/[\u00a0\u2009\u202f]/g, " ")
+                    .replace(/\s+/g, " ")
+                    .trim();
+            }
+            function normArabic(t) {
+                return norm(t).toLowerCase()
+                    .replace(/[إأآٱ]/g, "ا")
+                    .replace(/ى/g, "ي")
+                    .replace(/ة/g, "ه");
+            }
+            function isVisible(el) {
+                if (!el) return false;
+                var style = window.getComputedStyle(el);
+                if (!style || style.display === "none" || style.visibility === "hidden" || parseFloat(style.opacity || "1") === 0) {
+                    return false;
+                }
+                var rect = el.getBoundingClientRect();
+                return rect.width > 0 && rect.height > 0;
+            }
+            function isBuyingForWhoText(rawText) {
+                var t = normArabic(rawText);
+                if (!t || t.length > 64) return false;
+                return t.indexOf("بتشتري لمين") !== -1 ||
+                    t.indexOf("بتشتري لمن") !== -1 ||
+                    t.indexOf("who are you buying for") !== -1;
+            }
+            function isMyselfOptionText(rawText) {
+                var t = normArabic(rawText);
+                if (!t || t.length > 42) return false;
+                if (t.indexOf("بتشتري لمين") !== -1 ||
+                    t.indexOf("لغيري") !== -1 ||
+                    t.indexOf("لشخص اخر") !== -1 ||
+                    t.indexOf("someone else") !== -1 ||
+                    t.indexOf("for other") !== -1 ||
+                    t.indexOf("لطفل") !== -1 ||
+                    t.indexOf("لحد تاني") !== -1 ||
+                    t.indexOf("هديه") !== -1 ||
+                    t.indexOf("gift") !== -1) {
+                    return false;
+                }
+                return t === "لنفسي" ||
+                    t === "نفسي" ||
+                    t === "myself" ||
+                    t === "self" ||
+                    t === "for myself" ||
+                    t === "for me" ||
+                    t.indexOf("لنفسي") !== -1 ||
+                    t.indexOf("for myself") !== -1;
+            }
+            function isMyselfOptionValue(rawVal) {
+                var v = (rawVal || "").toLowerCase().trim();
+                return v === "myself" || v === "self" || v === "me" || v === "for_myself" || v === "formyself" || v === "for-myself" || v === "own";
+            }
+            function isSelectPlaceholderText(rawText) {
+                var t = normArabic(rawText);
+                if (!t || t.length > 20) return false;
+                return t === "اختر" || t === "اختار" || t === "select" || t === "choose";
+            }
+            function findBuyingForWhoLabel() {
+                var nodes = queryAllDeep("h1, h2, h3, h4, h5, h6, p, span, div, label, strong");
+                var best = null;
+                var bestArea = Infinity;
+                for (var i = 0; i < nodes.length; i++) {
+                    var el = nodes[i];
+                    if (el.children.length > 4 || !isVisible(el)) continue;
+                    if (!isBuyingForWhoText(el.textContent || "")) continue;
+                    var rect = el.getBoundingClientRect();
+                    var area = rect.width * rect.height;
+                    if (area > 0 && area < bestArea) {
+                        bestArea = area;
+                        best = el;
                     }
                 }
-
-                // Strategy 4: Keyboard fallback (ArrowDown + Enter / Space) after repeated opens fail to show DOM popup
-                if (state.whoDropdownClicks >= 4 && !state.keyboardTried) {
-                    state.keyboardTried = true;
-                    recordStrategy("KEYBOARD_COMBOBOX");
-                    try { dropdownEl.focus(); } catch (e) {}
-                    dispatchKey(dropdownEl, " ", "Space", 32);
-                    dispatchKey(dropdownEl, "ArrowDown", "ArrowDown", 40);
-                    dispatchKey(dropdownEl, "Enter", "Enter", 13);
-                    if (isMyselfConfirmedInDom(whoLabel, whoCard)) {
-                        state.myselfSelected = true;
-                        return makeResponse("MYSELF_SELECTED", 0, "keyboard_confirmed");
+                return best;
+            }
+            function findBuyingForWhoCard(labelEl) {
+                if (!labelEl) return null;
+                var cur = labelEl.parentElement;
+                var best = labelEl.parentElement;
+                for (var depth = 0; cur && cur !== document.body && depth < 5; depth++) {
+                    var text = normArabic(cur.textContent || "");
+                    if (text.indexOf("خطه الاسعار") !== -1 || text.indexOf("ارقام red family") !== -1 || text.indexOf("ادخل الرقم القومي") !== -1) {
+                        break;
+                    }
+                    best = cur;
+                    if (cur.querySelector && cur.querySelector("select, [role='combobox'], [aria-haspopup], button, [class*='select'], [class*='dropdown']")) {
+                        break;
+                    }
+                    cur = cur.parentElement;
+                }
+                return best;
+            }
+            function findAnyNativeSelectForMyself(labelEl, cardEl) {
+                var scopes = [];
+                if (cardEl) scopes.push(cardEl);
+                scopes.push(document);
+                var labelRect = labelEl ? labelEl.getBoundingClientRect() : null;
+                for (var s = 0; s < scopes.length; s++) {
+                    var selects = queryAllDeep("select", scopes[s]);
+                    for (var i = 0; i < selects.length; i++) {
+                        var sel = selects[i];
+                        if (sel.disabled) continue;
+                        if (s === 1 && labelRect) {
+                            var r = sel.getBoundingClientRect();
+                            if (r.width > 0 && r.height > 0 && (r.top < labelRect.top - 40 || r.top > labelRect.bottom + 260)) {
+                                continue;
+                            }
+                        }
+                        var opts = sel.options || [];
+                        for (var o = 0; o < opts.length; o++) {
+                            var optLabel = opts[o].text || opts[o].label || opts[o].textContent || "";
+                            if (isMyselfOptionText(optLabel) || isMyselfOptionValue(opts[o].value)) {
+                                return sel;
+                            }
+                        }
                     }
                 }
-
-                if (state.whoAttemptCount >= MAX_WHO_ATTEMPTS) {
-                    return makeResponse("WAITING_USER_MYSELF", 0, "who_dropdown_exhausted");
+                return null;
+            }
+            function findCustomDropdownText(labelEl, cardEl) {
+                var labelRect = labelEl ? labelEl.getBoundingClientRect() : null;
+                var scope = cardEl || document;
+                var nodes = queryAllDeep("button, [role='combobox'], [role='listbox'], [role='button'], [aria-haspopup], [aria-controls], [aria-owns], mat-select, ng-select, p-dropdown, vf-dropdown, vf-select, input, a, div, span, p, label", scope);
+                var best = null;
+                var bestScore = -1e9;
+                for (var i = 0; i < nodes.length; i++) {
+                    var el = nodes[i];
+                    if (el === labelEl || (labelEl && labelEl.contains(el))) continue;
+                    var elTag = el.tagName || "";
+                    var elRole = (el.getAttribute("role") || "").toLowerCase();
+                    if (elTag === "LABEL" || elTag === "LI" ||
+                        elRole === "radio" || elRole === "option" || elRole === "menuitem" || elRole === "tab" ||
+                        (elTag === "INPUT" && (el.type === "radio" || el.type === "checkbox"))) {
+                        continue;
+                    }
+                    if (el.children.length > 6 || !isVisible(el)) continue;
+                    var raw = norm(elTag === "INPUT" ? (el.value || el.placeholder || "") : (el.textContent || el.innerText || ""));
+                    if (isBuyingForWhoText(raw)) continue;
+                    var rect = el.getBoundingClientRect();
+                    if (labelRect && !cardEl) {
+                        var isBelow = rect.top >= labelRect.top - 10 && rect.top <= labelRect.bottom + 240;
+                        if (!isBelow) continue;
+                    }
+                    var isPlaceholder = isSelectPlaceholderText(raw);
+                    var isControl = elTag === "BUTTON" || elTag === "MAT-SELECT" || elTag === "NG-SELECT" || elTag === "P-DROPDOWN" ||
+                        elTag === "VF-DROPDOWN" || elTag === "VF-SELECT" ||
+                        elRole === "combobox" || el.hasAttribute("aria-haspopup") ||
+                        el.hasAttribute("aria-controls") || el.hasAttribute("aria-owns") ||
+                        /\b(select|dropdown|picker)\b/i.test(typeof el.className === "string" ? el.className : "");
+                    var isAlreadyMyself = isMyselfOptionText(raw) && isControl;
+                    if (!isPlaceholder && !isAlreadyMyself && !isControl) continue;
+                    var score = 0;
+                    if (isPlaceholder) score += 260;
+                    if (isAlreadyMyself) score += 220;
+                    if (isControl) score += 130;
+                    if (labelRect) score += Math.max(0, 120 - Math.abs(rect.top - labelRect.bottom));
+                    if (score > bestScore) {
+                        bestScore = score;
+                        best = raw;
+                    }
                 }
-                return makeResponse("DROPDOWN_OPENED_WAITING_MYSELF", 0, "who_dropdown_clicked", triggerTapPoint);
+                return best || "";
+            }
+            function isMyselfConfirmedInDom() {
+                var whoLabel = findBuyingForWhoLabel();
+                var whoCard = findBuyingForWhoCard(whoLabel);
+                var sel = findAnyNativeSelectForMyself(whoLabel, whoCard);
+                if (sel && sel.selectedIndex >= 0 && sel.options && sel.options[sel.selectedIndex]) {
+                    var selectedText = sel.options[sel.selectedIndex].text || sel.options[sel.selectedIndex].label || sel.options[sel.selectedIndex].textContent || "";
+                    if (isMyselfOptionText(selectedText) || isMyselfOptionValue(sel.options[sel.selectedIndex].value)) {
+                        return true;
+                    }
+                }
+                var dropdownText = findCustomDropdownText(whoLabel, whoCard);
+                if (dropdownText && isMyselfOptionText(dropdownText)) {
+                    return true;
+                }
+                var nidInputs = queryAllDeep("input");
+                for (var i = 0; i < nidInputs.length; i++) {
+                    var inp = nidInputs[i];
+                    if (!isVisible(inp) || inp.disabled) continue;
+                    var meta = normArabic((inp.getAttribute("placeholder") || "") + " " + (inp.getAttribute("aria-label") || "") + " " + (inp.getAttribute("name") || "") + " " + (inp.getAttribute("id") || ""));
+                    if (inp.maxLength === 14 || meta.indexOf("الرقم القومي") !== -1 || meta.indexOf("national") !== -1) {
+                        if (!dropdownText || !isSelectPlaceholderText(dropdownText)) {
+                            return true;
+                        }
+                    }
+                }
+                var radios = queryAllDeep("input[type='radio'], [role='radio'], [aria-pressed='true']");
+                for (var r = 0; r < radios.length; r++) {
+                    var rad = radios[r];
+                    var checked = rad.checked === true ||
+                        (rad.getAttribute("aria-checked") || "").toLowerCase() === "true" ||
+                        (rad.getAttribute("aria-pressed") || "").toLowerCase() === "true";
+                    if (!checked) continue;
+                    var rText = norm(rad.textContent || "");
+                    if (!rText && rad.parentElement) rText = norm(rad.parentElement.textContent || "");
+                    if (isMyselfOptionText(rText)) return true;
+                }
+                var bodyText = normArabic(document.body ? (document.body.innerText || document.body.textContent || "") : "");
+                if (bodyText.indexOf("ادخل الرقم القومي") !== -1 && (!dropdownText || !isSelectPlaceholderText(dropdownText))) {
+                    return true;
+                }
+                return false;
+            }
+            return JSON.stringify({ selected: isMyselfConfirmedInDom() });
+        })();
+        """.trimIndent()
+    }
+
+    /**
+     * Continues the reservation journey after "الذهاب للدفع" is clicked:
+     * - [CHECKOUT_PHASE_CART_PROCEED]: waits for the sticky "المتابعة إلى الدفع" button on the
+     *   shopping cart page and clicks it automatically.
+     * - [CHECKOUT_PHASE_CENTER_COMPLETE_PURCHASE]: waits for the final checkout page to render
+     *   "اتمام عملية الشراء" / "إتمام عملية الشراء", scrolls down smoothly, and centers that button
+     *   vertically in the viewport WITHOUT clicking it so the user places the final tap.
+     */
+    fun buildCheckoutStepJs(phase: String): String {
+        val escapedPhase = JSONObject.quote(phase)
+        return """
+        (function() {
+            var phase = $escapedPhase;
+
+            function queryAllDeep(selector, root) {
+                var results = [];
+                var visited = [];
+                function walk(node) {
+                    if (!node || visited.indexOf(node) !== -1) return;
+                    visited.push(node);
+                    try {
+                        if (node.querySelectorAll) {
+                            var matched = node.querySelectorAll(selector);
+                            for (var i = 0; i < matched.length; i++) results.push(matched[i]);
+                            var all = node.querySelectorAll("*");
+                            for (var j = 0; j < all.length; j++) {
+                                var child = all[j];
+                                if (child.shadowRoot) walk(child.shadowRoot);
+                                if (child.tagName === "IFRAME") {
+                                    try {
+                                        if (child.contentDocument) walk(child.contentDocument);
+                                    } catch (e) {}
+                                }
+                            }
+                        }
+                    } catch (e) {}
+                }
+                walk(root || document);
+                return results;
             }
 
-            if (state.whoAttemptCount >= MAX_WHO_ATTEMPTS) {
-                return makeResponse("WAITING_USER_MYSELF", 0, "waiting_who_dropdown_exhausted");
+            function norm(t) {
+                return (t || "")
+                    .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u00AD\u0640]/g, "")
+                    .replace(/[\u064B-\u065F\u0670]/g, "")
+                    .replace(/[\u00a0\u2009\u202f]/g, " ")
+                    .replace(/\s+/g, " ")
+                    .trim();
             }
-            return makeResponse("WAITING_BUYING_FOR_WHO", 0, "waiting_who_dropdown");
+
+            function normArabic(t) {
+                return norm(t).toLowerCase()
+                    .replace(/[إأآٱ]/g, "ا")
+                    .replace(/ى/g, "ي")
+                    .replace(/ة/g, "ه");
+            }
+
+            function isVisible(el) {
+                if (!el) return false;
+                var style = window.getComputedStyle(el);
+                if (!style || style.display === "none" || style.visibility === "hidden" || parseFloat(style.opacity || "1") === 0) {
+                    return false;
+                }
+                var rect = el.getBoundingClientRect();
+                return rect.width > 0 && rect.height > 0;
+            }
+
+            function isDisabled(el) {
+                if (!el) return true;
+                if (el.disabled === true) return true;
+                if ((el.getAttribute("aria-disabled") || "").toLowerCase() === "true") return true;
+                var cls = typeof el.className === "string" ? el.className : "";
+                if (/\bdisabled\b/i.test(cls)) return true;
+                var style = window.getComputedStyle(el);
+                if (style && style.pointerEvents === "none") return true;
+                return false;
+            }
+
+            function isFixedOrSticky(el) {
+                var cur = el;
+                for (var i = 0; cur && cur !== document.body && i < 6; i++) {
+                    var pos = (window.getComputedStyle(cur).position || "").toLowerCase();
+                    if (pos === "fixed" || pos === "sticky") return true;
+                    cur = cur.parentElement;
+                }
+                return false;
+            }
+
+            function dispatchTapClick(el, shouldScroll) {
+                if (!el) return false;
+                if (shouldScroll) {
+                    try { el.scrollIntoView({ behavior: "auto", block: "center" }); } catch (e) {}
+                }
+                try {
+                    if (typeof PointerEvent === "function") {
+                        el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, composed: true, view: window }));
+                    }
+                } catch (e) {}
+                try { el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, composed: true, view: window })); } catch (e) {}
+                try {
+                    if (typeof PointerEvent === "function") {
+                        el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, composed: true, view: window }));
+                    }
+                } catch (e) {}
+                try { el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, composed: true, view: window })); } catch (e) {}
+                try {
+                    el.click();
+                    return true;
+                } catch (e) {}
+                try {
+                    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: window }));
+                    return true;
+                } catch (e) {}
+                return false;
+            }
+
+            function getLabel(el) {
+                return el.tagName === "INPUT"
+                    ? (el.value || "")
+                    : (el.textContent || el.innerText || el.getAttribute("aria-label") || "");
+            }
+
+            function isProceedToCheckoutText(rawText) {
+                var t = normArabic(rawText);
+                if (!t || t.length > 64) return false;
+                if (t.indexOf("الذهاب للدفع") !== -1 || t.indexOf("سله المشتريات") !== -1) {
+                    return false;
+                }
+                return t === "المتابعه الي الدفع" ||
+                    t.indexOf("المتابعه الي الدفع") !== -1 ||
+                    t.indexOf("متابعه الي الدفع") !== -1 ||
+                    t.indexOf("المتابعه للدفع") !== -1 ||
+                    t.indexOf("proceed to checkout") !== -1 ||
+                    t.indexOf("proceed to payment") !== -1 ||
+                    t.indexOf("continue to checkout") !== -1 ||
+                    t.indexOf("continue to payment") !== -1;
+            }
+
+            function isCompletePurchaseText(rawText) {
+                var t = normArabic(rawText);
+                if (!t || t.length > 64) return false;
+                return t === "اتمام عمليه الشراء" ||
+                    t.indexOf("اتمام عمليه الشراء") !== -1 ||
+                    t.indexOf("اتمام الشراء") !== -1 ||
+                    t.indexOf("اكمال عمليه الشراء") !== -1 ||
+                    t.indexOf("تاكيد عمليه الشراء") !== -1 ||
+                    t.indexOf("complete purchase") !== -1 ||
+                    t.indexOf("place order") !== -1 ||
+                    t.indexOf("complete order") !== -1;
+            }
+
+            function findProceedToCheckoutButton() {
+                var candidates = queryAllDeep("button, a, [role='button'], input[type='button'], input[type='submit']");
+                var viewportH = window.innerHeight || document.documentElement.clientHeight || 800;
+                var best = null;
+                var bestScore = -1e9;
+                for (var i = 0; i < candidates.length; i++) {
+                    var el = candidates[i];
+                    if (!isVisible(el) || isDisabled(el)) continue;
+                    var raw = getLabel(el);
+                    if (!isProceedToCheckoutText(raw)) continue;
+                    var t = normArabic(raw);
+                    var rect = el.getBoundingClientRect();
+                    var score = 100;
+                    if (t === "المتابعه الي الدفع") score += 200;
+                    if (el.tagName === "BUTTON") score += 50;
+                    if (isFixedOrSticky(el)) score += 220;
+                    if (rect.bottom >= viewportH * 0.55) score += 120;
+                    score += Math.min(Math.max(rect.bottom, 0), 2000) / 40;
+                    if (score > bestScore) {
+                        bestScore = score;
+                        best = el;
+                    }
+                }
+                return best;
+            }
+
+            function findCompletePurchaseButton() {
+                var candidates = queryAllDeep("button, a, [role='button'], input[type='button'], input[type='submit']");
+                var best = null;
+                var bestScore = -1e9;
+                for (var i = 0; i < candidates.length; i++) {
+                    var el = candidates[i];
+                    if (!isVisible(el)) continue;
+                    var raw = getLabel(el);
+                    if (!isCompletePurchaseText(raw)) continue;
+                    var t = normArabic(raw);
+                    var score = 100;
+                    if (t === "اتمام عمليه الشراء") score += 240;
+                    if (el.tagName === "BUTTON") score += 80;
+                    if (!isDisabled(el)) score += 40;
+                    var rect = el.getBoundingClientRect();
+                    score += Math.min(Math.max(rect.width, 0), 600) / 10;
+                    if (score > bestScore) {
+                        bestScore = score;
+                        best = el;
+                    }
+                }
+                return best;
+            }
+
+            if (phase === "CART_PROCEED") {
+                var proceedBtn = findProceedToCheckoutButton();
+                if (proceedBtn) {
+                    var clicked = dispatchTapClick(proceedBtn, !isFixedOrSticky(proceedBtn));
+                    return JSON.stringify({
+                        status: clicked ? "CART_PROCEED_CLICKED" : "WAITING_CART_BUTTON",
+                        found: true
+                    });
+                }
+                var earlyCompleteBtn = findCompletePurchaseButton();
+                if (earlyCompleteBtn) {
+                    return JSON.stringify({
+                        status: "COMPLETE_PURCHASE_VISIBLE",
+                        found: true
+                    });
+                }
+                return JSON.stringify({
+                    status: "WAITING_CART_BUTTON",
+                    found: false
+                });
+            }
+
+            if (phase === "CENTER_COMPLETE_PURCHASE") {
+                var completeBtn = findCompletePurchaseButton();
+                if (!completeBtn) {
+                    if (!findProceedToCheckoutButton()) {
+                        try {
+                            var maxH = Math.max(
+                                document.body ? document.body.scrollHeight : 0,
+                                document.documentElement ? document.documentElement.scrollHeight : 0
+                            );
+                            if (maxH > 0) window.scrollTo(0, maxH);
+                        } catch (e) {}
+                    }
+                    return JSON.stringify({
+                        status: "WAITING_COMPLETE_PURCHASE",
+                        found: false
+                    });
+                }
+
+                // Never click "اتمام عملية الشراء" — only scroll it cleanly into the vertical center.
+                try {
+                    completeBtn.scrollIntoView({ behavior: "auto", block: "center" });
+                } catch (e) {}
+                var deltaPx = 0;
+                try {
+                    var rect = completeBtn.getBoundingClientRect();
+                    var vv = window.visualViewport;
+                    var vh = (vv && vv.height > 0) ? vv.height : (window.innerHeight || document.documentElement.clientHeight || 0);
+                    if (vh > 0) {
+                        deltaPx = (rect.top + rect.height / 2) - (vh / 2);
+                        if (Math.abs(deltaPx) > 6) {
+                            window.scrollBy(0, deltaPx);
+                        }
+                    }
+                } catch (e) {}
+                return JSON.stringify({
+                    status: "COMPLETE_PURCHASE_CENTERED",
+                    found: true,
+                    deltaPx: Math.round(deltaPx)
+                });
+            }
+
+            return JSON.stringify({ status: "UNKNOWN_PHASE", found: false });
         })();
         """.trimIndent()
     }

@@ -412,19 +412,17 @@ class VipReserveAndFamiliesTest {
     }
 
     @Test
-    fun `reserve script sanitizes digits and auto selects myself with fallback`() {
+    fun `reserve script sanitizes digits and stops at myself without auto clicking`() {
         val js = VodafoneReserveScript.buildReserveNumberJs(
             phoneNumber = "010 4333-3506",
             attemptNonce = 7L,
             resumeStage = VodafoneReserveScript.STAGE_AFTER_PLAN_CHOSEN,
-            preferredMyselfStrategy = "POPUP_POINTER_MOUSE",
         )
         assertTrue(js.contains("01043333506"))
         assertTrue(js.contains("043333506"))
         assertTrue(js.contains("43333506"))
         assertTrue(js.contains("01043333506_7"))
         assertTrue(js.contains("350"))
-        assertTrue(js.contains("preferredStrategy = \"POPUP_POINTER_MOUSE\""))
         assertTrue(js.contains("عدد الخطوط"))
         assertTrue(js.contains("CARD_CLICKED_WAITING_DELAY"))
         assertTrue(js.contains("اختر هذا الخط"))
@@ -437,63 +435,63 @@ class VipReserveAndFamiliesTest {
         assertTrue(js.contains("queryAllDeep"))
         assertTrue(js.contains("isMyselfConfirmedInDom"))
         assertTrue(js.contains("MYSELF_SELECTED"))
-        assertTrue(js.contains("DROPDOWN_OPENED_WAITING_MYSELF"))
-        assertTrue(js.contains("VERIFYING_MYSELF_SELECTION"))
-        assertTrue(js.contains("selectNativeOption("))
-        assertTrue(js.contains("findMyselfOptionInPopup("))
-        assertTrue(js.contains("invokeReactPropsHandler"))
-        assertTrue(js.contains("dispatchPointerMouseClick"))
-        assertTrue(js.contains("findLabelForElement"))
+        assertTrue(js.contains("WAITING_USER_MYSELF"))
+        assertTrue(js.contains("whoScrolledIntoView"))
         assertTrue(js.contains("frameElement"))
-        assertTrue(js.contains("strategyUsed"))
-        assertTrue(js.contains("triedStrategies"))
         assertTrue(js.contains("needsRealTap"))
         assertTrue(js.contains("setFrameworkValue"))
-        assertTrue(js.contains("dispatchKey"))
-        assertTrue(js.contains("WAITING_USER_MYSELF"))
-        assertTrue(js.contains("who_dropdown_clicked"))
         assertTrue(js.contains("LINE_NOT_FOUND"))
         assertTrue(js.contains("getLineAvailabilityState"))
         assertTrue(js.contains("isNoNumbersText"))
         assertTrue(js.contains("parseCounterCount"))
+
+        // Ensure all automated clicking/mutation logic for "لنفسي" has been removed
+        assertTrue(!js.contains("preferredStrategy"))
+        assertTrue(!js.contains("selectNativeOption"))
+        assertTrue(!js.contains("findMyselfOptionInPopup"))
+        assertTrue(!js.contains("invokeReactPropsHandler"))
+        assertTrue(!js.contains("dispatchPointerMouseClick"))
+        assertTrue(!js.contains("strategyUsed"))
+        assertTrue(!js.contains("triedStrategies"))
+        assertTrue(!js.contains("dispatchKey"))
+        assertTrue(!js.contains("who_dropdown_clicked"))
     }
 
     @Test
-    fun `myself strategy store pins winning strategy counts wins and records fallback report`() {
-        val context = org.robolectric.RuntimeEnvironment.getApplication()
-        context.getSharedPreferences(com.example.data.web.MyselfSelectionStrategyStore.PREFS_NAME, android.content.Context.MODE_PRIVATE)
-            .edit().clear().commit()
-        val store = com.example.data.web.MyselfSelectionStrategyStore(context)
+    fun `detect myself script is read only and never clicks or scrolls`() {
+        val js = VodafoneReserveScript.buildDetectMyselfSelectedJs()
+        assertTrue(js.contains("isMyselfConfirmedInDom"))
+        assertTrue(js.contains("selected"))
+        assertTrue(js.contains("بتشتري لمين"))
+        assertTrue(js.contains("لنفسي"))
+        assertTrue(!js.contains(".click("))
+        assertTrue(!js.contains("scrollIntoView"))
+        assertTrue(!js.contains("dispatchEvent"))
+    }
 
-        assertTrue(store.getPinnedStrategy() == null)
-        val first = store.recordWin(
-            strategy = com.example.data.web.MyselfSelectionStrategy.NATIVE_SELECT,
-            detail = "native_select_confirmed",
-            triedSummary = "NATIVE_SELECT",
-            nowMs = 1_000L,
+    @Test
+    fun `checkout step script clicks proceed to payment and centers complete purchase without clicking`() {
+        val cartJs = VodafoneReserveScript.buildCheckoutStepJs(
+            VodafoneReserveScript.CHECKOUT_PHASE_CART_PROCEED,
         )
-        assertEquals(com.example.data.web.MyselfSelectionStrategy.NATIVE_SELECT, first.pinnedStrategy)
-        assertEquals(1, first.winCount)
-        assertTrue(first.lastAttemptReport.contains("تعديل قائمة <select> الأصلية مباشرة"))
+        assertTrue(cartJs.contains("CART_PROCEED"))
+        assertTrue(cartJs.contains("المتابعه الي الدفع"))
+        assertTrue(cartJs.contains("الذهاب للدفع"))
+        assertTrue(cartJs.contains("CART_PROCEED_CLICKED"))
+        assertTrue(cartJs.contains("COMPLETE_PURCHASE_VISIBLE"))
+        assertTrue(cartJs.contains("WAITING_CART_BUTTON"))
 
-        val second = store.recordWin(
-            strategy = com.example.data.web.MyselfSelectionStrategy.NATIVE_SELECT,
-            detail = "native_select_confirmed",
-            nowMs = 2_000L,
+        val finalJs = VodafoneReserveScript.buildCheckoutStepJs(
+            VodafoneReserveScript.CHECKOUT_PHASE_CENTER_COMPLETE_PURCHASE,
         )
-        assertEquals(2, second.winCount)
-
-        val switched = store.recordWin(
-            strategy = com.example.data.web.MyselfSelectionStrategy.REAL_OS_TAP,
-            detail = "myself_confirmed",
-            triedSummary = "POPUP_CLEAN_CLICK,REAL_OS_TAP",
-            nowMs = 3_000L,
-        )
-        assertEquals(com.example.data.web.MyselfSelectionStrategy.REAL_OS_TAP, switched.pinnedStrategy)
-        assertEquals(1, switched.winCount)
-
-        store.recordFallback("POPUP_CLEAN_CLICK,KEYBOARD_COMBOBOX")
-        assertTrue(store.loadSnapshot().lastAttemptReport.contains("POPUP_CLEAN_CLICK,KEYBOARD_COMBOBOX"))
+        assertTrue(finalJs.contains("CENTER_COMPLETE_PURCHASE"))
+        assertTrue(finalJs.contains("اتمام عمليه الشراء"))
+        assertTrue(finalJs.contains("scrollIntoView({ behavior: \"auto\", block: \"center\" })"))
+        assertTrue(finalJs.contains("visualViewport"))
+        assertTrue(finalJs.contains("COMPLETE_PURCHASE_CENTERED"))
+        assertTrue(finalJs.contains("WAITING_COMPLETE_PURCHASE"))
+        assertTrue(!finalJs.contains("dispatchTapClick(completeBtn)"))
+        assertTrue(!finalJs.contains("completeBtn.click("))
     }
 
     @Test

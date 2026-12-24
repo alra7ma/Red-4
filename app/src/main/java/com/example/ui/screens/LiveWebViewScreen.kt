@@ -68,8 +68,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
 import com.example.data.parser.CounterTextParser
-import com.example.data.web.MyselfSelectionStrategy
-import com.example.data.web.MyselfSelectionStrategyStore
 import com.example.data.web.VodafoneCounterScript
 import com.example.data.web.VodafoneReserveScript
 import com.example.data.web.WebResourceBlocker
@@ -108,7 +106,6 @@ fun LiveWebViewScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val usersStore = remember(context) { ReserveUsersStore(context.applicationContext) }
-    val strategyStore = remember(context) { MyselfSelectionStrategyStore(context.applicationContext) }
     val isDarkTheme = LocalIsDarkTheme.current
     val isOledMode = LocalOledProMode.current
     val colorScheme = MaterialTheme.colorScheme
@@ -165,7 +162,7 @@ fun LiveWebViewScreen(
     var myselfReadyForFill by remember { mutableStateOf(false) }
     var pickerDismissedForNonce by remember { mutableLongStateOf(0L) }
     var pendingAutoFillUser by remember { mutableStateOf<ReserveUserProfile?>(null) }
-    var lastMyselfDiagnosticReport by remember { mutableStateOf("") }
+    var checkoutPhase by remember { mutableStateOf<String?>(null) }
     var fillDetailsJob by remember { mutableStateOf<Job?>(null) }
     val hostView = LocalView.current
 
@@ -251,7 +248,7 @@ fun LiveWebViewScreen(
         }
     }
 
-    val effectiveKeepScreenOn = isReserveRunnerActive || showChooseMyselfPrompt
+    val effectiveKeepScreenOn = isReserveRunnerActive || showChooseMyselfPrompt || checkoutPhase != null
     DisposableEffect(hostView, webView, webViewAlive, effectiveKeepScreenOn) {
         hostView.keepScreenOn = effectiveKeepScreenOn
         if (webViewAlive) {
@@ -282,6 +279,7 @@ fun LiveWebViewScreen(
             ReserveBackAction.WEBVIEW_GO_BACK -> {
                 fillDetailsJob?.cancel()
                 fillDetailsJob = null
+                checkoutPhase = null
                 manualReserveNumber = null
                 manualReserveNonce = 0L
                 selectedReserveUser = null
@@ -294,6 +292,7 @@ fun LiveWebViewScreen(
             ReserveBackAction.EXIT_TO_APP -> {
                 fillDetailsJob?.cancel()
                 fillDetailsJob = null
+                checkoutPhase = null
                 manualReserveNumber = null
                 manualReserveNonce = 0L
                 selectedReserveUser = null
@@ -341,6 +340,7 @@ fun LiveWebViewScreen(
             return@LaunchedEffect
         }
         if (isExternal) {
+            checkoutPhase = null
             lastProgrammaticReserveDigits = numberToReserve
             lastTriggeredManualDigits = numberToReserve
             lastTriggeredSelectedDigits = numberToReserve
@@ -383,7 +383,6 @@ fun LiveWebViewScreen(
                 "تم رصد الرقم المختار $numberToReserve لـ ${it.fullName} • جاري المتابعة…"
             } ?: "تم رصد الرقم المختار $numberToReserve • جاري الضغط على «إختر هذا الخط»…"
         }
-        val pinnedMyselfStrategy = strategyStore.getPinnedStrategy()
         var attempt = 0
         try {
             while (attempt < 150 && !finished && webViewAlive && currentPageTrusted) {
@@ -392,7 +391,6 @@ fun LiveWebViewScreen(
                     phoneNumber = numberToReserve,
                     attemptNonce = activeNonce,
                     resumeStage = resumeStage,
-                    preferredMyselfStrategy = pinnedMyselfStrategy?.wireId,
                 )
                 val rawResult = kotlinx.coroutines.suspendCancellableCoroutine<String?> { cont ->
                     runCatching {
@@ -433,9 +431,6 @@ fun LiveWebViewScreen(
                     if (parsed?.optBoolean("planClicked") == true) {
                         planEverClicked = true
                         resumeStage = VodafoneReserveScript.STAGE_AFTER_PLAN_CHOSEN
-                    }
-                    if (parsed?.optBoolean("whoDropdownClicked") == true) {
-                        whoDropdownOpened = true
                     }
                     // Dispatch genuine OS-level isTrusted MotionEvent tap if JS requests it
                     if (parsed?.optBoolean("needsRealTap") == true && webViewAlive) {
@@ -481,55 +476,35 @@ fun LiveWebViewScreen(
                             nextDelayMs = 180L
                         }
                         "PLAN_CLICKED_WAITING_SUMMARY", "WAITING_BUYING_FOR_WHO" -> {
-                            reserveStatusText = "تم اختيار الباقة • جاري اختيار «لنفسي» تلقائياً…"
+                            reserveStatusText = "تم اختيار الباقة • بانتظار ظهور خيار «لنفسي»…"
                             nextDelayMs = 180L
-                        }
-                        "DROPDOWN_OPENED_WAITING_MYSELF", "VERIFYING_MYSELF_SELECTION" -> {
-                            reserveStatusText = "جاري اختيار «لنفسي» تلقائياً…"
-                            nextDelayMs = 110L
                         }
                         "MYSELF_SELECTED", "DONE" -> {
                             finished = true
                             myselfConfirmed = true
                             myselfReadyForFill = true
                             showChooseMyselfPrompt = false
-                            val rawStrategy = parsed?.optString("strategyUsed").orEmpty()
-                            val detail = parsed?.optString("detail").orEmpty()
-                            val triedSummary = parsed?.optString("triedStrategies").orEmpty()
-                            val winningStrategy = MyselfSelectionStrategy.fromWireId(rawStrategy)
-                                ?: pinnedMyselfStrategy
-                            val strategyBadge = if (winningStrategy != null) {
-                                val saved = strategyStore.recordWin(
-                                    strategy = winningStrategy,
-                                    detail = detail,
-                                    triedSummary = triedSummary,
-                                )
-                                lastMyselfDiagnosticReport = saved.lastAttemptReport
-                                " (${winningStrategy.arabicLabel} • مثبتة)"
-                            } else {
-                                ""
-                            }
                             val chosen = selectedReserveUser
                             if (chosen != null) {
-                                reserveStatusText = "تم اختيار «لنفسي»$strategyBadge • جاري إدخال بيانات ${chosen.fullName}…"
+                                reserveStatusText = "تم اختيار «لنفسي» • جاري إدخال بيانات ${chosen.fullName}…"
                                 pendingAutoFillUser = chosen
                             } else {
                                 val users = loadReserveUsers?.invoke() ?: usersStore.loadUsers()
                                 when {
                                     users.isEmpty() -> {
-                                        reserveStatusText = "تم اختيار «لنفسي»$strategyBadge"
+                                        reserveStatusText = "تم اختيار «لنفسي»"
                                         showNoUsersBanner = true
                                     }
                                     users.size == 1 -> {
                                         val single = users.first()
                                         selectedReserveUser = single
-                                        reserveStatusText = "تم اختيار «لنفسي»$strategyBadge • جاري إدخال بيانات ${single.fullName}…"
+                                        reserveStatusText = "تم اختيار «لنفسي» • جاري إدخال بيانات ${single.fullName}…"
                                         pendingAutoFillUser = single
                                     }
                                     else -> {
                                         showNoUsersBanner = false
                                         pickerUsers = users
-                                        reserveStatusText = "تم اختيار «لنفسي»$strategyBadge • اختر المستخدم لشراء الخط"
+                                        reserveStatusText = "تم اختيار «لنفسي» • اختر المستخدم لشراء الخط"
                                     }
                                 }
                             }
@@ -538,13 +513,6 @@ fun LiveWebViewScreen(
                         "WAITING_USER_MYSELF" -> {
                             finished = true
                             whoDropdownOpened = true
-                            val triedSummary = parsed?.optString("triedStrategies").orEmpty()
-                            strategyStore.recordFallback(triedSummary)
-                            lastMyselfDiagnosticReport = if (triedSummary.isNotBlank()) {
-                                "الطرق المجربة: $triedSummary"
-                            } else {
-                                ""
-                            }
                             reserveStatusText = null
                             showChooseMyselfPrompt = true
                             break
@@ -602,6 +570,7 @@ fun LiveWebViewScreen(
         hasPendingExternalReserve,
         hasPendingManualReserve,
         showChooseMyselfPrompt,
+        checkoutPhase != null,
         pickerUsers != null,
         fillDetailsJob != null,
     ) {
@@ -612,6 +581,7 @@ fun LiveWebViewScreen(
             hasPendingExternalReserve ||
             hasPendingManualReserve ||
             showChooseMyselfPrompt ||
+            checkoutPhase != null ||
             pickerUsers != null ||
             fillDetailsJob != null
         ) {
@@ -814,14 +784,151 @@ fun LiveWebViewScreen(
                 }
                 delay(nextFillDelayMs)
             }
-            reserveStatusText = when {
-                goToPaymentDone -> "تم إدخال بيانات ${user.fullName} والضغط على «الذهاب للدفع»"
-                consentDone -> "تم تحديد مربع الموافقة • اضغط «الذهاب للدفع» للمتابعة"
-                paymentDone -> "تم اختيار «${user.paymentProofOption.label}» • حدّد مربع الموافقة ثم اضغط «الذهاب للدفع»"
-                nextDone -> "تم الضغط على «التالي» • تحقق من اختيار «${user.paymentProofOption.label}»"
-                allDone -> "تم إدخال بيانات ${user.fullName} • اضغط «التالي» للمتابعة"
-                nidDone || firstDone || lastDone -> "تم إدخال جزء من بيانات ${user.fullName} • تحقق من باقي الحقول"
-                else -> "لم يتم العثور على حقول البيانات • تأكد من اختيار «لنفسي» ثم حاول مجدداً"
+            if (goToPaymentDone) {
+                checkoutPhase = VodafoneReserveScript.CHECKOUT_PHASE_CART_PROCEED
+                reserveStatusText = "تم الضغط على «الذهاب للدفع» • بانتظار زر «المتابعة إلى الدفع»…"
+            } else {
+                reserveStatusText = when {
+                    consentDone -> "تم تحديد مربع الموافقة • اضغط «الذهاب للدفع» للمتابعة"
+                    paymentDone -> "تم اختيار «${user.paymentProofOption.label}» • حدّد مربع الموافقة ثم اضغط «الذهاب للدفع»"
+                    nextDone -> "تم الضغط على «التالي» • تحقق من اختيار «${user.paymentProofOption.label}»"
+                    allDone -> "تم إدخال بيانات ${user.fullName} • اضغط «التالي» للمتابعة"
+                    nidDone || firstDone || lastDone -> "تم إدخال جزء من بيانات ${user.fullName} • تحقق من باقي الحقول"
+                    else -> "لم يتم العثور على حقول البيانات • تأكد من اختيار «لنفسي» ثم حاول مجدداً"
+                }
+                reserveClearToken += 1
+            }
+        }
+    }
+
+    // Read-only detector: waits for the user to tap "لنفسي" manually, then resumes automatically.
+    LaunchedEffect(showChooseMyselfPrompt, webViewAlive, currentPageTrusted, isLoading) {
+        if (!showChooseMyselfPrompt || !webViewAlive || !currentPageTrusted || isLoading) {
+            return@LaunchedEffect
+        }
+        val detectMyselfJs = VodafoneReserveScript.buildDetectMyselfSelectedJs()
+        while (showChooseMyselfPrompt && webViewAlive && currentPageTrusted && !isLoading) {
+            delay(200L)
+            val rawResult = kotlinx.coroutines.suspendCancellableCoroutine<String?> { cont ->
+                runCatching {
+                    webView.evaluateJavascript(detectMyselfJs) { res ->
+                        if (cont.isActive) cont.resumeWith(Result.success(res))
+                    }
+                }.onFailure {
+                    if (cont.isActive) cont.resumeWith(Result.success(null))
+                }
+            }
+            if (rawResult == null || rawResult == "null") continue
+            val parsed = runCatching {
+                val unquoted = JSONObject("{\"v\":$rawResult}").getString("v")
+                JSONObject(unquoted)
+            }.getOrNull() ?: continue
+            if (parsed.optBoolean("selected", false)) {
+                showChooseMyselfPrompt = false
+                myselfReadyForFill = true
+                val chosen = selectedReserveUser
+                if (chosen != null) {
+                    reserveStatusText = "تم اختيار «لنفسي» • جاري إدخال بيانات ${chosen.fullName}…"
+                    startFillingUserDetails(chosen)
+                } else {
+                    val users = loadReserveUsers?.invoke() ?: usersStore.loadUsers()
+                    when {
+                        users.isEmpty() -> {
+                            reserveStatusText = "تم اختيار «لنفسي»"
+                            showNoUsersBanner = true
+                        }
+                        users.size == 1 -> {
+                            val single = users.first()
+                            selectedReserveUser = single
+                            reserveStatusText = "تم اختيار «لنفسي» • جاري إدخال بيانات ${single.fullName}…"
+                            startFillingUserDetails(single)
+                        }
+                        else -> {
+                            showNoUsersBanner = false
+                            pickerUsers = users
+                            reserveStatusText = "تم اختيار «لنفسي» • اختر المستخدم لشراء الخط"
+                        }
+                    }
+                }
+                break
+            }
+        }
+    }
+
+    // Post-payment checkout runner: clicks "المتابعة إلى الدفع" on cart page, then centers
+    // "إتمام عملية الشراء" on the final page without clicking it.
+    LaunchedEffect(checkoutPhase, webViewAlive, currentPageTrusted) {
+        val initialPhase = checkoutPhase ?: return@LaunchedEffect
+        if (!webViewAlive || !currentPageTrusted) return@LaunchedEffect
+        var activePhase = initialPhase
+        var attempt = 0
+        var centeredPasses = 0
+        while (attempt < 220 && webViewAlive && currentPageTrusted && checkoutPhase != null) {
+            if (isLoading) {
+                delay(180L)
+                continue
+            }
+            attempt += 1
+            val js = VodafoneReserveScript.buildCheckoutStepJs(activePhase)
+            val rawResult = kotlinx.coroutines.suspendCancellableCoroutine<String?> { cont ->
+                runCatching {
+                    webView.evaluateJavascript(js) { res ->
+                        if (cont.isActive) cont.resumeWith(Result.success(res))
+                    }
+                }.onFailure {
+                    if (cont.isActive) cont.resumeWith(Result.success(null))
+                }
+            }
+            var nextDelayMs = 200L
+            if (rawResult != null && rawResult != "null") {
+                val parsed = runCatching {
+                    val unquoted = JSONObject("{\"v\":$rawResult}").getString("v")
+                    JSONObject(unquoted)
+                }.getOrNull()
+                when (parsed?.optString("status").orEmpty()) {
+                    "CART_PROCEED_CLICKED" -> {
+                        activePhase = VodafoneReserveScript.CHECKOUT_PHASE_CENTER_COMPLETE_PURCHASE
+                        checkoutPhase = activePhase
+                        centeredPasses = 0
+                        reserveStatusText = "تم الضغط على «المتابعة إلى الدفع» • جاري تحميل صفحة إتمام الشراء…"
+                        nextDelayMs = 450L
+                    }
+                    "COMPLETE_PURCHASE_VISIBLE" -> {
+                        activePhase = VodafoneReserveScript.CHECKOUT_PHASE_CENTER_COMPLETE_PURCHASE
+                        checkoutPhase = activePhase
+                        centeredPasses = 0
+                        reserveStatusText = "جاري التمرير إلى زر «إتمام عملية الشراء»…"
+                        nextDelayMs = 150L
+                    }
+                    "WAITING_CART_BUTTON" -> {
+                        reserveStatusText = "بانتظار زر «المتابعة إلى الدفع» في عربة التسوق…"
+                        nextDelayMs = 200L
+                    }
+                    "WAITING_COMPLETE_PURCHASE" -> {
+                        reserveStatusText = "جاري النزول إلى زر «إتمام عملية الشراء»…"
+                        nextDelayMs = 220L
+                    }
+                    "COMPLETE_PURCHASE_CENTERED" -> {
+                        centeredPasses += 1
+                        if (centeredPasses >= 2) {
+                            checkoutPhase = null
+                            reserveStatusText = "اضغط على زر «إتمام عملية الشراء» لإكمال الحجز"
+                            break
+                        }
+                        reserveStatusText = "جاري تثبيت زر «إتمام عملية الشراء» في وسط الشاشة…"
+                        nextDelayMs = 450L
+                    }
+                }
+            }
+            delay(nextDelayMs)
+        }
+        if (attempt >= 220 && checkoutPhase != null) {
+            val timedOutPhase = checkoutPhase
+            checkoutPhase = null
+            reserveStatusText = if (timedOutPhase == VodafoneReserveScript.CHECKOUT_PHASE_CART_PROCEED) {
+                "اضغط على زر «المتابعة إلى الدفع» أسفل الصفحة للمتابعة"
+            } else {
+                "انزل لأسفل الصفحة واضغط على زر «إتمام عملية الشراء»"
             }
             reserveClearToken += 1
         }
@@ -1084,7 +1191,7 @@ fun LiveWebViewScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "اختر «لنفسي» ثم اضغط هنا",
+                            text = "اختر «لنفسي» ثم سأستكمل الحجز تلقائياً",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = colorScheme.onSurface,
@@ -1101,13 +1208,11 @@ fun LiveWebViewScreen(
                             )
                         }
                     }
-                    if (lastMyselfDiagnosticReport.isNotBlank()) {
-                        Text(
-                            text = lastMyselfDiagnosticReport,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        text = "اضغط على «لنفسي» في الصفحة بالأسفل وسأُكمل إدخال البيانات والمتابعة للدفع تلقائياً.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                    )
                     Button(
                         onClick = {
                             val users = loadReserveUsers?.invoke() ?: usersStore.loadUsers()
@@ -1133,7 +1238,7 @@ fun LiveWebViewScreen(
                             .testTag("complete_reserve_process_button"),
                     ) {
                         Text(
-                            text = "إتمام العملية",
+                            text = "متابعة الآن",
                             fontWeight = FontWeight.Bold,
                         )
                     }
@@ -1239,7 +1344,7 @@ fun LiveWebViewScreen(
                                 onClick = {
                                     pickerUsers = null
                                     selectedReserveUser = user
-                                    if (myselfReadyForFill || !isReserveRunnerActive) {
+                                    if (myselfReadyForFill || (!isReserveRunnerActive && !showChooseMyselfPrompt)) {
                                         startFillingUserDetails(user)
                                     } else {
                                         reserveStatusText = "سيتم إدخال بيانات ${user.fullName} فور اختيار «لنفسي»…"
