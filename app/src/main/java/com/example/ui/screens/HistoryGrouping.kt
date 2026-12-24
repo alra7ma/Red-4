@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import com.example.data.local.MonitorSnapshotEntity
+import com.example.data.local.isZeroBaselineAnchor
+import com.example.model.ChangeDirection
+import com.example.model.MonitorTarget
 import com.example.util.TimeFormatter
 import java.util.Calendar
 import java.util.Locale
@@ -25,14 +28,22 @@ data class HistoryPeriodBucket(
     val key: String,
     val period: HistoryDayPeriod,
     val snapshots: List<MonitorSnapshotEntity>,
-)
+    val largeIncreaseCount: Int = 0,
+) {
+    val hasLargeIncrease: Boolean
+        get() = largeIncreaseCount > 0
+}
 
 data class HistoryDayGroup(
     val dateKey: String,
     val title: String,
     val totalCount: Int,
     val periods: List<HistoryPeriodBucket>,
-)
+    val largeIncreaseCount: Int = 0,
+) {
+    val hasLargeIncrease: Boolean
+        get() = largeIncreaseCount > 0
+}
 
 fun formatHistoryDateKey(timestampMs: Long): String {
     val cal = Calendar.getInstance().apply { timeInMillis = timestampMs }
@@ -49,6 +60,8 @@ fun formatHistoryDateKey(timestampMs: Long): String {
 fun groupSnapshotsByDayAndPeriod(
     snapshots: List<MonitorSnapshotEntity>,
     nowMs: Long = System.currentTimeMillis(),
+    minAlertDelta: Long = MonitorTarget.INCREASE_ALERT_MIN_DELTA.toLong(),
+    excludedSurgeTimestampsMs: Set<Long> = emptySet(),
 ): List<HistoryDayGroup> {
     if (snapshots.isEmpty()) return emptyList()
 
@@ -74,10 +87,17 @@ fun groupSnapshotsByDayAndPeriod(
         }
         val periodBuckets = HistoryDayPeriod.entries.mapNotNull { period ->
             val items = periodMap[period] ?: return@mapNotNull null
+            val surgeCount = items.count { snap ->
+                !snap.isZeroBaselineAnchor() &&
+                    snap.direction == ChangeDirection.INCREASED &&
+                    snap.delta >= minAlertDelta &&
+                    snap.timestampMs !in excludedSurgeTimestampsMs
+            }
             HistoryPeriodBucket(
                 key = "${dateKey}_${period.key}",
                 period = period,
                 snapshots = items,
+                largeIncreaseCount = surgeCount,
             )
         }
         HistoryDayGroup(
@@ -85,6 +105,7 @@ fun groupSnapshotsByDayAndPeriod(
             title = title,
             totalCount = daySnapshots.size,
             periods = periodBuckets,
+            largeIncreaseCount = periodBuckets.sumOf { it.largeIncreaseCount },
         )
     }
 }

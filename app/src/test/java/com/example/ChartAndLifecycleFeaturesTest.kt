@@ -1660,4 +1660,90 @@ class ChartAndLifecycleFeaturesTest {
                 ),
         ).performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun `history screen shows large increase badge on day and period headers only when qualifying surge exists`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val nowCal = java.util.Calendar.getInstance()
+        fun todayAt(hour: Int, minute: Int): Long = (nowCal.clone() as java.util.Calendar).apply {
+            set(java.util.Calendar.HOUR_OF_DAY, hour)
+            set(java.util.Calendar.MINUTE, minute)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val dateKey = com.example.ui.screens.formatHistoryDateKey(todayAt(19, 0))
+        val snapshots = listOf(
+            MonitorSnapshotEntity(
+                id = 1L,
+                monitorPreset = MonitorPreset.VODAFONE_RED,
+                counterKey = MonitorTarget.KEY_RED,
+                timestampMs = todayAt(8, 0),
+                previousCount = 100L,
+                currentCount = 105L,
+                delta = 5L,
+                direction = ChangeDirection.INCREASED,
+                rawCounterText = "105",
+                extractionSource = "JS",
+            ),
+            MonitorSnapshotEntity(
+                id = 2L,
+                monitorPreset = MonitorPreset.VODAFONE_RED,
+                counterKey = MonitorTarget.KEY_RED,
+                timestampMs = todayAt(19, 15),
+                previousCount = 105L,
+                currentCount = 155L,
+                delta = 50L,
+                direction = ChangeDirection.INCREASED,
+                rawCounterText = "155",
+                extractionSource = "JS",
+            ),
+            MonitorSnapshotEntity(
+                id = 3L,
+                monitorPreset = MonitorPreset.VODAFONE_RED,
+                counterKey = MonitorTarget.KEY_RED,
+                timestampMs = todayAt(20, 0),
+                previousCount = 155L,
+                currentCount = 195L,
+                delta = 40L,
+                direction = ChangeDirection.INCREASED,
+                rawCounterText = "195",
+                extractionSource = "JS",
+            ),
+        )
+
+        composeRule.setContent {
+            RedCounterTheme {
+                com.example.ui.screens.HistoryScreen(
+                    allSnapshots = snapshots,
+                    counters = emptyList(),
+                    activeCounterKey = MonitorTarget.KEY_RED,
+                    onClearHistory = { _, _ -> },
+                    onDeleteSnapshot = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val expectedBadge = context.getString(R.string.history_large_increase_badge_count, "2")
+        composeRule.onNodeWithTag("history_day_surge_badge_$dateKey", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNode(
+            androidx.compose.ui.test.hasText(expectedBadge) and
+                androidx.compose.ui.test.hasAnyAncestor(
+                    androidx.compose.ui.test.hasTestTag("history_day_surge_badge_$dateKey"),
+                ),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeRule.onNodeWithTag("history_period_surge_badge_${dateKey}_evening", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNode(
+            androidx.compose.ui.test.hasText(expectedBadge) and
+                androidx.compose.ui.test.hasAnyAncestor(
+                    androidx.compose.ui.test.hasTestTag("history_period_surge_badge_${dateKey}_evening"),
+                ),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeRule.onNodeWithTag("history_period_surge_badge_${dateKey}_morning", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
 }

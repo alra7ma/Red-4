@@ -609,6 +609,50 @@ class ExampleUnitTest {
     assertEquals(listOf(4L, 3L), groups[0].periods[0].snapshots.map { it.id })
     assertEquals("أمس", groups[1].title)
     assertEquals(1, groups[1].totalCount)
+    assertEquals(0, groups[1].largeIncreaseCount)
+  }
+
+  @Test
+  fun historyGrouping_countsLargeIncreasesAndExcludesPostZeroSurges() {
+    fun at(day: Int, hour: Int, minute: Int): Long = Calendar.getInstance().apply {
+      set(2026, Calendar.DECEMBER, day, hour, minute, 0)
+      set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    fun snap(id: Long, ts: Long, dir: ChangeDirection, delta: Long, current: Long = 200L) = MonitorSnapshotEntity(
+      id = id,
+      monitorPreset = MonitorPreset.VODAFONE_RED,
+      counterKey = MonitorTarget.KEY_RED,
+      timestampMs = ts,
+      previousCount = current - delta,
+      currentCount = if (dir == ChangeDirection.ERROR) null else current,
+      delta = delta,
+      direction = dir,
+      rawCounterText = current.toString(),
+      extractionSource = "JS",
+    )
+
+    val excludedTs = at(23, 8, 30)
+    val now = at(23, 21, 0)
+    val groups = groupSnapshotsByDayAndPeriod(
+      snapshots = listOf(
+        snap(1L, at(22, 10, 0), ChangeDirection.INCREASED, delta = 9L), // small increase
+        snap(2L, excludedTs, ChangeDirection.INCREASED, delta = 40L), // excluded post-zero
+        snap(3L, at(23, 19, 10), ChangeDirection.INCREASED, delta = 15L), // valid surge
+        snap(4L, at(23, 20, 45), ChangeDirection.INCREASED, delta = 120L), // valid surge
+      ),
+      nowMs = now,
+      minAlertDelta = 10L,
+      excludedSurgeTimestampsMs = setOf(excludedTs),
+    )
+
+    assertEquals(2, groups.size)
+    assertEquals(2, groups[0].largeIncreaseCount)
+    assertTrue(groups[0].hasLargeIncrease)
+    assertEquals(2, groups[0].periods[0].largeIncreaseCount) // EVENING
+    assertEquals(0, groups[0].periods[1].largeIncreaseCount) // MORNING (excluded)
+    assertFalse(groups[0].periods[1].hasLargeIncrease)
+    assertEquals(0, groups[1].largeIncreaseCount) // yesterday (small increase only)
+    assertFalse(groups[1].hasLargeIncrease)
   }
 
   @Test

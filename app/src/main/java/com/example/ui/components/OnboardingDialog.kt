@@ -135,17 +135,17 @@ fun OnboardingDialog(
                     OnboardingFeaturePoint(
                         titleRes = R.string.onboarding_step2_p1_title,
                         descriptionRes = R.string.onboarding_step2_p1_desc,
-                        icon = AppIcons.Filled.Radar,
+                        icon = AppIcons.Filled.Fullscreen,
                     ),
                     OnboardingFeaturePoint(
                         titleRes = R.string.onboarding_step2_p2_title,
                         descriptionRes = R.string.onboarding_step2_p2_desc,
-                        icon = AppIcons.Filled.Layers,
+                        icon = AppIcons.Filled.Bolt,
                     ),
                     OnboardingFeaturePoint(
                         titleRes = R.string.onboarding_step2_p3_title,
                         descriptionRes = R.string.onboarding_step2_p3_desc,
-                        icon = AppIcons.Filled.Fullscreen,
+                        icon = AppIcons.Filled.Tune,
                     ),
                 ),
             ),
@@ -170,7 +170,7 @@ fun OnboardingDialog(
                     OnboardingFeaturePoint(
                         titleRes = R.string.onboarding_step3_p3_title,
                         descriptionRes = R.string.onboarding_step3_p3_desc,
-                        icon = AppIcons.Filled.DeleteSweep,
+                        icon = AppIcons.Filled.NotificationsActive,
                     ),
                 ),
             ),
