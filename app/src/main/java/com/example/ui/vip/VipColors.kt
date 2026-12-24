@@ -40,6 +40,8 @@ object VipColors {
     val AnatomyEmeraldDark = Color(0xFF6FE3A4)
     val AnatomyCyanLight = Color(0xFF007680)
     val AnatomyCyanDark = Color(0xFF5CE1E6)
+    val AnatomyStepAccentLight = Color(0xFFC2410C)
+    val AnatomyStepAccentDark = Color(0xFFFF8F5C)
 
     val GeminiSapphire = Color(0xFF1A73E8)
     val GeminiViolet = Color(0xFF7C4DFF)

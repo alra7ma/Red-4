@@ -609,36 +609,46 @@ fun VaultTabScreen(
                                 .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    if (analyzedItem != null) {
-                                        VisualNumberAnatomyRow(item = analyzedItem, compact = true)
-                                    } else {
-                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                            Text(
-                                                text = entry.number,
-                                                color = numberTextColor,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                style = MaterialTheme.typography.titleMedium.copy(
-                                                    fontFamily = JetBrainsMonoFamily,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 16.sp,
-                                                ),
-                                            )
-                                        }
+                            val numberFontScale = LocalVipNumberFontScale.current
+                            val isExpandedNumberRow = numberFontScale > 1.08f
+                            val numberContent: @Composable () -> Unit = {
+                                if (analyzedItem != null) {
+                                    VisualNumberAnatomyRow(item = analyzedItem, compact = true)
+                                } else {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                        Text(
+                                            text = entry.number,
+                                            color = numberTextColor,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = (16f * numberFontScale).sp,
+                                            ),
+                                        )
                                     }
-
+                                }
+                            }
+                            if (isExpandedNumberRow) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(end = 4.dp, top = 2.dp, bottom = 2.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    numberContent()
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     if (entry.note.isNotBlank()) {
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
                                             color = SignalAmber.copy(alpha = 0.14f),
+                                            modifier = Modifier.weight(1f, fill = false),
                                         ) {
                                             Text(
                                                 text = entry.note,
@@ -648,15 +658,51 @@ fun VaultTabScreen(
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                             )
                                         }
+                                    } else {
+                                        Spacer(modifier = Modifier.width(1.dp))
+                                    }
+                                    if (!isUnavailable) {
+                                        ReserveNumberChipButton(
+                                            number = entry.number,
+                                            onClick = { onReserveNumber(entry.number, entry.sourceUrl) },
+                                            tag = "vault_reserve_btn_${entry.number}",
+                                        )
                                     }
                                 }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        numberContent()
 
-                                if (!isUnavailable) {
-                                    ReserveNumberChipButton(
-                                        number = entry.number,
-                                        onClick = { onReserveNumber(entry.number, entry.sourceUrl) },
-                                        tag = "vault_reserve_btn_${entry.number}",
-                                    )
+                                        if (entry.note.isNotBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = SignalAmber.copy(alpha = 0.14f),
+                                            ) {
+                                                Text(
+                                                    text = entry.note,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = SignalAmber,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (!isUnavailable) {
+                                        ReserveNumberChipButton(
+                                            number = entry.number,
+                                            onClick = { onReserveNumber(entry.number, entry.sourceUrl) },
+                                            tag = "vault_reserve_btn_${entry.number}",
+                                        )
+                                    }
                                 }
                             }
 

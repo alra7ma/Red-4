@@ -586,6 +586,33 @@ object AppIcons {
                 }
             }.also { _flag = it }
 
+        private var _formatSize: ImageVector? = null
+        val FormatSize: ImageVector
+            get() = _formatSize ?: icon("FormatSize") {
+                fillPath() {
+                    moveTo(9.0f, 4.0f)
+                    verticalLineToRelative(3.0f)
+                    horizontalLineToRelative(5.0f)
+                    verticalLineToRelative(12.0f)
+                    horizontalLineToRelative(3.0f)
+                    verticalLineTo(7.0f)
+                    horizontalLineToRelative(5.0f)
+                    verticalLineTo(4.0f)
+                    horizontalLineTo(9.0f)
+                    close()
+                    moveTo(3.0f, 12.0f)
+                    horizontalLineToRelative(3.0f)
+                    verticalLineToRelative(7.0f)
+                    horizontalLineToRelative(3.0f)
+                    verticalLineToRelative(-7.0f)
+                    horizontalLineToRelative(3.0f)
+                    verticalLineTo(9.0f)
+                    horizontalLineTo(3.0f)
+                    verticalLineToRelative(3.0f)
+                    close()
+                }
+            }.also { _formatSize = it }
+
         private var _fullscreen: ImageVector? = null
         val Fullscreen: ImageVector
             get() = _fullscreen ?: icon("Fullscreen") {

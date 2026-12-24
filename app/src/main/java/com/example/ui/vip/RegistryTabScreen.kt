@@ -66,6 +66,9 @@ import com.example.util.copyPlainTextToClipboard
 import com.example.vip.AnalyzedNumber
 import com.example.vip.VipAnalysisResult
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+
 enum class RegistryFilterMode {
     ALL_NUMBERS,
     ALL_NEW_NUMBERS,
@@ -73,10 +76,34 @@ enum class RegistryFilterMode {
     NEW_ACCEPTED,
 }
 
+enum class RegistrySortOrder(val label: String) {
+    ASCENDING("تصاعدي"),
+    ACCEPTED_FIRST("المقبول أولاً"),
+    REJECTED_FIRST("المرفوض أولاً"),
+}
+
 enum class RegistrySearchMode(val label: String) {
     CONTAINS("الرقم يشمل"),
     STARTS_WITH("الرقم يبدأ بـ"),
     ENDS_WITH("الرقم ينتهي بـ"),
+}
+
+internal fun isRegistryItemAccepted(item: AnalyzedNumber): Boolean =
+    item.isAccepted && item.primaryRule != null
+
+internal fun sortRegistryNumbers(
+    items: List<AnalyzedNumber>,
+    sortOrder: RegistrySortOrder,
+): List<AnalyzedNumber> = when (sortOrder) {
+    RegistrySortOrder.ASCENDING -> items.sortedBy { it.number }
+    RegistrySortOrder.ACCEPTED_FIRST -> items.sortedWith(
+        compareByDescending<AnalyzedNumber> { isRegistryItemAccepted(it) }
+            .thenBy { it.number },
+    )
+    RegistrySortOrder.REJECTED_FIRST -> items.sortedWith(
+        compareBy<AnalyzedNumber> { isRegistryItemAccepted(it) }
+            .thenBy { it.number },
+    )
 }
 
 internal fun normalizeRegistrySearchDigits(raw: String): String {
@@ -110,8 +137,8 @@ internal fun matchesRegistrySearch(
 }
 
 private val REGISTRY_UNIFIED_COMPARATOR =
-    compareByDescending<AnalyzedNumber> { it.isAccepted && it.primaryRule != null }
-        .thenBy { if (it.isAccepted && it.primaryRule != null) it.primaryGroup.ordinal else Int.MAX_VALUE }
+    compareByDescending<AnalyzedNumber> { isRegistryItemAccepted(it) }
+        .thenBy { if (isRegistryItemAccepted(it)) it.primaryGroup.ordinal else Int.MAX_VALUE }
         .thenBy { it.number }
 
 @Composable
@@ -164,6 +191,7 @@ fun RegistryTabScreen(
     val context = LocalContext.current
 
     var activeMode by remember { mutableStateOf(RegistryFilterMode.ALL_ACCEPTED) }
+    var sortOrder by remember { mutableStateOf(RegistrySortOrder.ACCEPTED_FIRST) }
     var searchQuery by remember { mutableStateOf("") }
     var searchMode by remember { mutableStateOf(RegistrySearchMode.CONTAINS) }
 
@@ -175,19 +203,26 @@ fun RegistryTabScreen(
         }
     }
 
-    val allNumbersSorted = remember(analysisResult.analyzedNumbers) {
-        analysisResult.analyzedNumbers.sortedWith(REGISTRY_UNIFIED_COMPARATOR)
+    val allNumbersSorted = remember(analysisResult.analyzedNumbers, sortOrder) {
+        sortRegistryNumbers(analysisResult.analyzedNumbers, sortOrder)
     }
 
-    val allAcceptedSorted = remember(allNumbersSorted) {
-        allNumbersSorted.filter { it.isAccepted && it.primaryRule != null }
+    val allAcceptedSorted = remember(analysisResult.analyzedNumbers) {
+        analysisResult.analyzedNumbers
+            .asSequence()
+            .filter { isRegistryItemAccepted(it) }
+            .sortedWith(REGISTRY_UNIFIED_COMPARATOR)
+            .toList()
     }
 
-    val allNewNumbersSorted = remember(allNumbersSorted, allAddedAfterIncreaseNumbers) {
+    val allNewNumbersSorted = remember(analysisResult.analyzedNumbers, allAddedAfterIncreaseNumbers, sortOrder) {
         if (allAddedAfterIncreaseNumbers.isEmpty()) {
             emptyList()
         } else {
-            allNumbersSorted.filter { it.number in allAddedAfterIncreaseNumbers }
+            sortRegistryNumbers(
+                items = analysisResult.analyzedNumbers.filter { it.number in allAddedAfterIncreaseNumbers },
+                sortOrder = sortOrder,
+            )
         }
     }
 
@@ -243,11 +278,21 @@ fun RegistryTabScreen(
             item(key = "registry_search_bar_item") {
                 RegistryVodafoneSearchBar(
                     query = searchQuery,
+                    displayedCount = displayedItems.size,
                     searchMode = searchMode,
                     onQueryChange = { searchQuery = normalizeRegistrySearchDigits(it) },
                     onClear = { searchQuery = "" },
                     onModeChange = { searchMode = it },
                 )
+            }
+
+            if (showStatusBadge) {
+                item(key = "registry_sort_bar_item") {
+                    RegistrySortOrderBar(
+                        selectedOrder = sortOrder,
+                        onSelectOrder = { sortOrder = it },
+                    )
+                }
             }
 
             if (isFirstRunAfterIncrease &&
@@ -634,8 +679,84 @@ private fun FilterSegmentButton(
 }
 
 @Composable
+private fun RegistrySortOrderBar(
+    selectedOrder: RegistrySortOrder,
+    onSelectOrder: (RegistrySortOrder) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("registry_sort_bar"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RegistrySortOrder.entries.forEach { order ->
+                val selected = order == selectedOrder
+                val (selBg, selFg, selBorder) = when (order) {
+                    RegistrySortOrder.ASCENDING -> Triple(
+                        VipColors.GeminiSapphire.copy(alpha = 0.16f),
+                        VipColors.GeminiSapphire,
+                        VipColors.GeminiSapphire,
+                    )
+                    RegistrySortOrder.ACCEPTED_FIRST -> Triple(
+                        SignalEmerald.copy(alpha = 0.16f),
+                        SignalEmerald,
+                        SignalEmerald,
+                    )
+                    RegistrySortOrder.REJECTED_FIRST -> Triple(
+                        MaterialTheme.colorScheme.errorContainer,
+                        MaterialTheme.colorScheme.error,
+                        MaterialTheme.colorScheme.error,
+                    )
+                }
+                Surface(
+                    onClick = { onSelectOrder(order) },
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (selected) selBg else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                    border = if (selected) {
+                        BorderStroke(1.25.dp, selBorder)
+                    } else {
+                        BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("registry_sort_${order.name}"),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = order.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                            color = if (selected) selFg else MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun RegistryVodafoneSearchBar(
     query: String,
+    displayedCount: Int,
     searchMode: RegistrySearchMode,
     onQueryChange: (String) -> Unit,
     onClear: () -> Unit,
@@ -659,12 +780,12 @@ private fun RegistryVodafoneSearchBar(
                     .heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Right side (RTL start): numeric input with "اكتب رقم" placeholder
+                // Right side (RTL start): numeric input + live count pill + left-shifted clear button
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
-                        .padding(start = 14.dp, end = 4.dp),
+                        .padding(start = 12.dp, end = 0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -699,17 +820,50 @@ private fun RegistryVodafoneSearchBar(
                                 .testTag("registry_search_input"),
                         )
                     }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .padding(end = if (query.isNotEmpty()) 0.dp else 8.dp)
+                            .semantics {
+                                contentDescription = "إجمالي الأرقام المعروضة: $displayedCount"
+                            }
+                            .testTag("registry_displayed_count_badge"),
+                    ) {
+                        Text(
+                            text = "$displayedCount",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        )
+                    }
                     if (query.isNotEmpty()) {
+                        // Keep full 48dp IconButton touch target while shifting the X glyph
+                        // visually closer to the vertical divider on the left (RTL end).
                         IconButton(
                             onClick = onClear,
                             modifier = Modifier.testTag("registry_search_clear"),
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = "مسح البحث",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.CenterEnd,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "مسح البحث",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(end = 6.dp)
+                                        .size(18.dp),
+                                )
+                            }
                         }
                     }
                 }

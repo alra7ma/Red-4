@@ -1,7 +1,9 @@
 package com.example.ui.vip
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,11 +15,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
@@ -29,6 +41,28 @@ import com.example.ui.theme.LocalOledProMode
 import com.example.vip.AnalyzedNumber
 import com.example.vip.PatternId
 import com.example.vip.ReferenceUnitCategory
+import com.example.vip.VIP_NUMBER_FONT_SCALE_DEFAULT
+import com.example.vip.normalizeVipNumberFontScale
+
+/**
+ * Shared scale multiplier (0.85f..1.30f) for all VIP phone number anatomy rows
+ * across Registry, Stats, Families, and Vault tabs.
+ */
+val LocalVipNumberFontScale = compositionLocalOf { VIP_NUMBER_FONT_SCALE_DEFAULT }
+
+internal fun computeVaryingDigitIndices(numbers: List<String>): Set<Int> {
+    if (numbers.size < 2) return emptySet()
+    val targetLen = numbers.first().length
+    if (targetLen == 0 || numbers.any { it.length != targetLen }) return emptySet()
+    return buildSet {
+        for (idx in 0 until targetLen) {
+            val firstChar = numbers[0][idx]
+            if (numbers.any { it[idx] != firstChar }) {
+                add(idx)
+            }
+        }
+    }
+}
 
 enum class AnatomyTone {
     PREFIX,
@@ -216,14 +250,27 @@ fun VisualNumberAnatomyRow(
     item: AnalyzedNumber,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    highlightedDigitIndices: Set<Int> = emptySet(),
+    fontScaleOverride: Float? = null,
 ) {
     val segments = remember(item) { VisualAnatomyBuilder.buildSegments(item) }
-    val chipHorizontalPadding = if (compact) 3.dp else 6.dp
-    val chipVerticalPadding = if (compact) 2.5.dp else 3.dp
-    val chipSpacing = if (compact) 1.5.dp else 3.dp
-    val fontSize: TextUnit = if (compact) 13.sp else 15.sp
+    val segmentRanges = remember(segments, item.number) {
+        var cursor = 0
+        segments.map { seg ->
+            val start = cursor
+            val end = start + seg.text.length
+            cursor = end
+            start to end
+        }
+    }
+    val scale = normalizeVipNumberFontScale(fontScaleOverride ?: LocalVipNumberFontScale.current)
+    val baseFontSize = if (compact) 13f else 15f
+    val fontSize: TextUnit = (baseFontSize * scale).sp
+    val chipHorizontalPadding = ((if (compact) 3f else 6f) * (0.85f + 0.15f * scale)).dp
+    val chipVerticalPadding = ((if (compact) 2.5f else 3f) * (0.85f + 0.15f * scale)).dp
+    val chipSpacing = ((if (compact) 1.5f else 3f) * (0.85f + 0.15f * scale)).dp
     val letterSpacing: TextUnit = if (compact) 0.sp else 0.6.sp
-    val cornerRadius = if (compact) 6.dp else 7.dp
+    val cornerRadius = (if (compact) 6.dp else 7.dp)
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         if (compact) {
@@ -232,7 +279,17 @@ fun VisualNumberAnatomyRow(
                 horizontalArrangement = Arrangement.spacedBy(chipSpacing),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                segments.forEach { seg ->
+                segments.forEachIndexed { idx, seg ->
+                    val (start, end) = segmentRanges[idx]
+                    val localHighlighted = if (highlightedDigitIndices.isEmpty()) {
+                        emptySet()
+                    } else {
+                        highlightedDigitIndices
+                            .asSequence()
+                            .filter { it in start until end }
+                            .map { it - start }
+                            .toSet()
+                    }
                     AnatomySegmentChip(
                         seg = seg,
                         horizontalPadding = chipHorizontalPadding,
@@ -240,6 +297,12 @@ fun VisualNumberAnatomyRow(
                         fontSize = fontSize,
                         letterSpacing = letterSpacing,
                         cornerRadius = cornerRadius,
+                        localHighlightedIndices = localHighlighted,
+                        chipTestTag = if (localHighlighted.isNotEmpty()) {
+                            "anatomy_step_chip_${item.number}_$idx"
+                        } else {
+                            null
+                        },
                     )
                 }
             }
@@ -249,7 +312,17 @@ fun VisualNumberAnatomyRow(
                 horizontalArrangement = Arrangement.spacedBy(chipSpacing),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                segments.forEach { seg ->
+                segments.forEachIndexed { idx, seg ->
+                    val (start, end) = segmentRanges[idx]
+                    val localHighlighted = if (highlightedDigitIndices.isEmpty()) {
+                        emptySet()
+                    } else {
+                        highlightedDigitIndices
+                            .asSequence()
+                            .filter { it in start until end }
+                            .map { it - start }
+                            .toSet()
+                    }
                     AnatomySegmentChip(
                         seg = seg,
                         horizontalPadding = chipHorizontalPadding,
@@ -257,6 +330,12 @@ fun VisualNumberAnatomyRow(
                         fontSize = fontSize,
                         letterSpacing = letterSpacing,
                         cornerRadius = cornerRadius,
+                        localHighlightedIndices = localHighlighted,
+                        chipTestTag = if (localHighlighted.isNotEmpty()) {
+                            "anatomy_step_chip_${item.number}_$idx"
+                        } else {
+                            null
+                        },
                     )
                 }
             }
@@ -272,29 +351,124 @@ private fun AnatomySegmentChip(
     fontSize: TextUnit,
     letterSpacing: TextUnit,
     cornerRadius: androidx.compose.ui.unit.Dp = 7.dp,
+    localHighlightedIndices: Set<Int> = emptySet(),
+    chipTestTag: String? = null,
 ) {
-    val (fg, bg) = anatomyColors(seg.tone)
+    val isDark = LocalIsDarkTheme.current
+    val isOled = LocalOledProMode.current
+    val isStepHighlighted = localHighlightedIndices.isNotEmpty()
+    val (baseFg, baseBg) = anatomyColors(seg.tone)
+    val accent = if (isDark) VipColors.AnatomyStepAccentDark else VipColors.AnatomyStepAccentLight
+    val chipShape = RoundedCornerShape(cornerRadius)
+    val borderStroke = if (isStepHighlighted) {
+        BorderStroke(1.35.dp, accent.copy(alpha = if (isDark) 0.90f else 0.85f))
+    } else {
+        BorderStroke(0.75.dp, baseFg.copy(alpha = 0.35f))
+    }
+    val containerColor = if (isStepHighlighted) Color.Transparent else baseBg
+    val topGradAlpha = when {
+        isOled -> 0.30f
+        isDark -> 0.26f
+        else -> 0.20f
+    }
+    val bottomGradAlpha = when {
+        isOled -> 0.14f
+        isDark -> 0.12f
+        else -> 0.09f
+    }
+
+    val chipModifier = Modifier
+        .then(
+            if (chipTestTag != null) {
+                Modifier.testTag(chipTestTag)
+            } else {
+                Modifier
+            },
+        )
+        .then(
+            if (isStepHighlighted) {
+                Modifier
+                    .background(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                accent.copy(alpha = topGradAlpha),
+                                accent.copy(alpha = bottomGradAlpha),
+                            ),
+                        ),
+                        shape = chipShape,
+                    )
+                    .drawBehind {
+                        // Delicate bottom architectural bar aligned flush inside the chip edge
+                        // so the text baseline stays identical to neighboring chips.
+                        val barHeight = 2.dp.toPx()
+                        val insetX = 3.5.dp.toPx().coerceAtMost(size.width * 0.2f)
+                        val barWidth = (size.width - insetX * 2f).coerceAtLeast(2f)
+                        drawRoundRect(
+                            color = accent.copy(alpha = if (isDark) 0.95f else 0.90f),
+                            topLeft = Offset(x = insetX, y = size.height - barHeight - 0.8.dp.toPx()),
+                            size = Size(width = barWidth, height = barHeight),
+                            cornerRadius = CornerRadius(barHeight / 2f, barHeight / 2f),
+                        )
+                    }
+            } else {
+                Modifier
+            },
+        )
+
     Surface(
-        shape = RoundedCornerShape(cornerRadius),
-        color = bg,
-        border = BorderStroke(0.75.dp, fg.copy(alpha = 0.35f)),
+        shape = chipShape,
+        color = containerColor,
+        border = borderStroke,
+        modifier = chipModifier,
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding),
+            modifier = Modifier
+                .semantics(mergeDescendants = true) {}
+                .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         ) {
-            Text(
-                text = seg.text,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = JetBrainsMonoFamily,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = fontSize,
-                    letterSpacing = letterSpacing,
-                ),
-                color = fg,
-                maxLines = 1,
-                softWrap = false,
-            )
+            if (isStepHighlighted && localHighlightedIndices.size < seg.text.length) {
+                val annotated = remember(seg.text, localHighlightedIndices, accent, isDark) {
+                    val softSibling = accent.copy(alpha = if (isDark) 0.72f else 0.68f)
+                    buildAnnotatedString {
+                        seg.text.forEachIndexed { charIdx, ch ->
+                            val isVarying = charIdx in localHighlightedIndices
+                            pushStyle(
+                                SpanStyle(
+                                    color = if (isVarying) accent else softSibling,
+                                    fontWeight = if (isVarying) FontWeight.Black else FontWeight.SemiBold,
+                                ),
+                            )
+                            append(ch)
+                            pop()
+                        }
+                    }
+                }
+                Text(
+                    text = annotated,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = fontSize,
+                        letterSpacing = letterSpacing,
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            } else {
+                Text(
+                    text = seg.text,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = if (isStepHighlighted) FontWeight.Black else FontWeight.ExtraBold,
+                        fontSize = fontSize,
+                        letterSpacing = letterSpacing,
+                    ),
+                    color = if (isStepHighlighted) accent else baseFg,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }

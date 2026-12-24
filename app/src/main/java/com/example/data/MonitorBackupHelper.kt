@@ -140,6 +140,7 @@ internal class MonitorBackupHelper(
                     targetUrl = sp.targetUrl,
                     extractionMode = sp.extractionMode,
                     liteExtractionMode = sp.liteExtractionMode,
+                    numberFontScale = sp.numberFontScale,
                 )
             },
             monitoredCounterKeys = settingsStore.readMonitoredCounterKeys(rawPrefs),
@@ -428,6 +429,7 @@ internal class MonitorBackupHelper(
                         targetUrl = sp.targetUrl,
                         extractionMode = sp.extractionMode,
                         liteExtractionMode = sp.liteExtractionMode,
+                        numberFontScale = sp.numberFontScale,
                     )
                 )
             }
@@ -640,6 +642,7 @@ internal class MonitorBackupHelper(
                         targetUrl = sp.targetUrl,
                         extractionMode = sp.extractionMode,
                         liteExtractionMode = sp.liteExtractionMode,
+                        numberFontScale = sp.numberFontScale,
                     )
                 )
             }

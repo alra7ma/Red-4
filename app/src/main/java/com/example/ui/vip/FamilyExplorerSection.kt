@@ -388,6 +388,9 @@ internal fun FamilyGroupCard(
                     }
                 }
             }
+            val varyingDigitIndices = remember(numbers) {
+                computeVaryingDigitIndices(numbers)
+            }
             numbers.forEach { num ->
                 val analyzedItem = remember(num, analyzedNumbersByNumber) {
                     analyzedNumbersByNumber[num] ?: SpecAnalyzer.analyzeSingleNumber(rawInput = num)
@@ -401,6 +404,7 @@ internal fun FamilyGroupCard(
                         onCopy = { onCopy(analyzedItem.number) },
                         onReserve = { onReserve(analyzedItem.number) },
                         cardTagPrefix = cardTagPrefix,
+                        highlightedDigitIndices = varyingDigitIndices,
                     )
                 }
             }

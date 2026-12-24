@@ -161,12 +161,14 @@ internal fun AnalyzedNumberCard(
     showReserveButton: Boolean = onReserve != null,
     cardTagPrefix: String = "registry",
     showStatusBadge: Boolean = false,
+    highlightedDigitIndices: Set<Int> = emptySet(),
 ) {
     val palette = VipColors.statusPalette(item.acceptanceStatus)
     val isOled = LocalOledProMode.current
     val isElite = item.primaryGroup == ClassificationGroup.GROUP_1
     val isDual = item.acceptanceStatus == AcceptanceStatus.ACCEPTED_DUAL
     val isRejected = item.acceptanceStatus == AcceptanceStatus.REJECTED
+    val isExpandedNumberRow = LocalVipNumberFontScale.current > 1.08f
     val cardBorder = when {
         isRejected -> BorderStroke(1.2.dp, palette.content.copy(alpha = 0.65f))
         isNewDrop -> BorderStroke(1.3.dp, SignalEmerald.copy(alpha = 0.72f))
@@ -204,20 +206,10 @@ internal fun AnalyzedNumberCard(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 8.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = if (isExpandedNumberRow) 10.dp else 6.dp, bottom = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisualNumberAnatomyRow(
-                        item = item,
-                        compact = true,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
+                val actionControls: @Composable () -> Unit = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (showReserveButton && onReserve != null) {
                             ReserveNumberChipButton(
@@ -258,6 +250,43 @@ internal fun AnalyzedNumberCard(
                                 modifier = Modifier.size(17.dp),
                             )
                         }
+                    }
+                }
+
+                if (isExpandedNumberRow) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        VisualNumberAnatomyRow(
+                            item = item,
+                            compact = true,
+                            highlightedDigitIndices = highlightedDigitIndices,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        actionControls()
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisualNumberAnatomyRow(
+                            item = item,
+                            compact = true,
+                            highlightedDigitIndices = highlightedDigitIndices,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        actionControls()
                     }
                 }
 

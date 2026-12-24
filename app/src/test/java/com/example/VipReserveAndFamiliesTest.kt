@@ -100,8 +100,8 @@ class VipReserveAndFamiliesTest {
         composeRule.onNodeWithTag("registry_filter_all_numbers").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("registry_card_01000007777").assertIsDisplayed()
-        composeRule.onNodeWithTag("registry_card_01012345678").assertIsDisplayed()
-        composeRule.onNode(hasText("مرفوض")).assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_card_01012345678").performScrollTo().assertIsDisplayed()
+        composeRule.onNode(hasText("مرفوض")).performScrollTo().assertIsDisplayed()
 
         // First run after increase: 4 buttons inside ONE unified box
         showFlag.value = true
@@ -661,5 +661,152 @@ class VipReserveAndFamiliesTest {
         )
         assertTrue(resumeJs.contains("AFTER_CARD_CLICKED"))
         assertTrue(resumeJs.contains("state.cardClicked = true"))
+    }
+
+    @Test
+    fun `registry search bar shows live displayed count badge next to clear button`() {
+        val base = SpecAnalyzer.analyzeHtml(
+            """
+            <p>01000007777</p>
+            <p>01039991255</p>
+            <p>01039991655</p>
+            """.trimIndent()
+        )
+        composeRule.setContent {
+            RedCounterTheme {
+                RegistryTabScreen(analysisResult = base)
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("registry_filter_all_numbers").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("registry_displayed_count_badge").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_search_input").performTextInput("999")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("registry_displayed_count_badge").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_search_clear").assertIsDisplayed()
+    }
+
+    @Test
+    fun `registry sort bar appears only for all and all-new modes and sorts correctly`() {
+        val base = SpecAnalyzer.analyzeHtml(
+            """
+            <p>01000007777</p>
+            <p>01012345678</p>
+            <p>01000001111</p>
+            <p>01010000000</p>
+            """.trimIndent()
+        )
+        val mixed = base.copy(
+            analyzedNumbers = base.analyzedNumbers.map { item ->
+                if (item.number == "01012345678" || item.number == "01010000000") {
+                    item.copy(acceptanceStatus = com.example.vip.AcceptanceStatus.REJECTED)
+                } else {
+                    item
+                }
+            }
+        )
+
+        val asc = com.example.ui.vip.sortRegistryNumbers(
+            mixed.analyzedNumbers,
+            com.example.ui.vip.RegistrySortOrder.ASCENDING,
+        ).map { it.number }
+        assertEquals(listOf("01000001111", "01000007777", "01010000000", "01012345678"), asc)
+
+        val acceptedFirst = com.example.ui.vip.sortRegistryNumbers(
+            mixed.analyzedNumbers,
+            com.example.ui.vip.RegistrySortOrder.ACCEPTED_FIRST,
+        ).map { it.number }
+        assertEquals(listOf("01000001111", "01000007777", "01010000000", "01012345678"), acceptedFirst)
+
+        val rejectedFirst = com.example.ui.vip.sortRegistryNumbers(
+            mixed.analyzedNumbers,
+            com.example.ui.vip.RegistrySortOrder.REJECTED_FIRST,
+        ).map { it.number }
+        assertEquals(listOf("01010000000", "01012345678", "01000001111", "01000007777"), rejectedFirst)
+
+        composeRule.setContent {
+            RedCounterTheme {
+                RegistryTabScreen(
+                    analysisResult = mixed,
+                    isFirstRunAfterIncrease = true,
+                    allAddedAfterIncreaseNumbers = setOf("01000007777", "01012345678"),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Hidden in ALL_ACCEPTED
+        composeRule.onNodeWithTag("registry_sort_bar").assertDoesNotExist()
+
+        // Shown in ALL_NUMBERS
+        composeRule.onNodeWithTag("registry_filter_all_numbers").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("registry_sort_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_sort_ASCENDING").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_sort_ACCEPTED_FIRST").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_sort_REJECTED_FIRST").assertIsDisplayed().performClick()
+
+        // Shown in ALL_NEW_NUMBERS
+        composeRule.onNodeWithTag("registry_filter_all_new_numbers").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("registry_sort_bar").assertIsDisplayed()
+
+        // Hidden in NEW_ACCEPTED
+        composeRule.onNodeWithTag("registry_filter_new_only").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("registry_sort_bar").assertDoesNotExist()
+    }
+
+    @Test
+    fun `computeVaryingDigitIndices highlights exact stepping positions in chains and pairs`() {
+        // +100 chain like screenshot: 010 3 999 [16/17/18] 55
+        assertEquals(
+            setOf(8),
+            com.example.ui.vip.computeVaryingDigitIndices(
+                listOf("01039991655", "01039991755", "01039991855"),
+            ),
+        )
+        // Carry across tens digit
+        assertEquals(
+            setOf(7, 8),
+            com.example.ui.vip.computeVaryingDigitIndices(
+                listOf("01039991955", "01039992055", "01039992155"),
+            ),
+        )
+        // Single number or mismatched lengths produce empty set
+        assertTrue(com.example.ui.vip.computeVaryingDigitIndices(listOf("01039991655")).isEmpty())
+        assertTrue(com.example.ui.vip.computeVaryingDigitIndices(listOf("01039991655", "123")).isEmpty())
+    }
+
+    @Test
+    fun `font size preferences clamp bounds and families highlight stepping chip`() {
+        assertEquals(0.85f, com.example.vip.normalizeVipNumberFontScale(0.2f), 0.0001f)
+        assertEquals(1.30f, com.example.vip.normalizeVipNumberFontScale(5.0f), 0.0001f)
+        assertEquals(1.00f, com.example.vip.normalizeVipNumberFontScale(Float.NaN), 0.0001f)
+
+        val analysis = SpecAnalyzer.analyzeHtml(
+            """
+            <p>01039991655</p>
+            <p>01039991755</p>
+            <p>01039991855</p>
+            """.trimIndent()
+        )
+        composeRule.setContent {
+            RedCounterTheme {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.example.ui.vip.LocalVipNumberFontScale provides 1.2f,
+                ) {
+                    FamiliesTabScreen(analysisResult = analysis)
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("family_scope_toggle").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag("anatomy_step_chip_01039991655_3"))
+        composeRule.onNodeWithTag("anatomy_step_chip_01039991655_3").assertIsDisplayed()
     }
 }

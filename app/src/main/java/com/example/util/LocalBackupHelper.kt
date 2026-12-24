@@ -35,6 +35,7 @@ data class BackupVipSpecPreferences(
     val targetUrl: String = MonitorTarget.RED_URL,
     val extractionMode: ExtractionMode = ExtractionMode.BATCH28_UPWARD_SCROLL,
     val liteExtractionMode: Boolean = true,
+    val numberFontScale: Float = 1.0f,
 )
 
 data class BackupSummary(
@@ -344,6 +345,7 @@ object LocalBackupHelper {
                         put("targetUrl", safeVipUrl)
                         put("extractionMode", vipSpecPreferences.extractionMode.name)
                         put("liteExtractionMode", vipSpecPreferences.liteExtractionMode)
+                        put("numberFontScale", vipSpecPreferences.numberFontScale.toDouble())
                     },
                 )
             }
@@ -596,6 +598,8 @@ object LocalBackupHelper {
                         ExtractionMode.valueOf(sp.optString("extractionMode", ExtractionMode.BATCH28_UPWARD_SCROLL.name))
                     }.getOrDefault(ExtractionMode.BATCH28_UPWARD_SCROLL),
                     liteExtractionMode = sp.optBoolean("liteExtractionMode", true),
+                    numberFontScale = sp.optDouble("numberFontScale", 1.0).toFloat()
+                        .takeIf { it.isFinite() }?.coerceIn(0.85f, 1.30f) ?: 1.0f,
                 )
             }
 
