@@ -15,8 +15,12 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -260,7 +264,9 @@ fun ChartZoomControlBar(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -274,6 +280,8 @@ fun ChartZoomControlBar(
                 ),
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
+                    .heightIn(min = 48.dp)
                     .testTag("${tagPrefix}_zoom_pill"),
             ) {
                 Row(
@@ -332,11 +340,14 @@ fun ChartZoomControlBar(
                     else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
                 ),
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
+                    .fillMaxHeight()
+                    .heightIn(min = 48.dp)
                     .testTag("${tagPrefix}_toggle_size"),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {

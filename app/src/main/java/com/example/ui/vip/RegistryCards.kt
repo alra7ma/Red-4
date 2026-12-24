@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -41,7 +40,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ui.icons.AppIcons
-import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalOledProMode
 import com.example.ui.theme.SignalEmerald
 import com.example.vip.AcceptanceStatus
@@ -168,7 +166,6 @@ internal fun AnalyzedNumberCard(
     val isElite = item.primaryGroup == ClassificationGroup.GROUP_1
     val isDual = item.acceptanceStatus == AcceptanceStatus.ACCEPTED_DUAL
     val isRejected = item.acceptanceStatus == AcceptanceStatus.REJECTED
-    val isExpandedNumberRow = LocalVipNumberFontScale.current > 1.08f
     val cardBorder = when {
         isRejected -> BorderStroke(1.2.dp, palette.content.copy(alpha = 0.65f))
         isNewDrop -> BorderStroke(1.3.dp, SignalEmerald.copy(alpha = 0.72f))
@@ -206,11 +203,24 @@ internal fun AnalyzedNumberCard(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 8.dp, end = 4.dp, top = if (isExpandedNumberRow) 10.dp else 6.dp, bottom = 6.dp),
+                    .padding(start = 5.dp, end = 2.dp, top = 5.dp, bottom = 5.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                val actionControls: @Composable () -> Unit = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisualNumberAnatomyRow(
+                        item = item,
+                        compact = true,
+                        highlightedDigitIndices = highlightedDigitIndices,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    ) {
                         if (showReserveButton && onReserve != null) {
                             ReserveNumberChipButton(
                                 number = item.number,
@@ -220,7 +230,7 @@ internal fun AnalyzedNumberCard(
                         }
                         Box(
                             modifier = Modifier
-                                .width(32.dp)
+                                .width(26.dp)
                                 .height(48.dp)
                                 .clip(CircleShape)
                                 .clickable(role = Role.Button, onClick = onToggleStar)
@@ -231,12 +241,12 @@ internal fun AnalyzedNumberCard(
                                 imageVector = if (isStarred) Icons.Filled.Star else AppIcons.Filled.StarBorder,
                                 contentDescription = if (isStarred) "إزالة من الخزنة ${item.number}" else "حفظ في الخزنة ${item.number}",
                                 tint = if (isStarred) VipColors.starGold() else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(19.dp),
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                         Box(
                             modifier = Modifier
-                                .width(32.dp)
+                                .width(26.dp)
                                 .height(48.dp)
                                 .clip(CircleShape)
                                 .clickable(role = Role.Button, onClick = onCopy)
@@ -247,46 +257,9 @@ internal fun AnalyzedNumberCard(
                                 imageVector = AppIcons.Filled.ContentCopy,
                                 contentDescription = "نسخ ${item.number}",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(17.dp),
+                                modifier = Modifier.size(16.dp),
                             )
                         }
-                    }
-                }
-
-                if (isExpandedNumberRow) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(end = 4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        VisualNumberAnatomyRow(
-                            item = item,
-                            compact = true,
-                            highlightedDigitIndices = highlightedDigitIndices,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        actionControls()
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        VisualNumberAnatomyRow(
-                            item = item,
-                            compact = true,
-                            highlightedDigitIndices = highlightedDigitIndices,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        actionControls()
                     }
                 }
 
@@ -359,17 +332,16 @@ internal fun ReserveNumberChipButton(
 ) {
     Box(
         modifier = modifier
-            .widthIn(min = 48.dp)
             .height(48.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "حجز $number" }
-            .padding(horizontal = 2.dp)
+            .padding(horizontal = 1.dp)
             .testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(7.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
         ) {
@@ -380,7 +352,7 @@ internal fun ReserveNumberChipButton(
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
             )
         }
     }

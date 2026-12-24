@@ -334,6 +334,8 @@ class VipReserveAndFamiliesTest {
         composeRule.onNodeWithTag("${chain1Prefix}_star_01022223300").performClick()
         assertEquals("01022223300", starred)
 
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("stats_group_divider_1"))
+        composeRule.onNodeWithTag("stats_group_divider_1").assertIsDisplayed()
         composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("${chain2Prefix}_box"))
         composeRule.onNodeWithTag("${chain2Prefix}_box").assertIsDisplayed()
         composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("${chain2Prefix}_reserve_01022224200"))
@@ -781,11 +783,7 @@ class VipReserveAndFamiliesTest {
     }
 
     @Test
-    fun `font size preferences clamp bounds and families highlight stepping chip`() {
-        assertEquals(0.85f, com.example.vip.normalizeVipNumberFontScale(0.2f), 0.0001f)
-        assertEquals(1.30f, com.example.vip.normalizeVipNumberFontScale(5.0f), 0.0001f)
-        assertEquals(1.00f, com.example.vip.normalizeVipNumberFontScale(Float.NaN), 0.0001f)
-
+    fun `families highlight stepping chip without font size button`() {
         val analysis = SpecAnalyzer.analyzeHtml(
             """
             <p>01039991655</p>
@@ -795,14 +793,11 @@ class VipReserveAndFamiliesTest {
         )
         composeRule.setContent {
             RedCounterTheme {
-                androidx.compose.runtime.CompositionLocalProvider(
-                    com.example.ui.vip.LocalVipNumberFontScale provides 1.2f,
-                ) {
-                    FamiliesTabScreen(analysisResult = analysis)
-                }
+                FamiliesTabScreen(analysisResult = analysis)
             }
         }
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("vip_font_size_button").assertDoesNotExist()
         composeRule.onNodeWithTag("family_scope_toggle").performClick()
         composeRule.waitForIdle()
         composeRule.onNode(hasScrollToNodeAction())

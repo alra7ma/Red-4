@@ -56,13 +56,11 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -108,7 +106,6 @@ fun VipNumbersOverlay(
     val uiState by vipViewModel.uiState.collectAsStateWithLifecycle()
 
     var webViewGeneration by remember { mutableIntStateOf(0) }
-    var showFontSizeSheet by remember { mutableStateOf(false) }
     val pageHost = remember(uiState.targetUrl) {
         runCatching { Uri.parse(uiState.targetUrl).host?.lowercase() }.getOrNull()
     }
@@ -356,23 +353,6 @@ fun VipNumbersOverlay(
                                         )
                                     }
                                 },
-                                actions = {
-                                    val isCustomFontSize = kotlin.math.abs(uiState.numberFontScale - 1.0f) >= 0.01f
-                                    IconButton(
-                                        onClick = { showFontSizeSheet = true },
-                                        modifier = Modifier.testTag("vip_font_size_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = AppIcons.Filled.FormatSize,
-                                            contentDescription = "حجم خط الأرقام",
-                                            tint = if (isCustomFontSize) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                        )
-                                    }
-                                },
                                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                                     containerColor = MaterialTheme.colorScheme.surface,
                                 ),
@@ -489,20 +469,19 @@ fun VipNumbersOverlay(
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background,
                     ) {
-                        CompositionLocalProvider(LocalVipNumberFontScale provides uiState.numberFontScale) {
-                            key(normalizeVipSourceUrl(uiState.targetUrl)) {
-                                AnimatedContent(
-                                    targetState = uiState.activeTab,
-                                    transitionSpec = {
-                                        fadeIn(tween(60)) togetherWith fadeOut(tween(45))
-                                    },
-                                    label = "vip_tab_transition",
-                                ) { current ->
-                                    when (current) {
-                                        VipTab.EXTRACT -> ExtractTabScreen(
-                                            uiState = uiState,
-                                            viewModel = vipViewModel,
-                                        )
+                        key(normalizeVipSourceUrl(uiState.targetUrl)) {
+                            AnimatedContent(
+                                targetState = uiState.activeTab,
+                                transitionSpec = {
+                                    fadeIn(tween(60)) togetherWith fadeOut(tween(45))
+                                },
+                                label = "vip_tab_transition",
+                            ) { current ->
+                                when (current) {
+                                    VipTab.EXTRACT -> ExtractTabScreen(
+                                        uiState = uiState,
+                                        viewModel = vipViewModel,
+                                    )
 
                                     VipTab.REGISTRY -> RegistryTabScreen(
                                         analysisResult = uiState.analysisResult,
@@ -564,21 +543,7 @@ fun VipNumbersOverlay(
                         }
                     }
                 }
-            }
         }
-    }
-
-    if (showFontSizeSheet) {
-        val sampleNumber = remember(uiState.analysisResult) {
-            uiState.analysisResult?.analyzedNumbers?.firstOrNull { it.isAccepted }
-                ?: uiState.analysisResult?.analyzedNumbers?.firstOrNull()
-        }
-        VipNumberFontSizeSheet(
-            currentScale = uiState.numberFontScale,
-            sampleNumber = sampleNumber,
-            onScaleChange = vipViewModel::setNumberFontScale,
-            onDismiss = { showFontSizeSheet = false },
-        )
     }
 }
 

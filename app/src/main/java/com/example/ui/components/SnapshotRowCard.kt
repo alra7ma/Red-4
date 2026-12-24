@@ -223,7 +223,7 @@ fun SnapshotRowCard(
                     if (isAlertIncrease) {
                         Icon(
                             imageVector = AppIcons.Filled.NotificationsActive,
-                            contentDescription = "ضخ مفاجئ",
+                            contentDescription = "زيادة كبيرة",
                             tint = SignalEmerald,
                             modifier = Modifier.size(15.dp),
                         )

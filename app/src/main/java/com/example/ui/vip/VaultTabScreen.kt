@@ -606,14 +606,19 @@ fun VaultTabScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 4.dp),
+                                .padding(start = 6.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            val numberFontScale = LocalVipNumberFontScale.current
-                            val isExpandedNumberRow = numberFontScale > 1.08f
-                            val numberContent: @Composable () -> Unit = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 if (analyzedItem != null) {
-                                    VisualNumberAnatomyRow(item = analyzedItem, compact = true)
+                                    VisualNumberAnatomyRow(
+                                        item = analyzedItem,
+                                        compact = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
                                 } else {
                                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                         Text(
@@ -624,85 +629,35 @@ fun VaultTabScreen(
                                             style = MaterialTheme.typography.titleMedium.copy(
                                                 fontFamily = JetBrainsMonoFamily,
                                                 fontWeight = FontWeight.Bold,
-                                                fontSize = (16f * numberFontScale).sp,
+                                                fontSize = 20.sp,
                                             ),
+                                            modifier = Modifier.weight(1f),
                                         )
                                     }
+                                }
+
+                                if (!isUnavailable) {
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    ReserveNumberChipButton(
+                                        number = entry.number,
+                                        onClick = { onReserveNumber(entry.number, entry.sourceUrl) },
+                                        tag = "vault_reserve_btn_${entry.number}",
+                                    )
                                 }
                             }
-                            if (isExpandedNumberRow) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(end = 4.dp, top = 2.dp, bottom = 2.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    numberContent()
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    if (entry.note.isNotBlank()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = SignalAmber.copy(alpha = 0.14f),
-                                            modifier = Modifier.weight(1f, fill = false),
-                                        ) {
-                                            Text(
-                                                text = entry.note,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = SignalAmber,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                            )
-                                        }
-                                    } else {
-                                        Spacer(modifier = Modifier.width(1.dp))
-                                    }
-                                    if (!isUnavailable) {
-                                        ReserveNumberChipButton(
-                                            number = entry.number,
-                                            onClick = { onReserveNumber(entry.number, entry.sourceUrl) },
-                                            tag = "vault_reserve_btn_${entry.number}",
-                                        )
-                                    }
-                                }
-                            } else {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        numberContent()
 
-                                        if (entry.note.isNotBlank()) {
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = SignalAmber.copy(alpha = 0.14f),
-                                            ) {
-                                                Text(
-                                                    text = entry.note,
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = SignalAmber,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    if (!isUnavailable) {
-                                        ReserveNumberChipButton(
-                                            number = entry.number,
-                                            onClick = { onReserveNumber(entry.number, entry.sourceUrl) },
-                                            tag = "vault_reserve_btn_${entry.number}",
-                                        )
-                                    }
+                            if (entry.note.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = SignalAmber.copy(alpha = 0.14f),
+                                ) {
+                                    Text(
+                                        text = entry.note,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = SignalAmber,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
                                 }
                             }
 

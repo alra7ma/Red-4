@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -110,9 +111,10 @@ internal fun PrecisionTelemetryCanvas(
 
     val axisTextStyle = TextStyle(
         fontFamily = JetBrainsMonoFamily,
-        fontSize = 10.sp,
-        fontWeight = FontWeight.Medium,
+        fontSize = 8.sp,
+        fontWeight = FontWeight.SemiBold,
         color = axisLabelColor,
+        platformStyle = PlatformTextStyle(includeFontPadding = false),
     )
     val xLabelFontSize = if (xTickCount >= 16) 6.sp else 7.2.sp
     val xDateTextStyle = TextStyle(
@@ -129,9 +131,10 @@ internal fun PrecisionTelemetryCanvas(
     )
     val yPillTextStyle = TextStyle(
         fontFamily = JetBrainsMonoFamily,
-        fontSize = 9.5.sp,
+        fontSize = 7.8.sp,
         fontWeight = FontWeight.Bold,
         color = onPrimaryColor,
+        platformStyle = PlatformTextStyle(includeFontPadding = false),
     )
     val tooltipTextStyle = TextStyle(
         fontFamily = JetBrainsMonoFamily,
@@ -240,8 +243,8 @@ internal fun PrecisionTelemetryCanvas(
         modifier = sizeModifier
             .testTag(canvasTestTag)
             .pointerInput(points, maxLabelWidthPx, maxXLabelWidthPx) {
-                val leftPad = maxLabelWidthPx + 10.dp.toPx()
-                val rightPad = maxOf(14.dp.toPx(), maxXLabelWidthPx * 0.5f + 4.dp.toPx())
+                val leftPad = maxLabelWidthPx + 6.5.dp.toPx()
+                val rightPad = 4.dp.toPx()
                 detectChartZoomAndInspectGestures(
                     leftPadPx = { leftPad },
                     rightPadPx = { rightPad },
@@ -266,8 +269,8 @@ internal fun PrecisionTelemetryCanvas(
                 )
             },
     ) {
-        val leftPad = maxLabelWidthPx + 10.dp.toPx()
-        val rightPad = maxOf(14.dp.toPx(), maxXLabelWidthPx * 0.5f + 4.dp.toPx())
+        val leftPad = maxLabelWidthPx + 6.5.dp.toPx()
+        val rightPad = 4.dp.toPx()
         val topPad = 14.dp.toPx()
         val bottomPad = 38.dp.toPx()
 
@@ -293,14 +296,14 @@ internal fun PrecisionTelemetryCanvas(
             )
             drawLine(
                 color = lineColor,
-                start = Offset(leftPad - 4.5.dp.toPx(), y),
+                start = Offset(leftPad - 3.dp.toPx(), y),
                 end = Offset(leftPad, y),
-                strokeWidth = 1.4.dp.toPx(),
+                strokeWidth = 1.25.dp.toPx(),
             )
             drawText(
                 textLayoutResult = layout,
                 topLeft = Offset(
-                    x = (leftPad - layout.size.width - 7.dp.toPx()).coerceAtLeast(0f),
+                    x = (leftPad - layout.size.width - 4.5.dp.toPx()).coerceAtLeast(1.dp.toPx()),
                     y = (y - layout.size.height / 2f).coerceIn(0f, size.height - bottomPad - layout.size.height),
                 ),
             )
@@ -552,11 +555,11 @@ internal fun PrecisionTelemetryCanvas(
         if (selectedIndex != null && selectedIndex in coords.indices && selectedYBadgeLayout != null) {
             val selY = coords[selectedIndex].y
             if (selY in topPad..(topPad + usableH)) {
-                val padH = 4.dp.toPx()
-                val padV = 2.dp.toPx()
+                val padH = 2.5.dp.toPx()
+                val padV = 1.5.dp.toPx()
                 val pillW = selectedYBadgeLayout.size.width + padH * 2f
                 val pillH = selectedYBadgeLayout.size.height + padV * 2f
-                val pillX = (leftPad - pillW - 4.dp.toPx()).coerceAtLeast(0f)
+                val pillX = (leftPad - pillW - 1.dp.toPx()).coerceAtLeast(0.5.dp.toPx())
                 val pillY = (selY - pillH / 2f).coerceIn(
                     topPad,
                     (topPad + usableH - pillH).coerceAtLeast(topPad),
@@ -585,8 +588,8 @@ internal fun PrecisionTelemetryCanvas(
         val centeredPositions = computeCenteredAxisLabelPositions(
             tickXs = tickXs,
             widths = pairWidths,
-            leftBound = (leftPad - maxXLabelWidthPx * 0.5f).coerceAtLeast(0f),
-            rightBound = (leftPad + usableW + maxXLabelWidthPx * 0.5f).coerceAtMost(size.width),
+            leftBound = (leftPad - maxXLabelWidthPx * 0.5f).coerceAtLeast(2.dp.toPx()),
+            rightBound = (size.width - 2.dp.toPx()).coerceAtLeast(leftPad),
             minGap = minLabelGap,
         )
         xAxisLayouts.forEachIndexed { idx, (_, dateLayout, timeLayout) ->

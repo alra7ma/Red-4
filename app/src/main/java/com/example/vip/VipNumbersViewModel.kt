@@ -28,7 +28,6 @@ data class VipNumbersUiState(
     val targetUrl: String = MonitorTarget.RED_URL,
     val extractionMode: ExtractionMode = ExtractionMode.BATCH28_UPWARD_SCROLL,
     val liteExtractionMode: Boolean = true,
-    val numberFontScale: Float = VIP_NUMBER_FONT_SCALE_DEFAULT,
     val activeTab: VipTab = VipTab.EXTRACT,
     val progress: VipExtractionProgress = VipExtractionProgress(),
     val analysisTelemetry: VipAnalysisTelemetry = VipAnalysisTelemetry(),
@@ -281,7 +280,6 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
                     targetUrl = resolvedUrl,
                     extractionMode = saved.extractionMode,
                     liteExtractionMode = true,
-                    numberFontScale = saved.numberFontScale,
                     vaultEntries = vaultForSource(resolvedUrl),
                     archivedRuns = resolvedRuns,
                     firstRunIdsAfterIncrease = firstRunIds,
@@ -635,14 +633,6 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(liteExtractionMode = true) }
         viewModelScope.launch {
             specPrefsStore.saveLiteExtractionMode(true)
-        }
-    }
-
-    fun setNumberFontScale(scale: Float) {
-        val normalized = normalizeVipNumberFontScale(scale)
-        _uiState.update { it.copy(numberFontScale = normalized) }
-        viewModelScope.launch {
-            specPrefsStore.saveNumberFontScale(normalized)
         }
     }
 

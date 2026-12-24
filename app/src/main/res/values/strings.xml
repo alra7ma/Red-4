@@ -35,7 +35,7 @@
     <string name="chart_style_line">خط</string>
     <string name="chart_hide_dots">بدون نقاط</string>
     <string name="chart_day_dividers">فواصل الأيام</string>
-    <string name="chart_sudden_increase">ضخ مفاجئ</string>
+    <string name="chart_sudden_increase">زيادة كبيرة</string>
     <string name="chart_custom_title">تخصيص عرض المخطط</string>
     <string name="chart_custom_subtitle">اختر نطاق العرض حسب عدد القراءات أو الأيام أو عدد الزيادات الكبيرة.</string>
     <string name="chart_custom_unit_days">الأيام</string>
@@ -72,10 +72,10 @@
     <string name="dashboard_delete_errors">حذف الأخطاء</string>
     <string name="dashboard_delete_small_increases">حذف الزيادات</string>
     <string name="dashboard_delete_small_increases_title">حذف الزيادات البسيطة (1 إلى 9)</string>
-    <string name="dashboard_delete_small_increases_body">هل تريد حذف جميع الزيادات البسيطة بمقدار 1 إلى 9 (%1$s) من سجل %2$s؟ ستظل زيادات الضخ المفاجئ (10 فأكثر) محفوظة ولن تُمس.</string>
+    <string name="dashboard_delete_small_increases_body">هل تريد حذف جميع الزيادات البسيطة بمقدار 1 إلى 9 (%1$s) من سجل %2$s؟ ستظل الزيادات الكبيرة (10 فأكثر) محفوظة ولن تُمس.</string>
     <string name="dashboard_delete_all_cleanup">حذف الكل</string>
     <string name="history_delete_all_cleanup_title">حذف الزيادات والثابت والأخطاء</string>
-    <string name="history_delete_all_cleanup_body">هل تريد حذف جميع القراءات الثابتة والأخطاء والزيادات البسيطة بمقدار 1 إلى 9 (%1$s) من سجل %2$s؟ ستظل قراءات التناقص وزيادات الضخ المفاجئ (10 فأكثر) محفوظة ولن تُمس.</string>
+    <string name="history_delete_all_cleanup_body">هل تريد حذف جميع القراءات الثابتة والأخطاء والزيادات البسيطة بمقدار 1 إلى 9 (%1$s) من سجل %2$s؟ ستظل قراءات التناقص والزيادات الكبيرة (10 فأكثر) محفوظة ولن تُمس.</string>
     <string name="history_empty_for_filter">لا توجد سجلات مطابقة</string>
     <string name="filter_all">الكل</string>
     <string name="filter_increase">الزيادات</string>
@@ -145,7 +145,7 @@
     <string name="onboarding_step1_p2_title">العداد العائم والتحكم بالحجم والشفافية</string>
     <string name="onboarding_step1_p2_desc">يعمل العداد العائم تلقائياً فوق التطبيقات مع الالتصاق بالحافة وحفظ موقعه، ومنزلقَي الحجم والشفافية داخل مربع فودافون ريد بالإعدادات، إضافةً إلى 5 ويدجت.</string>
     <string name="onboarding_step1_p3_title">إدارة ذكية للإنترنت والقراءات غير الصالحة</string>
-    <string name="onboarding_step1_p3_desc">يتوقف الفحص مؤقتاً عند انقطاع الإنترنت ويُستأنف تلقائياً فور عودته، وتُرفض أي قراءة أقل من 50 كخطأ دون احتساب الزيادة التي تليها كضخ مفاجئ.</string>
+    <string name="onboarding_step1_p3_desc">يتوقف الفحص مؤقتاً عند انقطاع الإنترنت ويُستأنف تلقائياً فور عودته، وتُرفض أي قراءة أقل من 50 كخطأ دون احتساب الزيادة التي تليها كزيادة كبيرة.</string>
     <string name="onboarding_step1_tip">فعّل استثناء البطارية والزر العائم والعمل في الخلفية ومنع إيقاف النشاط من البطاقة الموحّدة في الرئيسية، ويعود التطبيق للرئيسية تلقائياً بعد التفعيل.</string>
 
     <string name="onboarding_step2_tag">الصفحة الحية والحجز</string>
@@ -167,7 +167,7 @@
     <string name="onboarding_step3_p2_title">خريطة الساعات الذهبية</string>
     <string name="onboarding_step3_p2_desc">تكشف أوقات الزيادات الكبيرة الفعلية وتستبعد القراءات غير الصالحة أقل من 50، مع زر «كل الزيادات الكبيرة» لاستعراض كافة الأحداث دفعة واحدة.</string>
     <string name="onboarding_step3_p3_title">سجل قابل للطي بشارة «زيادة كبيرة»</string>
-    <string name="onboarding_step3_p3_desc">ينظّم السجل حسب اليوم والفترة مع شارة «زيادة كبيرة» بجانب اليوم والفترة التي تحتوي ضخاً مفاجئاً، وفلاتر مستقلة لـ«الثوابت» و«الأخطاء»، وأزرار تنظيف مدمجة داخل بطاقة المخطط.</string>
+    <string name="onboarding_step3_p3_desc">ينظّم السجل حسب اليوم والفترة مع شارة «زيادة كبيرة» بجانب اليوم والفترة التي تحتوي زيادة كبيرة، وفلاتر مستقلة لـ«الثوابت» و«الأخطاء»، وأزرار تنظيف مدمجة داخل بطاقة المخطط.</string>
     <string name="onboarding_step3_tip">اضغط أي يوم أو فترة في السجل لطيّها أو توسيعها، واستخدم زر «توسيع» لمعاينة المخطط بملء الشاشة مع دعم لقطات الشاشة في جميع أجزاء التطبيق.</string>
 
     <string name="onboarding_step4_tag">المميزة VIP (5 تبويبات)</string>

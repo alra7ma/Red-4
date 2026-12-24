@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -156,22 +156,27 @@ fun LazyListScope.familyExplorerItems(
                 )
             }
         } else if (isChainsExpanded) {
-            items(
+            itemsIndexed(
                 items = bucket.chains,
-                key = { "chain_${step}_${it.numbers.firstOrNull().orEmpty()}_${it.length}" },
-            ) { chain ->
+                key = { _, chain -> "chain_${step}_${chain.numbers.firstOrNull().orEmpty()}_${chain.length}" },
+            ) { chainIdx, chain ->
                 val groupTag = "family_chain_${step}_${chain.numbers.firstOrNull().orEmpty()}"
-                FamilyGroupCard(
-                    title = "سلسلة بفارق $arabicStep",
-                    numbers = chain.numbers,
-                    analyzedNumbersByNumber = analyzedNumbersByNumber,
-                    newlyArrivedNumbers = newlyArrivedNumbers,
-                    starredNumbers = starredNumbers,
-                    cardTagPrefix = groupTag,
-                    onToggleStar = onToggleStar,
-                    onCopy = onCopyNumber,
-                    onReserve = onReserveNumber,
-                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (chainIdx > 0) {
+                        FamilyGroupSeparator(testTag = "family_chain_divider_${step}_$chainIdx")
+                    }
+                    FamilyGroupCard(
+                        title = "سلسلة بفارق $arabicStep",
+                        numbers = chain.numbers,
+                        analyzedNumbersByNumber = analyzedNumbersByNumber,
+                        newlyArrivedNumbers = newlyArrivedNumbers,
+                        starredNumbers = starredNumbers,
+                        cardTagPrefix = groupTag,
+                        onToggleStar = onToggleStar,
+                        onCopy = onCopyNumber,
+                        onReserve = onReserveNumber,
+                    )
+                }
             }
         }
 
@@ -200,22 +205,27 @@ fun LazyListScope.familyExplorerItems(
                 )
             }
         } else if (isPairsExpanded) {
-            items(
+            itemsIndexed(
                 items = bucket.pairs,
-                key = { "pair_${step}_${it.numbers.firstOrNull().orEmpty()}_${it.numbers.lastOrNull().orEmpty()}" },
-            ) { pair ->
+                key = { _, pair -> "pair_${step}_${pair.numbers.firstOrNull().orEmpty()}_${pair.numbers.lastOrNull().orEmpty()}" },
+            ) { pairIdx, pair ->
                 val groupTag = "family_pair_${step}_${pair.numbers.firstOrNull().orEmpty()}"
-                FamilyGroupCard(
-                    title = "زوج بفارق $arabicStep",
-                    numbers = pair.numbers,
-                    analyzedNumbersByNumber = analyzedNumbersByNumber,
-                    newlyArrivedNumbers = newlyArrivedNumbers,
-                    starredNumbers = starredNumbers,
-                    cardTagPrefix = groupTag,
-                    onToggleStar = onToggleStar,
-                    onCopy = onCopyNumber,
-                    onReserve = onReserveNumber,
-                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (pairIdx > 0) {
+                        FamilyGroupSeparator(testTag = "family_pair_divider_${step}_$pairIdx")
+                    }
+                    FamilyGroupCard(
+                        title = "زوج بفارق $arabicStep",
+                        numbers = pair.numbers,
+                        analyzedNumbersByNumber = analyzedNumbersByNumber,
+                        newlyArrivedNumbers = newlyArrivedNumbers,
+                        starredNumbers = starredNumbers,
+                        cardTagPrefix = groupTag,
+                        onToggleStar = onToggleStar,
+                        onCopy = onCopyNumber,
+                        onReserve = onReserveNumber,
+                    )
+                }
             }
         }
     }
@@ -272,6 +282,18 @@ private fun FamilySectionHeader(
 }
 
 @Composable
+internal fun FamilyGroupSeparator(testTag: String? = null) {
+    HorizontalDivider(
+        thickness = 2.dp,
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 12.dp)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+    )
+}
+
+@Composable
 internal fun FamilyGroupCard(
     title: String,
     numbers: List<String>,
@@ -292,19 +314,12 @@ internal fun FamilyGroupCard(
         }
     }
 
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-        tonalElevation = 1.dp,
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("${cardTagPrefix}_box"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
@@ -410,7 +425,6 @@ internal fun FamilyGroupCard(
             }
         }
     }
-}
 
 private fun formatGroupCountLabel(count: Int): String = when (count) {
     1 -> "رقم واحد"

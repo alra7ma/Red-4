@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -322,9 +323,11 @@ fun TelemetrySparklineCard(
             color = GeminiSapphire.copy(alpha = 0.50f),
         ),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(vertical = 12.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -365,7 +368,9 @@ fun TelemetrySparklineCard(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val isCustomActive = activeWindow == ChartTimeWindow.CUSTOM
@@ -477,7 +482,8 @@ fun TelemetrySparklineCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(120.dp),
+                        .height(120.dp)
+                        .padding(horizontal = 10.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -592,6 +598,7 @@ fun TelemetrySparklineCard(
                         viewport = zoomViewport,
                         canvasHeight = animatedCanvasHeight,
                         xTickCount = adaptiveXTickCount,
+                        modifier = Modifier.padding(horizontal = 2.dp),
                         onSelectIndex = { selectedIndex = it },
                         onViewportChange = { zoomViewport = it },
                     )
@@ -600,7 +607,9 @@ fun TelemetrySparklineCard(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -615,24 +624,28 @@ fun TelemetrySparklineCard(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                ChartZoomControlBar(
-                    viewport = zoomViewport,
-                    isExpanded = isChartExpanded,
-                    accentColor = accentColor,
-                    tagPrefix = "telemetry_chart",
-                    onZoomIn = handleZoomIn,
-                    onZoomOut = handleZoomOut,
-                    onZoomInStep = handleZoomInStep,
-                    onZoomOutStep = handleZoomOutStep,
-                    onResetZoom = handleResetZoom,
-                    onPanProgressChange = handlePanProgress,
-                    onToggleExpanded = { isChartExpanded = !isChartExpanded },
-                )
+                Box(modifier = Modifier.padding(horizontal = 10.dp)) {
+                    ChartZoomControlBar(
+                        viewport = zoomViewport,
+                        isExpanded = isChartExpanded,
+                        accentColor = accentColor,
+                        tagPrefix = "telemetry_chart",
+                        onZoomIn = handleZoomIn,
+                        onZoomOut = handleZoomOut,
+                        onZoomInStep = handleZoomInStep,
+                        onZoomOutStep = handleZoomOutStep,
+                        onResetZoom = handleResetZoom,
+                        onPanProgressChange = handlePanProgress,
+                        onToggleExpanded = { isChartExpanded = !isChartExpanded },
+                    )
+                }
             }
 
             if (bottomContent != null) {
                 Spacer(modifier = Modifier.height(10.dp))
-                bottomContent()
+                Box(modifier = Modifier.padding(horizontal = 10.dp)) {
+                    bottomContent()
+                }
             }
         }
     }

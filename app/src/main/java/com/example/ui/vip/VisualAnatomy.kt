@@ -15,22 +15,31 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -41,14 +50,10 @@ import com.example.ui.theme.LocalOledProMode
 import com.example.vip.AnalyzedNumber
 import com.example.vip.PatternId
 import com.example.vip.ReferenceUnitCategory
-import com.example.vip.VIP_NUMBER_FONT_SCALE_DEFAULT
-import com.example.vip.normalizeVipNumberFontScale
 
-/**
- * Shared scale multiplier (0.85f..1.30f) for all VIP phone number anatomy rows
- * across Registry, Stats, Families, and Vault tabs.
- */
-val LocalVipNumberFontScale = compositionLocalOf { VIP_NUMBER_FONT_SCALE_DEFAULT }
+private const val COMPACT_MIN_FONT_SP = 11f
+private const val COMPACT_MAX_FONT_SP = 26f
+private const val COMPACT_FONT_STEP_SP = 0.5f
 
 internal fun computeVaryingDigitIndices(numbers: List<String>): Set<Int> {
     if (numbers.size < 2) return emptySet()
@@ -251,7 +256,6 @@ fun VisualNumberAnatomyRow(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     highlightedDigitIndices: Set<Int> = emptySet(),
-    fontScaleOverride: Float? = null,
 ) {
     val segments = remember(item) { VisualAnatomyBuilder.buildSegments(item) }
     val segmentRanges = remember(segments, item.number) {
@@ -263,73 +267,163 @@ fun VisualNumberAnatomyRow(
             start to end
         }
     }
-    val scale = normalizeVipNumberFontScale(fontScaleOverride ?: LocalVipNumberFontScale.current)
-    val baseFontSize = if (compact) 13f else 15f
-    val fontSize: TextUnit = (baseFontSize * scale).sp
-    val chipHorizontalPadding = ((if (compact) 3f else 6f) * (0.85f + 0.15f * scale)).dp
-    val chipVerticalPadding = ((if (compact) 2.5f else 3f) * (0.85f + 0.15f * scale)).dp
-    val chipSpacing = ((if (compact) 1.5f else 3f) * (0.85f + 0.15f * scale)).dp
-    val letterSpacing: TextUnit = if (compact) 0.sp else 0.6.sp
-    val cornerRadius = (if (compact) 6.dp else 7.dp)
+    val localHighlightedBySeg = remember(segments, segmentRanges, highlightedDigitIndices) {
+        segments.indices.map { idx ->
+            if (highlightedDigitIndices.isEmpty()) {
+                emptySet()
+            } else {
+                val (start, end) = segmentRanges[idx]
+                highlightedDigitIndices
+                    .asSequence()
+                    .filter { it in start until end }
+                    .map { it - start }
+                    .toSet()
+            }
+        }
+    }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         if (compact) {
-            Row(
-                modifier = modifier,
-                horizontalArrangement = Arrangement.spacedBy(chipSpacing),
-                verticalAlignment = Alignment.CenterVertically,
+            val chipHorizontalPadding = 2.dp
+            val chipVerticalPadding = 2.dp
+            val chipSpacing = 1.5.dp
+            val cornerRadius = 5.5.dp
+            val textMeasurer = rememberTextMeasurer()
+            val density = LocalDensity.current
+            val baseTextStyle = MaterialTheme.typography.titleMedium.copy(
+                fontFamily = JetBrainsMonoFamily,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.sp,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+            )
+
+            var availableWidthPx by remember { mutableIntStateOf(0) }
+            val fittedFontSp = remember(
+                segments,
+                localHighlightedBySeg,
+                availableWidthPx,
+                density.density,
+                density.fontScale,
             ) {
-                segments.forEachIndexed { idx, seg ->
-                    val (start, end) = segmentRanges[idx]
-                    val localHighlighted = if (highlightedDigitIndices.isEmpty()) {
-                        emptySet()
+                val availablePx = availableWidthPx.toFloat()
+                if (availablePx <= 0f) {
+                    15f
+                } else {
+                    val spacingPx = with(density) { chipSpacing.toPx() } *
+                        (segments.size - 1).coerceAtLeast(0)
+                    val padPerChipPx = with(density) { (chipHorizontalPadding * 2).toPx() }
+                    val borderPxSum = segments.indices.sumOf { idx ->
+                        val isHighlighted = localHighlightedBySeg[idx].isNotEmpty()
+                        val strokeDp = if (isHighlighted) 1.35.dp else 0.75.dp
+                        with(density) { (strokeDp * 2).toPx() }.toDouble()
+                    }.toFloat()
+                    val safetyPx = with(density) { (2.dp + (0.5.dp * segments.size)).toPx() }
+                    val maxDigitsWidthPx = (availablePx - spacingPx - padPerChipPx * segments.size - borderPxSum - safetyPx)
+                        .coerceAtLeast(0f)
+
+                    if (maxDigitsWidthPx <= 0f) {
+                        COMPACT_MIN_FONT_SP
                     } else {
-                        highlightedDigitIndices
-                            .asSequence()
-                            .filter { it in start until end }
-                            .map { it - start }
-                            .toSet()
-                    }
-                    AnatomySegmentChip(
-                        seg = seg,
-                        horizontalPadding = chipHorizontalPadding,
-                        verticalPadding = chipVerticalPadding,
-                        fontSize = fontSize,
-                        letterSpacing = letterSpacing,
-                        cornerRadius = cornerRadius,
-                        localHighlightedIndices = localHighlighted,
-                        chipTestTag = if (localHighlighted.isNotEmpty()) {
-                            "anatomy_step_chip_${item.number}_$idx"
+                        // Measure exact glyph width at a reference size (JetBrains Mono scales linearly)
+                        val refSizeSp = 20f
+                        val refStyle = baseTextStyle.copy(
+                            fontSize = refSizeSp.sp,
+                            lineHeight = (refSizeSp * 1.15f).sp,
+                        )
+                        val refDigitsWidthPx = segments.sumOf { seg ->
+                            textMeasurer.measure(
+                                text = seg.text,
+                                style = refStyle,
+                                maxLines = 1,
+                                softWrap = false,
+                                constraints = Constraints(),
+                            ).size.width
+                        }.toFloat()
+
+                        if (refDigitsWidthPx <= 0f) {
+                            15f
                         } else {
-                            null
-                        },
-                    )
+                            val idealSp = (refSizeSp * (maxDigitsWidthPx / refDigitsWidthPx))
+                                .coerceIn(COMPACT_MIN_FONT_SP, COMPACT_MAX_FONT_SP)
+                            val stepped = kotlin.math.floor(idealSp / COMPACT_FONT_STEP_SP) * COMPACT_FONT_STEP_SP
+
+                            // Confirm final measured width never exceeds maxDigitsWidthPx
+                            var candidate = stepped.coerceAtLeast(COMPACT_MIN_FONT_SP)
+                            while (candidate > COMPACT_MIN_FONT_SP) {
+                                val candidateStyle = baseTextStyle.copy(
+                                    fontSize = candidate.sp,
+                                    lineHeight = (candidate * 1.15f).sp,
+                                )
+                                val measuredTotal = segments.sumOf { seg ->
+                                    textMeasurer.measure(
+                                        text = seg.text,
+                                        style = candidateStyle,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        constraints = Constraints(),
+                                    ).size.width
+                                }.toFloat()
+                                if (measuredTotal <= maxDigitsWidthPx) break
+                                candidate = (candidate - COMPACT_FONT_STEP_SP).coerceAtLeast(COMPACT_MIN_FONT_SP)
+                            }
+                            candidate
+                        }
+                    }
+                }
+            }
+            val fontSize = fittedFontSp.sp
+            val lineHeight = (fittedFontSp * 1.12f).sp
+
+            Box(
+                modifier = modifier.onSizeChanged { size ->
+                    if (size.width > 0 && size.width != availableWidthPx) {
+                        availableWidthPx = size.width
+                    }
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(chipSpacing),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    segments.forEachIndexed { idx, seg ->
+                        val localHighlighted = localHighlightedBySeg[idx]
+                        AnatomySegmentChip(
+                            seg = seg,
+                            horizontalPadding = chipHorizontalPadding,
+                            verticalPadding = chipVerticalPadding,
+                            fontSize = fontSize,
+                            lineHeight = lineHeight,
+                            letterSpacing = 0.sp,
+                            cornerRadius = cornerRadius,
+                            localHighlightedIndices = localHighlighted,
+                            chipTestTag = if (localHighlighted.isNotEmpty()) {
+                                "anatomy_step_chip_${item.number}_$idx"
+                            } else {
+                                null
+                            },
+                        )
+                    }
                 }
             }
         } else {
+            val fontSize = 15.sp
+            val lineHeight = 18.sp
             FlowRow(
                 modifier = modifier,
-                horizontalArrangement = Arrangement.spacedBy(chipSpacing),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 segments.forEachIndexed { idx, seg ->
-                    val (start, end) = segmentRanges[idx]
-                    val localHighlighted = if (highlightedDigitIndices.isEmpty()) {
-                        emptySet()
-                    } else {
-                        highlightedDigitIndices
-                            .asSequence()
-                            .filter { it in start until end }
-                            .map { it - start }
-                            .toSet()
-                    }
+                    val localHighlighted = localHighlightedBySeg[idx]
                     AnatomySegmentChip(
                         seg = seg,
-                        horizontalPadding = chipHorizontalPadding,
-                        verticalPadding = chipVerticalPadding,
+                        horizontalPadding = 6.dp,
+                        verticalPadding = 3.dp,
                         fontSize = fontSize,
-                        letterSpacing = letterSpacing,
-                        cornerRadius = cornerRadius,
+                        lineHeight = lineHeight,
+                        letterSpacing = 0.6.sp,
+                        cornerRadius = 7.dp,
                         localHighlightedIndices = localHighlighted,
                         chipTestTag = if (localHighlighted.isNotEmpty()) {
                             "anatomy_step_chip_${item.number}_$idx"
@@ -346,11 +440,12 @@ fun VisualNumberAnatomyRow(
 @Composable
 private fun AnatomySegmentChip(
     seg: AnatomySegment,
-    horizontalPadding: androidx.compose.ui.unit.Dp,
-    verticalPadding: androidx.compose.ui.unit.Dp,
+    horizontalPadding: Dp,
+    verticalPadding: Dp,
     fontSize: TextUnit,
+    lineHeight: TextUnit,
     letterSpacing: TextUnit,
-    cornerRadius: androidx.compose.ui.unit.Dp = 7.dp,
+    cornerRadius: Dp = 7.dp,
     localHighlightedIndices: Set<Int> = emptySet(),
     chipTestTag: String? = null,
 ) {
@@ -415,6 +510,15 @@ private fun AnatomySegmentChip(
             },
         )
 
+    val textStyle: TextStyle = MaterialTheme.typography.titleMedium.copy(
+        fontFamily = JetBrainsMonoFamily,
+        fontWeight = if (isStepHighlighted) FontWeight.Black else FontWeight.ExtraBold,
+        fontSize = fontSize,
+        lineHeight = lineHeight,
+        letterSpacing = letterSpacing,
+        platformStyle = PlatformTextStyle(includeFontPadding = false),
+    )
+
     Surface(
         shape = chipShape,
         color = containerColor,
@@ -446,24 +550,14 @@ private fun AnatomySegmentChip(
                 }
                 Text(
                     text = annotated,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = fontSize,
-                        letterSpacing = letterSpacing,
-                    ),
+                    style = textStyle,
                     maxLines = 1,
                     softWrap = false,
                 )
             } else {
                 Text(
                     text = seg.text,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = if (isStepHighlighted) FontWeight.Black else FontWeight.ExtraBold,
-                        fontSize = fontSize,
-                        letterSpacing = letterSpacing,
-                    ),
+                    style = textStyle,
                     color = if (isStepHighlighted) accent else baseFg,
                     maxLines = 1,
                     softWrap = false,

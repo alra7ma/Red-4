@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
@@ -149,8 +150,8 @@ fun DashboardScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         val needsUnifiedPermissions = !isIgnoringBatteryOptimizations ||
             isBackgroundRestricted ||
@@ -232,21 +233,20 @@ fun DashboardScreen(
             )
         }
 
-        item(key = "dashboard_cadence_stopwatch", contentType = "cadence_strip") {
-            CadenceAndStopwatchStrip(
-                lastChangedTimestampMs = prefs.lastChangedTimestampMs,
-                lastCheckTimestampMs = state.lastCompletedCheckTimestampMs,
-                nowMs = nowMs,
-            )
-        }
-
-        item(key = "dashboard_telemetry_stats", contentType = "stats_grid") {
-            TelemetryStatsGrid(
-                lastSuddenIncreaseTimestampMs = effectiveLastSuddenIncreaseTimestampMs,
-                lastSuddenIncreaseDelta = state.lastSuddenIncreaseDelta,
-                decreasedSinceLastSuddenIncrease = state.decreasedSinceLastSuddenIncrease,
-                nowMs = nowMs,
-            )
+        item(key = "dashboard_stats_grid_group", contentType = "stats_grid") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CadenceAndStopwatchStrip(
+                    lastChangedTimestampMs = prefs.lastChangedTimestampMs,
+                    lastCheckTimestampMs = state.lastCompletedCheckTimestampMs,
+                    nowMs = nowMs,
+                )
+                TelemetryStatsGrid(
+                    lastSuddenIncreaseTimestampMs = effectiveLastSuddenIncreaseTimestampMs,
+                    lastSuddenIncreaseDelta = state.lastSuddenIncreaseDelta,
+                    decreasedSinceLastSuddenIncrease = state.decreasedSinceLastSuddenIncrease,
+                    nowMs = nowMs,
+                )
+            }
         }
 
         item(key = "dashboard_telemetry_sparkline", contentType = "chart_card") {

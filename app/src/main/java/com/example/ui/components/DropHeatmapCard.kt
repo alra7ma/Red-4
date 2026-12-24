@@ -192,9 +192,9 @@ fun DropHeatmapCard(
             events = allEvents,
             totalAdded = summary.totalAdded,
             isPeakStyle = summary.totalJumps > 0,
-            strongestPrefix = "أقوى ضخة في جميع الساعات",
+            strongestPrefix = "أكبر زيادة كبيرة في جميع الساعات",
             listTitle = "سجل كل الزيادات الكبيرة (${CountFormatter.formatCount(allEvents.size)})",
-            emptyMessage = "لم يتم رصد أي ضخ مفاجئ بعد.",
+            emptyMessage = "لم يتم رصد أي زيادة كبيرة بعد.",
             dialogTestTag = "all_hours_breakdown_dialog",
             onDismiss = { showAllHoursDialog = false },
         )
@@ -242,9 +242,9 @@ fun DropHeatmapCard(
                         )
                         Text(
                             text = if (summary.totalJumps > 0) {
-                                "${CountFormatter.formatCount(summary.totalJumps)} ضخ مفاجئ • +${CountFormatter.formatCount(summary.totalAdded)} رقم (اضغط لأي ساعة للتفاصيل)"
+                                "${CountFormatter.formatCount(summary.totalJumps)} زيادة كبيرة • +${CountFormatter.formatCount(summary.totalAdded)} رقم (اضغط لأي ساعة للتفاصيل)"
                             } else {
-                                "تتجمع تلقائياً عند رصد أي ضخ مفاجئ • اضغط أي ساعة للتفاصيل"
+                                "تتجمع تلقائياً عند رصد أي زيادة كبيرة • اضغط أي ساعة للتفاصيل"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -392,7 +392,7 @@ fun DropHeatmapCard(
 
             if (peak != null) {
                 Text(
-                    text = "أقوى ساعة للضخ: ${peak.label12h} (${peak.jumpCount} مرات بإجمالي +${CountFormatter.formatCount(peak.totalDelta)} رقم)",
+                    text = "أقوى ساعة للزيادة الكبيرة: ${peak.label12h} (${peak.jumpCount} مرات بإجمالي +${CountFormatter.formatCount(peak.totalDelta)} رقم)",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -415,7 +415,7 @@ fun DropHeatmapCard(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "الضخ المتوقع: $windowText",
+                                text = "الزيادة الكبيرة المتوقعة: $windowText",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = GeminiSapphire,
@@ -479,9 +479,9 @@ private fun HourBreakdownDialog(
         events = bucket.events,
         totalAdded = bucket.totalDelta,
         isPeakStyle = isPeak,
-        strongestPrefix = "أقوى ضخة في الساعة",
+        strongestPrefix = "أكبر زيادة كبيرة في الساعة",
         listTitle = "سجل أحداث هذه الساعة (${CountFormatter.formatCount(bucket.events.size)})",
-        emptyMessage = "لم يتم رصد أي ضخ مفاجئ في هذه الساعة بعد.",
+        emptyMessage = "لم يتم رصد أي زيادة كبيرة في هذه الساعة بعد.",
         dialogTestTag = "hour_breakdown_dialog_${bucket.hour}",
         onDismiss = onDismiss,
     )
@@ -557,7 +557,7 @@ private fun DropEventsBreakdownDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         HourMetricChip(
-                            label = "مرات الضخ",
+                            label = "مرات الزيادة الكبيرة",
                             value = CountFormatter.formatCount(events.size),
                             accent = SignalEmerald,
                             modifier = Modifier.weight(1f),
@@ -580,7 +580,7 @@ private fun DropEventsBreakdownDialog(
                             modifier = Modifier.weight(1f),
                         )
                         HourMetricChip(
-                            label = "متوسط الضخة",
+                            label = "متوسط الزيادة الكبيرة",
                             value = "+${CountFormatter.formatCount(avgDelta)}",
                             accent = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f),

@@ -418,18 +418,23 @@ private fun StatsNumbersDetailView(
                 itemsIndexed(
                     items = detail.groups,
                     key = { idx, group -> "${group.tagPrefix}_$idx" },
-                ) { _, group ->
-                    FamilyGroupCard(
-                        title = group.title,
-                        numbers = group.numbers,
-                        analyzedNumbersByNumber = analyzedNumbersByNumber,
-                        newlyArrivedNumbers = newlyArrivedNumbers,
-                        starredNumbers = starredNumbers,
-                        cardTagPrefix = group.tagPrefix,
-                        onToggleStar = onToggleStar,
-                        onCopy = onCopyNumber,
-                        onReserve = onReserveNumber,
-                    )
+                ) { idx, group ->
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (idx > 0) {
+                            FamilyGroupSeparator(testTag = "stats_group_divider_$idx")
+                        }
+                        FamilyGroupCard(
+                            title = group.title,
+                            numbers = group.numbers,
+                            analyzedNumbersByNumber = analyzedNumbersByNumber,
+                            newlyArrivedNumbers = newlyArrivedNumbers,
+                            starredNumbers = starredNumbers,
+                            cardTagPrefix = group.tagPrefix,
+                            onToggleStar = onToggleStar,
+                            onCopy = onCopyNumber,
+                            onReserve = onReserveNumber,
+                        )
+                    }
                 }
             } else {
                 items(detail.numbers, key = { it.number }) { item ->
