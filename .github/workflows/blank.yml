@@ -107,15 +107,103 @@ jobs:
           path: .ci-cache/debug.keystore
           key: vodafone-numbers-debug-keystore-v1
 
+      - name: Restore Robolectric SDK Cache
+        id: restore_robolectric_cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-sdk-4.16.1-api36-v1
+
+      - name: Prefetch and Verify Robolectric SDK (API 36)
+        id: robolectric_sdk
+        shell: bash
+        run: |
+          set -eo pipefail
+          VERSION="16-robolectric-13921718-i7"
+          REL_PATH="org/robolectric/android-all-instrumented/${VERSION}"
+          DEST_DIR="${HOME}/.m2/repository/${REL_PATH}"
+          BASE_NAME="android-all-instrumented-${VERSION}"
+          EXPECTED_JAR_SHA512="0576318b89abb0a1c9a760a61bb68ccd2d509b33164b8265d6b1fb587a4b7629e1e805b6c7f8fbefab94fc03c8db8100b1d4856a32728803c242d2677aa7ec76"
+          EXPECTED_POM_SHA512="1638998c677480fb21c074cc66ce286123f581b6c6a9c7b82fdc13f2b1f3ae806bcadb790c8fb73c2606e63bcef71ef9e26c75e874bf94a02caf028a098333d6"
+
+          verify_sha512() {
+            local file="$1"
+            local expected="$2"
+            [ -f "$file" ] || return 1
+            local actual
+            actual=$(sha512sum "$file" | awk '{print $1}')
+            [ "$actual" = "$expected" ]
+          }
+
+          SAVE_ROBOLECTRIC_CACHE=false
+          if verify_sha512 "${DEST_DIR}/${BASE_NAME}.jar" "$EXPECTED_JAR_SHA512" && \
+             verify_sha512 "${DEST_DIR}/${BASE_NAME}.pom" "$EXPECTED_POM_SHA512"; then
+            echo "Robolectric SDK cache verified (${BASE_NAME})."
+          else
+            mkdir -p "$DEST_DIR"
+            rm -f "${DEST_DIR}/${BASE_NAME}.jar" "${DEST_DIR}/${BASE_NAME}.pom" \
+                  "${DEST_DIR}/${BASE_NAME}.jar.sha512" "${DEST_DIR}/${BASE_NAME}.pom.sha512"
+
+            MIRRORS=(
+              "https://maven-central.storage-download.googleapis.com/maven2"
+              "https://repo1.maven.org/maven2"
+              "https://repo.maven.apache.org/maven2"
+            )
+
+            DOWNLOADED=false
+            for mirror in "${MIRRORS[@]}"; do
+              echo "Attempting Robolectric SDK download from: ${mirror}"
+              if curl -fSL --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 300 \
+                  "${mirror}/${REL_PATH}/${BASE_NAME}.jar" -o "${DEST_DIR}/${BASE_NAME}.jar.tmp" && \
+                 curl -fSL --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 60 \
+                  "${mirror}/${REL_PATH}/${BASE_NAME}.pom" -o "${DEST_DIR}/${BASE_NAME}.pom.tmp" && \
+                 verify_sha512 "${DEST_DIR}/${BASE_NAME}.jar.tmp" "$EXPECTED_JAR_SHA512" && \
+                 verify_sha512 "${DEST_DIR}/${BASE_NAME}.pom.tmp" "$EXPECTED_POM_SHA512"; then
+                mv "${DEST_DIR}/${BASE_NAME}.jar.tmp" "${DEST_DIR}/${BASE_NAME}.jar"
+                mv "${DEST_DIR}/${BASE_NAME}.pom.tmp" "${DEST_DIR}/${BASE_NAME}.pom"
+                printf '%s' "$EXPECTED_JAR_SHA512" > "${DEST_DIR}/${BASE_NAME}.jar.sha512"
+                printf '%s' "$EXPECTED_POM_SHA512" > "${DEST_DIR}/${BASE_NAME}.pom.sha512"
+                DOWNLOADED=true
+                SAVE_ROBOLECTRIC_CACHE=true
+                echo "Verified Robolectric SDK downloaded from ${mirror}."
+                break
+              else
+                echo "Mirror failed or checksum mismatch: ${mirror}"
+                rm -f "${DEST_DIR}/${BASE_NAME}.jar.tmp" "${DEST_DIR}/${BASE_NAME}.pom.tmp"
+              fi
+            done
+
+            if [ "$DOWNLOADED" != "true" ]; then
+              echo "ERROR: Could not download verified Robolectric SDK (${BASE_NAME}) from any mirror."
+              exit 1
+            fi
+          fi
+
+          echo "save_cache=${SAVE_ROBOLECTRIC_CACHE}" >> "$GITHUB_OUTPUT"
+
+      - name: Save Robolectric SDK Cache
+        if: steps.robolectric_sdk.outputs.save_cache == 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-sdk-4.16.1-api36-v1
+
       - name: Run Unit Tests
         shell: bash
         run: |
           chmod +x gradlew
+          ROBO_DIR="${HOME}/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7"
+          GRADLE_ARGS=(
+            :app:testDebugUnitTest
+            --no-daemon
+            -Drobolectric.offline=true
+            "-Drobolectric.dependency.dir=${ROBO_DIR}"
+          )
 
           if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
-            ./gradlew :app:testDebugUnitTest --no-daemon
+            ./gradlew "${GRADLE_ARGS[@]}"
           else
-            gradle :app:testDebugUnitTest --no-daemon
+            gradle "${GRADLE_ARGS[@]}"
           fi
 
       - name: Build Vodafone Numbers APK

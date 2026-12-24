@@ -65,7 +65,23 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all { testTask ->
+        listOf(
+          "robolectric.offline",
+          "robolectric.dependency.dir",
+          "robolectric.dependency.repo.url",
+        ).forEach { key ->
+          val value = System.getProperty(key)
+          if (!value.isNullOrBlank()) {
+            testTask.systemProperty(key, value)
+          }
+        }
+      }
+    }
+  }
   androidResources {
     localeFilters += listOf("ar", "en")
   }

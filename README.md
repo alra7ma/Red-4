@@ -343,6 +343,12 @@ if [ ! -f debug.keystore ]; then base64 -d debug.keystore.base64 > debug.keystor
 ## 8. سجل التغييرات التفصيلي (Changelog)
 
 ### 2026-12-23
+- **إصلاح فشل بناء GitHub Actions (#20) بسبب تعذّر تنزيل حزمة Robolectric من Maven Central (`blank.yml`، `app/build.gradle.kts`):**
+  - **سبب الفشل:** فشل `Run Unit Tests` في جميع فصول Robolectric السبعة (`AlarmAlertSoundPlayerTest`, `ChartAndLifecycleFeaturesTest`, `ExampleRobolectricTest`, `FullBackupRestoreTest`, `LegendaryFeaturesTest`, `SecurityAndHardeningTest`, `VipReserveAndFamiliesTest`) بخطأ `MavenArtifactFetcher` / `java.io.IOException at HttpURLConnection.java:2034` أثناء محاولة Robolectric `4.16.1` تنزيل ملف `android-all-instrumented-16-robolectric-13921718-i7.jar` (`204 MB`) مباشرةً بلا كاش أو إعادة محاولة، بينما نجحت جميع الاختبارات الوحدوية الأخرى وترجمة التطبيق بالكامل.
+  - **الحل المنفّذ:**
+    - إضافة خطوات كاش لملف SDK الخاص بـ Robolectric (`~/.m2/repository/org/robolectric` بمفتاح `robolectric-sdk-4.16.1-api36-v1`) مع خطوة تحميل مسبق (`Prefetch and Verify Robolectric SDK (API 36)`) تستخدم `curl --retry 4 --retry-all-errors` عبر 3 مرايا Maven Central متتابعة والتحقق الصارم من بصمتَي `SHA-512` لملفَي `.jar` و`.pom` قبل الحفظ في الكاش.
+    - تمرير خيارات `-Drobolectric.offline=true` و`-Drobolectric.dependency.dir=...` في `app/build.gradle.kts` (داخل `testOptions.unitTests.all` دون المساس بـ `signingConfigs`) وفي `.github/workflows/blank.yml` لتشغيل جميع اختبارات Robolectric محلياً دون أي اتصال شبكي أثناء الاختبار.
+  - **التحقق:** نجاح إعادة تشغيل جميع الاختبارات (`--rerun-tasks`) بالوضع غير المتصل (`robolectric.offline=true`) ونجاح `compile_applet`.
 - **تكبير أرقام الهواتف قليلاً في السجل والإحصاءات والعائلات والخزنة (`VisualAnatomy.kt`، `VaultTabScreen.kt`):**
   - رفع مقاس الخط الموحّد في الوضع المدمج (`VisualNumberAnatomyRow(compact = true)`) من `11.5.sp` إلى **`13.sp`** (مع إبقاء `letterSpacing = 0.sp` وصف أفقي واحد `Row` وحشوة `3.dp` لتفادي الالتفاف داخل بطاقات السلاسل/الأزواج)، وتحديث الخط الاحتياطي للرقم غير المحلّل في الخزنة من `15.sp` إلى **`16.sp`**.
 - **إصلاح التمرير لأعلى ومنع حجب لقطات الشاشة في قسم المستخدمين بالإعدادات + تسريع المسار السريع للاستخراج (`AndroidManifest.xml`، `SettingsScreen.kt`، `SettingsUsersSection.kt`، `VipBatchScrollScript.kt`، `VipNumbersViewModel.kt`، `CounterFetcher.kt`):**
