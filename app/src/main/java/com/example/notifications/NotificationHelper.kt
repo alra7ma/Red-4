@@ -51,117 +51,32 @@ class NotificationHelper(private val context: Context) {
         context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     fun createChannels(alertToneUriString: String = "") {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val statusChannel = NotificationChannel(
-                CHANNEL_STATUS_ID,
-                context.getString(R.string.notif_channel_status_name),
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply {
-                description = context.getString(R.string.notif_channel_status_desc)
-                setShowBadge(false)
-            }
-
-            manager.createNotificationChannels(listOf(statusChannel))
-            ensureSoundAlertChannel(alertToneUriString)
-            ensureAlarmAlertChannel(vibrationEnabled = true)
-        }
+        createStatusNotificationChannel(context, manager)
+        ensureSoundAlertChannel(alertToneUriString)
+        ensureAlarmAlertChannel(vibrationEnabled = true)
     }
 
-    private fun resolveToneUri(alertToneUriString: String): Uri {
-        val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        if (alertToneUriString.isBlank()) return defaultUri
-        val parsed = runCatching { Uri.parse(alertToneUriString) }.getOrNull() ?: return defaultUri
-        return if (parsed.scheme.equals("file", ignoreCase = true)) {
-            // Private app files cannot be read by system_server for NotificationChannel.setSound.
-            // Sudden-increase alerts play the exact private file directly via AlarmAlertSoundPlayer.
-            defaultUri
-        } else {
-            parsed
-        }
-    }
+    private fun resolveToneUri(alertToneUriString: String): Uri =
+        resolveAlertToneUri(alertToneUriString)
 
     private fun ensureSoundAlertChannel(
         alertToneUriString: String,
         vibrationEnabled: Boolean = true,
-    ): String {
-        val toneKey = alertToneUriString.ifBlank { "default" }.hashCode().toUInt().toString(16)
-        val vibKey = if (vibrationEnabled) "v1" else "v0"
-        val channelId = "${CHANNEL_ALERT_PREFIX}${toneKey}_$vibKey"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val activeChannelIds = runCatching {
-                manager.activeNotifications.mapNotNull { it.notification.channelId }.toSet()
-            }.getOrDefault(emptySet())
-            manager.notificationChannels
-                .filter {
-                    it.id.startsWith(CHANNEL_ALERT_PREFIX) &&
-                        it.id != channelId &&
-                        it.id !in activeChannelIds
-                }
-                .forEach { old -> manager.deleteNotificationChannel(old.id) }
+    ): String = ensureSoundAlertNotificationChannel(
+        context = context,
+        manager = manager,
+        channelPrefix = CHANNEL_ALERT_PREFIX,
+        alertToneUriString = alertToneUriString,
+        vibrationEnabled = vibrationEnabled,
+    )
 
-            val alarmSound = resolveToneUri(alertToneUriString)
-            val audioAttrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-
-            val alertChannel = NotificationChannel(
-                channelId,
-                context.getString(R.string.notif_channel_alert_name),
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
-                description = context.getString(R.string.notif_channel_alert_desc)
-                enableLights(true)
-                lightColor = 0xFFE60000.toInt()
-                enableVibration(vibrationEnabled)
-                if (vibrationEnabled) {
-                    vibrationPattern = longArrayOf(0, 350, 150, 450, 150, 450)
-                }
-                setSound(alarmSound, audioAttrs)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            }
-            manager.createNotificationChannel(alertChannel)
-        }
-        return channelId
-    }
-
-    private fun ensureAlarmAlertChannel(vibrationEnabled: Boolean = true): String {
-        val vibKey = if (vibrationEnabled) "v1" else "v0"
-        val channelId = "${CHANNEL_ALARM_PREFIX}$vibKey"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val activeChannelIds = runCatching {
-                manager.activeNotifications.mapNotNull { it.notification.channelId }.toSet()
-            }.getOrDefault(emptySet())
-            manager.notificationChannels
-                .filter {
-                    it.id.startsWith(CHANNEL_ALARM_PREFIX) &&
-                        it.id != channelId &&
-                        it.id !in activeChannelIds
-                }
-                .forEach { old -> manager.deleteNotificationChannel(old.id) }
-
-            val alarmChannel = NotificationChannel(
-                channelId,
-                context.getString(R.string.notif_channel_alert_name),
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
-                description = context.getString(R.string.notif_channel_alert_desc)
-                enableLights(true)
-                lightColor = 0xFFE60000.toInt()
-                enableVibration(vibrationEnabled)
-                if (vibrationEnabled) {
-                    vibrationPattern = longArrayOf(0, 350, 150, 450, 150, 450)
-                }
-                // Sound is played directly via AlarmAlertSoundPlayer on USAGE_ALARM so it plays
-                // even during Silent, Vibrate, and DND modes without double playback.
-                setSound(null, null)
-                setBypassDnd(true)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            }
-            manager.createNotificationChannel(alarmChannel)
-        }
-        return channelId
-    }
+    private fun ensureAlarmAlertChannel(vibrationEnabled: Boolean = true): String =
+        ensureAlarmAlertNotificationChannel(
+            context = context,
+            manager = manager,
+            channelPrefix = CHANNEL_ALARM_PREFIX,
+            vibrationEnabled = vibrationEnabled,
+        )
 
     fun hasNotificationPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

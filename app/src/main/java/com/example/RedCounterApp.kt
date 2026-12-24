@@ -89,15 +89,6 @@ class AppContainer(context: Context) {
 
 /**
  * نقطة الدخول الرئيسية لتطبيق «أرقام فودافون» (Vodafone Numbers).
- *
- * قاعدة صيانة وتوثيق إلزامية:
- * عند إجراء أي تغيير في ملفات التطبيق (ميزة، تعديل واجهة، إصلاح خطأ، إعداد بناء، أو ملاحظة/تحذير صغير)،
- * يجب إثبات ذلك وتوثيقه مباشرة في ملف `README.md` (مع تحديث سجل التغييرات والتفاصيل المتأثرة).
- *
- * ولضمان تثبيت كل نسخة جديدة فوق النسخة القديمة بدون حذفها أو فقدان البيانات:
- * - حافظ على ثبات `applicationId = "com.aistudio.redcounter.vfnmrx"`.
- * - حافظ على ملف `debug.keystore.base64` وإعدادات `signingConfigs` في `app/build.gradle.kts` دون تعديل أو حذف.
- * - راجع البصمات الموثقة (SHA-1 / SHA-256) والشروط الكاملة داخل `README.md` و`AGENTS.md`.
  */
 class RedCounterApp : Application() {
     companion object {

@@ -414,9 +414,7 @@ class WebViewCounterFetcher(private val context: Context) : CounterFetcher {
     private fun obtainOrCreateWebView(): WebView {
         reusableWebView?.let { existing ->
             runCatching {
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                    existing.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
-                }
+                existing.applyImportantRendererPriority()
                 existing.onResume()
             }
             return existing
@@ -429,28 +427,12 @@ class WebViewCounterFetcher(private val context: Context) : CounterFetcher {
                 View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY),
             )
             layout(0, 0, 360, 640)
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
-            }
-
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                loadsImagesAutomatically = false
-                blockNetworkImage = true
-                cacheMode = WebSettings.LOAD_DEFAULT
-                userAgentString = MOBILE_USER_AGENT
-                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                setSupportZoom(false)
-                builtInZoomControls = false
-                mediaPlaybackRequiresUserGesture = true
-                javaScriptCanOpenWindowsAutomatically = false
-                setSupportMultipleWindows(false)
-                @Suppress("DEPRECATION")
-                setGeolocationEnabled(false)
-                allowFileAccess = false
-                allowContentAccess = false
-            }
+            applyHardenedDefaults(
+                userAgent = MOBILE_USER_AGENT,
+                blockImages = true,
+                disableZoom = true,
+                requireUserGestureForMedia = true,
+            )
 
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -602,7 +584,9 @@ class WebViewCounterFetcher(private val context: Context) : CounterFetcher {
             if (completed) return
             completed = true
             foregroundWatchJob?.cancel()
-            runCatching { webView.removeJavascriptInterface("VipExtractorBridge") }
+            if (reusableWebView === webView) {
+                runCatching { webView.removeJavascriptInterface("VipExtractorBridge") }
+            }
             if (cont.isActive) {
                 cont.resume(result)
             }
@@ -663,9 +647,11 @@ class WebViewCounterFetcher(private val context: Context) : CounterFetcher {
         cont.invokeOnCancellation {
             foregroundWatchJob.cancel()
             Handler(Looper.getMainLooper()).post {
-                runCatching {
-                    webView.evaluateJavascript(VipBatchScrollScript.buildStopJs(), null)
-                    webView.removeJavascriptInterface("VipExtractorBridge")
+                if (reusableWebView === webView) {
+                    runCatching {
+                        webView.evaluateJavascript(VipBatchScrollScript.buildStopJs(), null)
+                        webView.removeJavascriptInterface("VipExtractorBridge")
+                    }
                 }
             }
         }

@@ -78,6 +78,50 @@ object SafeTeardownWebViewClient : WebViewClient() {
     }
 }
 
+fun WebView.applyImportantRendererPriority() {
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+        setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+    }
+}
+
+@android.annotation.SuppressLint("SetJavaScriptEnabled")
+fun WebView.applyHardenedDefaults(
+    userAgent: String? = null,
+    blockImages: Boolean = false,
+    disableZoom: Boolean = false,
+    requireUserGestureForMedia: Boolean = false,
+) {
+    applyImportantRendererPriority()
+    settings.apply {
+        javaScriptEnabled = true
+        domStorageEnabled = true
+        useWideViewPort = true
+        loadWithOverviewMode = true
+        cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+        mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        if (requireUserGestureForMedia) {
+            mediaPlaybackRequiresUserGesture = true
+        }
+        if (disableZoom) {
+            setSupportZoom(false)
+            builtInZoomControls = false
+        }
+        javaScriptCanOpenWindowsAutomatically = false
+        setSupportMultipleWindows(false)
+        @Suppress("DEPRECATION")
+        setGeolocationEnabled(false)
+        allowFileAccess = false
+        allowContentAccess = false
+        if (blockImages) {
+            loadsImagesAutomatically = false
+            blockNetworkImage = true
+        }
+        if (userAgent != null) {
+            userAgentString = userAgent
+        }
+    }
+}
+
 /**
  * Detaches, clears callbacks/JS bridges, installs [SafeTeardownWebViewClient],
  * and destroys a [WebView] at most once without throwing or allowing late
@@ -99,3 +143,4 @@ fun WebView.disposeSafely(jsInterfaceNames: List<String> = emptyList()) {
         destroy()
     }
 }
+

@@ -43,6 +43,7 @@ import com.example.data.web.VodafoneCounterScript
 import com.example.data.web.VodafoneReserveScript
 import com.example.data.web.WebResourceBlocker
 import com.example.data.web.WebViewThemeScript
+import com.example.data.web.applyHardenedDefaults
 import com.example.data.web.disposeSafely
 import com.example.data.web.ensureWebViewCacheDirs
 import com.example.data.web.WebViewThemeSpec
@@ -180,28 +181,14 @@ fun LiveWebViewScreen(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
             )
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
-            }
+            applyHardenedDefaults()
             settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                useWideViewPort = true
-                loadWithOverviewMode = true
-                cacheMode = WebSettings.LOAD_DEFAULT
-                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                allowFileAccess = false
-                allowContentAccess = false
-                javaScriptCanOpenWindowsAutomatically = false
-                setSupportMultipleWindows(false)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     isAlgorithmicDarkeningAllowed = false
                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     @Suppress("DEPRECATION")
                     forceDark = WebSettings.FORCE_DARK_OFF
                 }
-                @Suppress("DEPRECATION")
-                setGeolocationEnabled(false)
             }
             setBackgroundColor(currentThemeSpec.backgroundArgb)
         }

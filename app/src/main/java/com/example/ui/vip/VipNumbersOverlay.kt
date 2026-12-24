@@ -75,6 +75,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.web.WebResourceBlocker
+import com.example.data.web.applyHardenedDefaults
 import com.example.data.web.disposeSafely
 import com.example.data.web.ensureWebViewCacheDirs
 import com.example.model.MonitorTarget
@@ -82,9 +83,6 @@ import com.example.vip.AnalyzedNumber
 import com.example.vip.VipNumbersViewModel
 import com.example.vip.VipTab
 import com.example.vip.normalizeVipSourceUrl
-
-private const val VIP_MOBILE_USER_AGENT =
-    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
@@ -118,134 +116,27 @@ fun VipNumbersOverlay(
         }
     }
 
+    val webViewAliveRef = remember(webViewGeneration) { java.util.concurrent.atomic.AtomicBoolean(true) }
+
     val backgroundWebView = remember(context, webViewGeneration) {
-        ensureWebViewCacheDirs(context)
-        WebView(context).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            )
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
-            }
-            isVerticalScrollBarEnabled = false
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = android.view.View.OVER_SCROLL_NEVER
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                useWideViewPort = true
-                loadWithOverviewMode = true
-                loadsImagesAutomatically = false
-                blockNetworkImage = true
-                cacheMode = WebSettings.LOAD_DEFAULT
-                userAgentString = VIP_MOBILE_USER_AGENT
-                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                mediaPlaybackRequiresUserGesture = true
-                setSupportZoom(false)
-                builtInZoomControls = false
-                javaScriptCanOpenWindowsAutomatically = false
-                setSupportMultipleWindows(false)
-                @Suppress("DEPRECATION")
-                setGeolocationEnabled(false)
-                allowFileAccess = false
-                allowContentAccess = false
-            }
-            addJavascriptInterface(vipViewModel.WebExtractorJsBridge(), "VipExtractorBridge")
-            webChromeClient = object : WebChromeClient() {
-                override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                    vipViewModel.onWebProgressChanged(newProgress, view?.url)
+        createVipBackgroundWebView(
+            context = context,
+            vipViewModel = vipViewModel,
+            webViewAliveRef = webViewAliveRef,
+            pageHostProvider = { pageHost },
+            onRenderProcessRecovered = {
+                if (webViewGeneration < 3) {
+                    webViewGeneration += 1
                 }
-
-                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean = true
-
-                override fun onJsAlert(
-                    view: WebView?,
-                    url: String?,
-                    message: String?,
-                    result: JsResult?,
-                ): Boolean {
-                    result?.cancel()
-                    return true
-                }
-
-                override fun onJsConfirm(
-                    view: WebView?,
-                    url: String?,
-                    message: String?,
-                    result: JsResult?,
-                ): Boolean {
-                    result?.cancel()
-                    return true
-                }
-            }
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                ): Boolean {
-                    val scheme = request?.url?.scheme?.lowercase()
-                    return scheme != "https"
-                }
-
-                override fun shouldInterceptRequest(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                ): WebResourceResponse? {
-                    val reqUri = request?.url
-                    val currentHost = pageHost ?: runCatching { Uri.parse(view?.url ?: "").host?.lowercase() }.getOrNull()
-                    if (request?.isForMainFrame == false &&
-                        WebResourceBlocker.shouldBlockForHeadless(reqUri, currentHost)
-                    ) {
-                        return WebResourceBlocker.emptyResponse()
-                    }
-                    return super.shouldInterceptRequest(view, request)
-                }
-
-                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                    if (url != "about:blank") {
-                        vipViewModel.onWebPageStarted(url)
-                    }
-                }
-
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    if (url != null && url != "about:blank") {
-                        vipViewModel.onWebPageFinished(url)
-                    }
-                }
-
-                override fun onReceivedError(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                    error: WebResourceError?,
-                ) {
-                    if (request?.isForMainFrame == true) {
-                        val desc = error?.description?.toString()?.takeIf { it.isNotBlank() }
-                            ?: "تعذر الاتصال بالموقع"
-                        vipViewModel.onWebPageError(desc)
-                    }
-                }
-
-                override fun onRenderProcessGone(
-                    view: WebView?,
-                    detail: RenderProcessGoneDetail?,
-                ): Boolean {
-                    val deadView = view ?: return true
-                    vipViewModel.detachWebView(deadView)
-                    deadView.disposeSafely(jsInterfaceNames = listOf("VipExtractorBridge"))
-                    vipViewModel.onWebPageError("توقف محرك الصفحة مؤقتًا، تم تجهيز محرك جديد.")
-                    if (webViewGeneration < 3) {
-                        webViewGeneration += 1
-                    }
-                    return true
-                }
-            }
-        }
+            },
+        )
     }
 
     DisposableEffect(backgroundWebView) {
+        webViewAliveRef.set(true)
         vipViewModel.attachWebView(backgroundWebView)
         onDispose {
+            webViewAliveRef.set(false)
             vipViewModel.detachWebView(backgroundWebView)
             backgroundWebView.disposeSafely(jsInterfaceNames = listOf("VipExtractorBridge"))
         }
@@ -547,68 +438,3 @@ fun VipNumbersOverlay(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun VipEmbeddedTopHeader(
-    activeTab: VipTab,
-    vaultBadge: Int,
-    onSelectTab: (VipTab) -> Unit,
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-
-            PrimaryTabRow(
-                selectedTabIndex = VipTab.entries.indexOf(activeTab).coerceAtLeast(0),
-                containerColor = MaterialTheme.colorScheme.surface,
-            ) {
-                VipTab.entries.forEach { tab ->
-                    val badgeCount = when (tab) {
-                        VipTab.VAULT -> vaultBadge
-                        else -> 0
-                    }
-                    Tab(
-                        selected = activeTab == tab,
-                        onClick = { onSelectTab(tab) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("vip_tab_${tab.name}"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(
-                                text = tab.arabicTitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (badgeCount > 0) {
-                                Badge {
-                                    Text(
-                                        text = if (badgeCount > 999) "999+" else badgeCount.toString(),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-        }
-    }
-}
-
-private fun VipTab.iconVector() = when (this) {
-    VipTab.EXTRACT -> AppIcons.Filled.TravelExplore
-    VipTab.REGISTRY -> AppIcons.AutoMirrored.Filled.ListAlt
-    VipTab.FAMILIES -> AppIcons.Filled.Layers
-    VipTab.STATS -> AppIcons.Filled.Analytics
-    VipTab.VAULT -> AppIcons.Filled.Bookmarks
-}

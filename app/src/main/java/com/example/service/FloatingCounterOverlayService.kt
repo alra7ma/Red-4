@@ -25,12 +25,9 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.app.NotificationCompat
 import com.example.MainActivity
-import com.example.R
 import com.example.RedCounterApp
 import com.example.model.MonitorTarget
-import com.example.notifications.NotificationHelper
 import com.example.util.CountFormatter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -94,13 +91,7 @@ class FloatingCounterOverlayService : Service() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val app = application as? RedCounterApp
         app?.container?.notificationHelper?.createChannels()
-        val notif = NotificationCompat.Builder(this, NotificationHelper.CHANNEL_STATUS_ID)
-            .setSmallIcon(android.R.drawable.ic_popup_sync)
-            .setContentTitle(getString(R.string.app_name))
-            .setContentText("العداد العائم نشط على الشاشة")
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .build()
+        val notif = buildOverlayForegroundNotification(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
                 OVERLAY_NOTIFICATION_ID,
@@ -139,11 +130,7 @@ class FloatingCounterOverlayService : Service() {
         return START_STICKY
     }
 
-    private fun dp(value: Int): Int = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_DIP,
-        value.toFloat(),
-        resources.displayMetrics,
-    ).toInt()
+    private fun dp(value: Int): Int = overlayDp(value)
 
     @SuppressLint("ClickableViewAccessibility")
     private fun attachBubbleView() {
@@ -357,11 +344,7 @@ class FloatingCounterOverlayService : Service() {
         params.y = clampedY
         val yFraction = if (maxY > 0) (clampedY.toFloat() / maxY.toFloat()).coerceIn(0f, 1f) else 0f
 
-        getSharedPreferences(PREFS_OVERLAY_POS, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_POS_IS_RIGHT, isRight)
-            .putFloat(KEY_POS_Y_FRACTION, yFraction)
-            .apply()
+        saveOverlayEdgePosition(this, PREFS_OVERLAY_POS, KEY_POS_IS_RIGHT, KEY_POS_Y_FRACTION, isRight, yFraction)
 
         snapAnimator?.cancel()
         val startX = params.x
@@ -438,17 +421,7 @@ class FloatingCounterOverlayService : Service() {
         }
     }
 
-    private fun baseCountSp(countFormatted: String): Float = when {
-        countFormatted.length >= 13 -> 13f
-        countFormatted.length >= 10 -> 15f
-        else -> 18f
-    }
-
-    private fun dpF(value: Float): Int = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_DIP,
-        value,
-        resources.displayMetrics,
-    ).roundToInt()
+    private fun baseCountSp(countFormatted: String): Float = baseOverlayCountSp(countFormatted)
 
     private fun applyOverlayAppearance(
         scalePercent: Int,
@@ -458,54 +431,20 @@ class FloatingCounterOverlayService : Service() {
         lastAppliedScalePercent = scalePercent
         lastAppliedOpacityPercent = opacityPercent
         lastFormattedCount = countFormatted
-        val scale = scalePercent / 100f
         val container = rootView ?: return
-
-        container.alpha = (opacityPercent / 100f).coerceIn(0.4f, 1f)
-        container.setPadding(
-            dpF(12f * scale),
-            dpF(6f * scale),
-            dpF(6f * scale),
-            dpF(6f * scale),
+        applyFloatingOverlayAppearance(
+            context = this,
+            container = container,
+            bubbleDrawable = bubbleDrawable,
+            statusDotView = statusDotView,
+            countView = countView,
+            closeBtnView = closeBtnView,
+            layoutParams = layoutParams,
+            windowManager = windowManager,
+            scalePercent = scalePercent,
+            opacityPercent = opacityPercent,
+            countFormatted = countFormatted,
         )
-        bubbleDrawable?.apply {
-            cornerRadius = dpF(22f * scale).toFloat()
-            setStroke(dpF((1f * scale).coerceAtLeast(1f)), Color.parseColor("#AAE60000"))
-        }
-
-        statusDotView?.layoutParams = (statusDotView?.layoutParams as? LinearLayout.LayoutParams
-            ?: LinearLayout.LayoutParams(dpF(9f * scale), dpF(9f * scale))).apply {
-            val dotPx = dpF((9f * scale).coerceAtLeast(6f))
-            width = dotPx
-            height = dotPx
-            marginEnd = dpF(8f * scale)
-        }
-
-        countView?.let { cv ->
-            cv.text = countFormatted
-            cv.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseCountSp(countFormatted) * scale)
-            cv.layoutParams = (cv.layoutParams as? LinearLayout.LayoutParams
-                ?: LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                )).apply {
-                marginEnd = dpF(10f * scale)
-            }
-        }
-
-        closeBtnView?.let { btn ->
-            val btnSizePx = dpF((48f * scale).coerceIn(40f, 64f))
-            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, (14f * scale).coerceIn(11f, 18f))
-            btn.layoutParams = (btn.layoutParams as? LinearLayout.LayoutParams
-                ?: LinearLayout.LayoutParams(btnSizePx, btnSizePx)).apply {
-                width = btnSizePx
-                height = btnSizePx
-            }
-        }
-
-        layoutParams?.let { params ->
-            runCatching { windowManager?.updateViewLayout(container, params) }
-        }
     }
 
     private fun openMainApp() {

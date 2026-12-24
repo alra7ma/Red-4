@@ -131,106 +131,37 @@ fun VaultTabScreen(
     }
 
     pendingRemoveEntry?.let { target ->
-        AlertDialog(
-            onDismissRequest = { pendingRemoveEntry = null },
-            title = {
-                Text(
-                    text = "حذف من الخزنة نهائياً",
-                    fontWeight = FontWeight.Bold,
-                )
+        VaultConfirmDeleteEntryDialog(
+            target = target,
+            onConfirm = {
+                onRemoveEntry(target.number)
+                onCopied("تمت إزالة ${target.number} من الخزنة")
+                pendingRemoveEntry = null
             },
-            text = {
-                Text("هل تريد الحذف نهائياً؟ سيتم حذف الرقم ${target.number} من الخزنة.")
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onRemoveEntry(target.number)
-                        onCopied("تمت إزالة ${target.number} من الخزنة")
-                        pendingRemoveEntry = null
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                    ),
-                    modifier = Modifier.testTag("vault_confirm_delete_btn"),
-                ) {
-                    Text("حذف")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingRemoveEntry = null }) {
-                    Text("إلغاء")
-                }
-            },
+            onDismiss = { pendingRemoveEntry = null },
         )
     }
 
     if (showConfirmRemoveUnavailable && unavailableEntries.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = { showConfirmRemoveUnavailable = false },
-            title = {
-                Text(
-                    text = "حذف الأرقام التي لم تعد متوفرة",
-                    fontWeight = FontWeight.Bold,
-                )
+        VaultConfirmRemoveUnavailableDialog(
+            unavailableCount = unavailableEntries.size,
+            onConfirm = {
+                val targets = unavailableEntries.map { it.number }
+                targets.forEach { onRemoveEntry(it) }
+                showConfirmRemoveUnavailable = false
             },
-            text = {
-                Text("هل تريد حذف ${unavailableEntries.size} رقم لم يعد متوفراً من الخزنة نهائياً؟")
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val targets = unavailableEntries.map { it.number }
-                        targets.forEach { onRemoveEntry(it) }
-                        showConfirmRemoveUnavailable = false
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                    ),
-                    modifier = Modifier.testTag("vault_confirm_remove_unavailable_btn"),
-                ) {
-                    Text("حذف الكل")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showConfirmRemoveUnavailable = false }) {
-                    Text("إلغاء")
-                }
-            },
+            onDismiss = { showConfirmRemoveUnavailable = false },
         )
     }
 
     if (showConfirmClearAll && vaultEntries.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = { showConfirmClearAll = false },
-            title = {
-                Text(
-                    text = "حذف كل الخزنة",
-                    fontWeight = FontWeight.Bold,
-                )
+        VaultConfirmClearAllDialog(
+            totalCount = vaultEntries.size,
+            onConfirm = {
+                onClearVault()
+                showConfirmClearAll = false
             },
-            text = {
-                Text("سيقوم التطبيق بحذف جميع الأرقام الموجودة في الخزنة (${vaultEntries.size} رقم) نهائياً. هل توافق على المتابعة؟")
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onClearVault()
-                        showConfirmClearAll = false
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                    ),
-                    modifier = Modifier.testTag("vault_confirm_clear_all_btn"),
-                ) {
-                    Text("حذف الكل")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showConfirmClearAll = false }) {
-                    Text("إلغاء")
-                }
-            },
+            onDismiss = { showConfirmClearAll = false },
         )
     }
 

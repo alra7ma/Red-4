@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import com.example.ui.icons.AppIcons
 import androidx.activity.compose.BackHandler
-import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -58,7 +57,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -71,25 +69,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import com.example.R
-import com.example.ui.theme.GeminiSapphire
-import com.example.ui.theme.GeminiViolet
-import com.example.ui.theme.SignalAmber
-
-private data class OnboardingFeaturePoint(
-    @StringRes val titleRes: Int,
-    @StringRes val descriptionRes: Int,
-    val icon: ImageVector,
-)
-
-private data class OnboardingStep(
-    @StringRes val tagRes: Int,
-    @StringRes val titleRes: Int,
-    @StringRes val summaryRes: Int,
-    @StringRes val tipRes: Int,
-    val heroIcon: ImageVector,
-    val accent: Color,
-    val points: List<OnboardingFeaturePoint>,
-)
 
 @Composable
 fun OnboardingDialog(
@@ -97,135 +76,7 @@ fun OnboardingDialog(
     onImportBackupClick: (() -> Unit)? = null,
 ) {
     val primaryAccent = MaterialTheme.colorScheme.primary
-    val steps = remember(primaryAccent) {
-        listOf(
-            OnboardingStep(
-                tagRes = R.string.onboarding_step1_tag,
-                titleRes = R.string.onboarding_step1_title,
-                summaryRes = R.string.onboarding_step1_summary,
-                tipRes = R.string.onboarding_step1_tip,
-                heroIcon = AppIcons.Filled.Radar,
-                accent = primaryAccent,
-                points = listOf(
-                    OnboardingFeaturePoint(
-                        titleRes = R.string.onboarding_step1_p1_title,
-                        descriptionRes = R.string.onboarding_step1_p1_desc,
-                        icon = AppIcons.Filled.Schedule,
-                    ),
-                    OnboardingFeaturePoint(
-                        titleRes = R.string.onboarding_step1_p2_title,
-                        descriptionRes = R.string.onboarding_step1_p2_desc,
-                        icon = AppIcons.Filled.Layers,
-                    ),
-                    OnboardingFeaturePoint(
-                        titleRes = R.string.onboarding_step1_p3_title,
-                        descriptionRes = R.string.onboarding_step1_p3_desc,
-                        icon = AppIcons.Filled.WifiOff,
-                    ),
-                ),
-            ),
-            OnboardingStep(
-                tagRes = R.string.onboarding_step2_tag,
-                titleRes = R.string.onboarding_step2_title,
-                summaryRes = R.string.onboarding_step2_summary,
-                tipRes = R.string.onboarding_step2_tip,
-                heroIcon = AppIcons.Filled.SimCard,
-                accent = GeminiSapphire,
-                points = listOf(
-                    OnboardingFeaturePoint(
-                        titleRes = R.string.onboarding_step2_p1_title,
-                        descriptionRes = R.string.onboarding_step2_p1_desc,
-                        icon = AppIcons.Filled.Fullscreen,
-                    ),
-                    OnboardingFeaturePoint(
-                        titleRes = R.string.onboarding_step2_p2_title,
-                        descriptionRes = R.string.onboarding_step2_p2_desc,
-                        icon = AppIcons.Filled.Bolt,
-                    ),
-                    OnboardingFeaturePoint(
-                        titleRes = R.string.onboarding_step2_p3_title,
-                        descriptionRes = R.string.onboarding_step2_p3_desc,
-                        icon = AppIcons.Filled.Tune,
-                    ),
-                ),
-            ),
-            OnboardingStep(
-                tagRes = R.string.onboarding_step3_tag,
-                titleRes = R.string.onboarding_step3_title,
-                summaryRes = R.string.onboarding_step3_summary,
-                tipRes = R.string.onboarding_step3_tip,
-                heroIcon = AppIcons.AutoMirrored.Filled.ShowChart,
-                accent = Color(0xFF0D9488),
-                points = listOf(
-                    OnboardingFeaturePoint(
-                        titleRes = R.string.onboarding_step3_p1_title,
-                        descriptionRes = R.string.onboarding_step3_p1_desc,
-                        icon = AppIcons.AutoMirrored.Filled.ShowChart,
-                    ),
-                    OnboardingFeaturePoint(
-                        titleRes = R.string.onboarding_step3_p2_title,
-                        descriptionRes = R.string.onboarding_step3_p2_desc,
-                        icon = AppIcons.Filled.Bolt,
-                    ),
-                    OnboardingFeaturePoint(
-                        titleRes = R.string.onboarding_step3_p3_title,
-                        descriptionRes = R.string.onboarding_step3_p3_desc,
-                        icon = AppIcons.Filled.NotificationsActive,
-                    ),
-                ),
-            ),
-            OnboardingStep(
-                tagRes = R.string.onboarding_step4_tag,
-                titleRes = R.string.onboarding_step4_title,
-                summaryRes = R.string.onboarding_step4_summary,
-                tipRes = R.string.onboarding_step4_tip,
-                heroIcon = AppIcons.Filled.AutoAwesome,
-                accent = SignalAmber,
-                points = listOf(
-                    OnboardingFeaturePoint(
-                        titleRes = R.string.onboarding_step4_p1_title,
-                        descriptionRes = R.string.onboarding_step4_p1_desc,
-                        icon = AppIcons.Filled.AutoAwesome,
-                    ),
-                    OnboardingFeaturePoint(
-                        titleRes = R.string.onboarding_step4_p2_title,
-                        descriptionRes = R.string.onboarding_step4_p2_desc,
-                        icon = AppIcons.AutoMirrored.Filled.CompareArrows,
-                    ),
-                    OnboardingFeaturePoint(
-                        titleRes = R.string.onboarding_step4_p3_title,
-                        descriptionRes = R.string.onboarding_step4_p3_desc,
-                        icon = AppIcons.Filled.History,
-                    ),
-                ),
-            ),
-            OnboardingStep(
-                tagRes = R.string.onboarding_step5_tag,
-                titleRes = R.string.onboarding_step5_title,
-                summaryRes = R.string.onboarding_step5_summary,
-                tipRes = R.string.onboarding_step5_tip,
-                heroIcon = AppIcons.Filled.NotificationsActive,
-                accent = GeminiViolet,
-                points = listOf(
-                    OnboardingFeaturePoint(
-                        titleRes = R.string.onboarding_step5_p1_title,
-                        descriptionRes = R.string.onboarding_step5_p1_desc,
-                        icon = AppIcons.Filled.Tune,
-                    ),
-                    OnboardingFeaturePoint(
-                        titleRes = R.string.onboarding_step5_p2_title,
-                        descriptionRes = R.string.onboarding_step5_p2_desc,
-                        icon = AppIcons.Filled.Bedtime,
-                    ),
-                    OnboardingFeaturePoint(
-                        titleRes = R.string.onboarding_step5_p3_title,
-                        descriptionRes = R.string.onboarding_step5_p3_desc,
-                        icon = AppIcons.Filled.Backup,
-                    ),
-                ),
-            ),
-        )
-    }
+    val steps = remember(primaryAccent) { buildOnboardingSteps(primaryAccent) }
 
     var currentIndex by rememberSaveable { mutableIntStateOf(0) }
     val step = steps[currentIndex]
@@ -473,47 +324,10 @@ fun OnboardingDialog(
 
                             Spacer(modifier = Modifier.height(12.dp))
 
-                            // Practical pro-tip callout
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = MaterialTheme.shapes.medium,
-                                color = activeStep.accent.copy(alpha = 0.09f),
-                                border = BorderStroke(
-                                    1.dp,
-                                    activeStep.accent.copy(alpha = 0.24f),
-                                ),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.Top,
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.Filled.Lightbulb,
-                                        contentDescription = null,
-                                        tint = activeStep.accent,
-                                        modifier = Modifier
-                                            .padding(top = 2.dp)
-                                            .size(18.dp),
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = stringResource(R.string.onboarding_tip_label),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = activeStep.accent,
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = stringResource(activeStep.tipRes),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    }
-                                }
-                            }
+                            OnboardingProTipCard(
+                                tipRes = activeStep.tipRes,
+                                accent = activeStep.accent,
+                            )
                         }
                     }
                 }
@@ -648,59 +462,6 @@ fun OnboardingDialog(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun OnboardingFeatureCard(
-    point: OnboardingFeaturePoint,
-    accent: Color,
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = point.icon,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(point.titleRes),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(point.descriptionRes),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }

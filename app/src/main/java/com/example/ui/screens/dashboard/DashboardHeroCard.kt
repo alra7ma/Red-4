@@ -241,112 +241,17 @@ fun HeroCounterCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val canPickInterval = onSelectInterval != null && availableIntervals.isNotEmpty()
-                    var showIntervalMenu by remember { mutableStateOf(false) }
-                    Box {
-                        Surface(
-                            onClick = { if (canPickInterval) showIntervalMenu = true },
-                            enabled = canPickInterval,
-                            shape = CircleShape,
-                            color = when {
-                                isPausedNoInternet -> SignalAmber.copy(alpha = 0.22f)
-                                isMonitoringActive -> SignalEmerald.copy(alpha = 0.16f)
-                                else -> Color.White.copy(alpha = 0.10f)
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("hero_interval_pill"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    if (isMonitoringActive && !isPausedNoInternet) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(12.dp)
-                                                .scale(pulseScale)
-                                                .clip(CircleShape)
-                                                .background(SignalEmerald.copy(alpha = pulseAlpha)),
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                when {
-                                                    isPausedNoInternet -> SignalAmber
-                                                    isMonitoringActive -> SignalEmerald
-                                                    else -> Color.Gray
-                                                }
-                                            ),
-                                    )
-                                }
-                                Text(
-                                    text = when {
-                                        isPausedNoInternet -> stringResource(R.string.status_paused_no_internet)
-                                        isCheckingNow -> stringResource(R.string.status_scanning_now)
-                                        isMonitoringActive -> monitoringIntervalLabel
-                                        else -> stringResource(R.string.status_monitoring_idle)
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White,
-                                )
-                                if (canPickInterval) {
-                                    Icon(
-                                        imageVector = AppIcons.Filled.ExpandMore,
-                                        contentDescription = stringResource(R.string.counter_config_interval),
-                                        tint = Color.White.copy(alpha = 0.80f),
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                        }
-
-                        if (canPickInterval) {
-                            DropdownMenu(
-                                expanded = showIntervalMenu,
-                                onDismissRequest = { showIntervalMenu = false },
-                                modifier = Modifier.testTag("hero_interval_menu"),
-                            ) {
-                                availableIntervals.forEach { sec ->
-                                    val isSelected = selectedIntervalSeconds == sec
-                                    val label = IntervalDurationHelper.formatEveryArabic(sec)
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = label,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (isSelected) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.onSurface,
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            if (isSelected) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.Check,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(18.dp),
-                                                )
-                                            }
-                                        },
-                                        onClick = {
-                                            showIntervalMenu = false
-                                            onSelectInterval(sec)
-                                        },
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("hero_interval_option_$sec"),
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    HeroIntervalPill(
+                        isMonitoringActive = isMonitoringActive,
+                        isCheckingNow = isCheckingNow,
+                        isPausedNoInternet = isPausedNoInternet,
+                        monitoringIntervalLabel = monitoringIntervalLabel,
+                        pulseScale = pulseScale,
+                        pulseAlpha = pulseAlpha,
+                        availableIntervals = availableIntervals,
+                        selectedIntervalSeconds = selectedIntervalSeconds,
+                        onSelectInterval = onSelectInterval,
+                    )
 
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -442,66 +347,12 @@ fun HeroCounterCard(
                         )
                     }
 
-                    if (totalCount != null && lastDelta != 0L) {
-                        val isUp = lastDelta > 0L
-                        val badgeColor = if (isUp) SignalEmerald else SignalAmber
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = badgeColor.copy(alpha = 0.20f),
-                            modifier = Modifier
-                                .align(Alignment.CenterVertically)
-                                .testTag("hero_delta_badge"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (isUp) AppIcons.AutoMirrored.Filled.TrendingUp
-                                    else AppIcons.AutoMirrored.Filled.TrendingDown,
-                                    contentDescription = null,
-                                    tint = badgeColor,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = CountFormatter.formatDelta(lastDelta),
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontFamily = JetBrainsMonoFamily,
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                    color = badgeColor,
-                                )
-                            }
-                        }
-                    } else if (totalCount != null && lastDirection == ChangeDirection.UNCHANGED) {
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = SignalSteady.copy(alpha = 0.20f),
-                            modifier = Modifier
-                                .align(Alignment.CenterVertically)
-                                .testTag("hero_unchanged_badge"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.AutoMirrored.Filled.TrendingFlat,
-                                    contentDescription = null,
-                                    tint = SignalSteady,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = stringResource(R.string.dir_unchanged),
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                    color = SignalSteady,
-                                )
-                            }
-                        }
+                    if (totalCount != null) {
+                        HeroDeltaBadge(
+                            lastDelta = lastDelta,
+                            lastDirection = lastDirection,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        )
                     }
                 }
 
@@ -531,77 +382,14 @@ fun HeroCounterCard(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                val haptic = LocalHapticFeedback.current
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            if (isMonitoringActive) onStopMonitoring() else onStartMonitoring()
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .testTag("toggle_monitoring_button"),
-                        shape = MaterialTheme.shapes.medium,
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isMonitoringActive) Color(0xFF2D313D) else accentColor,
-                            contentColor = Color.White,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = if (isMonitoringActive) AppIcons.Filled.Stop else Icons.Filled.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (isMonitoringActive) {
-                                stringResource(R.string.btn_stop_monitoring)
-                            } else {
-                                stringResource(R.string.btn_start_monitoring)
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    FilledTonalButton(
-                        onClick = onCheckNow,
-                        enabled = !isCheckingNow,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .testTag("check_now_button"),
-                        shape = MaterialTheme.shapes.medium,
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                    ) {
-                        if (isCheckingNow) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.btn_check_now),
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                HeroActionRow(
+                    accentColor = accentColor,
+                    isMonitoringActive = isMonitoringActive,
+                    isCheckingNow = isCheckingNow,
+                    onStartMonitoring = onStartMonitoring,
+                    onStopMonitoring = onStopMonitoring,
+                    onCheckNow = onCheckNow,
+                )
             }
         }
     }

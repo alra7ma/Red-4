@@ -77,132 +77,29 @@ fun ExtractTabScreen(
     var deleteRunConfirmStep by remember { mutableIntStateOf(0) }
     var clearArchiveConfirmStep by remember { mutableIntStateOf(0) }
 
-    pendingDeleteRun?.let { targetRun ->
-        val isFirstAfterIncrease = targetRun.isFirstAfterIncrease ||
-            targetRun.id in uiState.firstRunIdsAfterIncrease
-        if (isFirstAfterIncrease && deleteRunConfirmStep == 1) {
-            AlertDialog(
-                onDismissRequest = {
-                    pendingDeleteRun = null
-                    deleteRunConfirmStep = 0
-                },
-                title = { Text("حذف أول جولة بعد الزيادة (1/2)", fontWeight = FontWeight.Bold) },
-                text = { Text("هذه أول جولة فرز بعد الزيادة، وحذفها سيؤثر على مقارنة الأرقام الجديدة. هل تريد المتابعة؟") },
-                confirmButton = {
-                    Button(
-                        onClick = { deleteRunConfirmStep = 2 },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        modifier = Modifier.testTag("vip_archive_delete_step1_confirm"),
-                    ) {
-                        Text("متابعة")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = {
-                        pendingDeleteRun = null
-                        deleteRunConfirmStep = 0
-                    }) {
-                        Text("إلغاء")
-                    }
-                },
-            )
-        } else {
-            val isSecondStepForFirstRun = isFirstAfterIncrease && deleteRunConfirmStep >= 2
-            AlertDialog(
-                onDismissRequest = {
-                    pendingDeleteRun = null
-                    deleteRunConfirmStep = 0
-                },
-                title = {
-                    Text(
-                        text = if (isSecondStepForFirstRun) {
-                            "تأكيد نهائي للحذف (2/2)"
-                        } else {
-                            "حذف الجولة نهائياً"
-                        },
-                        fontWeight = FontWeight.Bold,
-                    )
-                },
-                text = {
-                    Text(
-                        text = if (isSecondStepForFirstRun) {
-                            "تنبيه أخير: لا يمكن التراجع عن حذف أول جولة بعد الزيادة. هل أنت متأكد؟"
-                        } else {
-                            "هل تريد الحذف نهائياً؟"
-                        },
-                    )
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            viewModel.deleteArchivedRun(targetRun.id)
-                            pendingDeleteRun = null
-                            deleteRunConfirmStep = 0
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        modifier = Modifier.testTag("vip_archive_delete_final_confirm"),
-                    ) {
-                        Text("حذف نهائي")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = {
-                        pendingDeleteRun = null
-                        deleteRunConfirmStep = 0
-                    }) {
-                        Text("إلغاء")
-                    }
-                },
-            )
-        }
-    }
-
-    if (clearArchiveConfirmStep == 1) {
-        val activeSourceTitle = com.example.vip.vipSourceDisplayTitle(uiState.targetUrl)
-        AlertDialog(
-            onDismissRequest = { clearArchiveConfirmStep = 0 },
-            title = { Text("مسح أرشيف $activeSourceTitle (1/2)", fontWeight = FontWeight.Bold) },
-            text = { Text("سيتم مسح جميع جولات الفرز المحفوظة في أرشيف $activeSourceTitle. هل تريد المتابعة؟") },
-            confirmButton = {
-                Button(
-                    onClick = { clearArchiveConfirmStep = 2 },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("vip_clear_archive_step1_confirm"),
-                ) {
-                    Text("متابعة")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { clearArchiveConfirmStep = 0 }) {
-                    Text("إلغاء")
-                }
-            },
-        )
-    } else if (clearArchiveConfirmStep == 2) {
-        val activeSourceTitle = com.example.vip.vipSourceDisplayTitle(uiState.targetUrl)
-        AlertDialog(
-            onDismissRequest = { clearArchiveConfirmStep = 0 },
-            title = { Text("تأكيد نهائي لمسح الأرشيف (2/2)", fontWeight = FontWeight.Bold) },
-            text = { Text("تنبيه أخير: لا يمكن التراجع بعد حذف أرشيف جولات الفرز لـ $activeSourceTitle نهائياً. هل أنت متأكد؟") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.clearArchivedRuns()
-                        clearArchiveConfirmStep = 0
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("vip_clear_archive_step2_confirm"),
-                ) {
-                    Text("مسح الكل")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { clearArchiveConfirmStep = 0 }) {
-                    Text("إلغاء")
-                }
-            },
-        )
-    }
+    ExtractArchiveConfirmDialogs(
+        pendingDeleteRun = pendingDeleteRun,
+        firstRunIdsAfterIncrease = uiState.firstRunIdsAfterIncrease,
+        deleteRunConfirmStep = deleteRunConfirmStep,
+        clearArchiveConfirmStep = clearArchiveConfirmStep,
+        targetUrl = uiState.targetUrl,
+        onDismissDeleteRun = {
+            pendingDeleteRun = null
+            deleteRunConfirmStep = 0
+        },
+        onAdvanceDeleteRunStep = { deleteRunConfirmStep = 2 },
+        onConfirmDeleteRun = { runId ->
+            viewModel.deleteArchivedRun(runId)
+            pendingDeleteRun = null
+            deleteRunConfirmStep = 0
+        },
+        onDismissClearArchive = { clearArchiveConfirmStep = 0 },
+        onAdvanceClearArchiveStep = { clearArchiveConfirmStep = 2 },
+        onConfirmClearArchive = {
+            viewModel.clearArchivedRuns()
+            clearArchiveConfirmStep = 0
+        },
+    )
 
     val isDarkTheme = LocalIsDarkTheme.current
     val isOledMode = LocalOledProMode.current
@@ -504,217 +401,25 @@ fun ExtractTabScreen(
                     }
                     if (mergedSummary != null) {
                         val mergedRun = mergedSummary.mergedRun
-                        val isMergedCurrent = uiState.activeRunId == VipRunArchiveSerializer.ALL_RUNS_MERGED_ID
-                        val primaryContainer = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                        val secondaryContainer = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
-                        val totalsGradientBrush = remember(primaryContainer, secondaryContainer) {
-                            Brush.horizontalGradient(
-                                colors = listOf(primaryContainer, secondaryContainer),
-                            )
-                        }
-                        Card(
+                        ExtractArchiveTotalsCard(
+                            mergedRun = mergedRun,
+                            isMergedCurrent = uiState.activeRunId == VipRunArchiveSerializer.ALL_RUNS_MERGED_ID,
                             onClick = { viewModel.loadArchivedRun(mergedRun) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("vip_archive_totals_card"),
-                            shape = MaterialTheme.shapes.medium,
-                            colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-                            border = BorderStroke(
-                                width = if (isMergedCurrent) 2.dp else 1.dp,
-                                color = if (isMergedCurrent) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
-                                },
-                            ),
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(brush = totalsGradientBrush)
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = "مجموع كل الجولات",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    if (isMergedCurrent) {
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = SignalEmerald.copy(alpha = 0.16f),
-                                        ) {
-                                            Text(
-                                                text = "معروض الآن",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = SignalEmerald,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "الفريد: ${mergedRun.uniqueCount}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        text = "المقبول: ${mergedRun.acceptedCount}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
+                        )
                     }
                 }
 
                 items(uiState.archivedRuns, key = { it.id }) { run ->
-                    val isCurrent = uiState.activeRunId == run.id
-                    val isFirstAfterIncrease = run.isFirstAfterIncrease || run.id in uiState.firstRunIdsAfterIncrease
-                    val hasGroup1 = run.group1Count > 0
-                    val group1Start = VipColors.GeminiSapphire.copy(alpha = 0.16f)
-                    val group1End = VipColors.GeminiViolet.copy(alpha = 0.18f)
-                    val group1GradientBrush = remember(group1Start, group1End) {
-                        Brush.horizontalGradient(
-                            colors = listOf(group1Start, group1End),
-                        )
-                    }
-                    val cardTitleColor = MaterialTheme.colorScheme.onSurface
-                    val cardMetaColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    val autoBadgeBg = SignalAmber.copy(alpha = 0.16f)
-                    val autoBadgeFg = SignalAmber
-                    val firstAfterIncreaseBadgeBg = VipColors.GeminiSapphire.copy(alpha = 0.16f)
-                    val firstAfterIncreaseBadgeFg = VipColors.GeminiSapphire
-                    val currentBadgeBg = SignalEmerald.copy(alpha = 0.16f)
-                    val currentBadgeFg = SignalEmerald
-                    val deleteTint = MaterialTheme.colorScheme.error
-                    Card(
-                        onClick = { viewModel.loadArchivedRun(run) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("vip_archive_card_${run.id}"),
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (hasGroup1) Color.Transparent else MaterialTheme.colorScheme.surface,
-                        ),
-                        border = BorderStroke(
-                            width = if (isCurrent) 2.dp else 1.dp,
-                            color = when {
-                                isCurrent -> MaterialTheme.colorScheme.primary
-                                hasGroup1 -> VipColors.GeminiSapphire.copy(alpha = 0.55f)
-                                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-                            },
-                        ),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (hasGroup1) Modifier.background(brush = group1GradientBrush) else Modifier,
-                                )
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(
-                                        text = "${TimeFormatter.formatArabicDayLabelOrMonth(run.timestampMs)} • ${TimeFormatter.formatTime12h(run.timestampMs)}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = cardTitleColor,
-                                    )
-                                    if (isFirstAfterIncrease) {
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = firstAfterIncreaseBadgeBg,
-                                            modifier = Modifier.testTag("vip_archive_first_after_increase_${run.id}"),
-                                        ) {
-                                            Text(
-                                                text = "أول فرز بعد الزيادة",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = firstAfterIncreaseBadgeFg,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            )
-                                        }
-                                    }
-                                    if (run.isAutoSnapshot) {
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = autoBadgeBg,
-                                        ) {
-                                            Text(
-                                                text = "تلقائي عند القفزة",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = autoBadgeFg,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            )
-                                        }
-                                    }
-                                    if (isCurrent) {
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = currentBadgeBg,
-                                        ) {
-                                            Text(
-                                                text = "معروض الآن",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = currentBadgeFg,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                                IconButton(
-                                    onClick = {
-                                        pendingDeleteRun = run
-                                        deleteRunConfirmStep = 1
-                                    },
-                                    modifier = Modifier.testTag("vip_archive_delete_${run.id}"),
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.Filled.DeleteOutline,
-                                        contentDescription = "حذف الجولة",
-                                        tint = deleteTint,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "الفريد: ${run.uniqueCount} • المقبول: ${run.acceptedCount}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = cardMetaColor,
-                            )
-                            if (hasGroup1) {
-                                Text(
-                                    text = "هذه الجولة تحتوي على ${run.group1Count} رقم من المجموعة 1",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                    }
+                    ExtractArchiveRunCard(
+                        run = run,
+                        isCurrent = uiState.activeRunId == run.id,
+                        isFirstAfterIncrease = run.isFirstAfterIncrease || run.id in uiState.firstRunIdsAfterIncrease,
+                        onOpen = { viewModel.loadArchivedRun(run) },
+                        onRequestDelete = {
+                            pendingDeleteRun = run
+                            deleteRunConfirmStep = 1
+                        },
+                    )
                 }
             }
         }
