@@ -1,26 +1,13 @@
 package com.example.ui.screens
 
 import android.annotation.SuppressLint
-import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Build
 import android.view.ViewGroup
-import android.webkit.RenderProcessGoneDetail
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,21 +25,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.viewinterop.AndroidView
-import com.example.data.parser.CounterTextParser
-import com.example.data.web.VodafoneCounterScript
 import com.example.data.web.VodafoneReserveScript
-import com.example.data.web.WebResourceBlocker
 import com.example.data.web.WebViewThemeScript
-import com.example.data.web.applyHardenedDefaults
-import com.example.data.web.disposeSafely
-import com.example.data.web.ensureWebViewCacheDirs
-import com.example.data.web.WebViewThemeSpec
 import com.example.model.MonitorPreset
-import com.example.ui.theme.LocalIsDarkTheme
-import com.example.ui.theme.LocalOledProMode
 import com.example.util.ReserveUserProfile
 import com.example.util.ReserveUsersStore
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -76,32 +53,8 @@ fun LiveWebViewScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val usersStore = remember(context) { ReserveUsersStore(context.applicationContext) }
-    val isDarkTheme = LocalIsDarkTheme.current
-    val isOledMode = LocalOledProMode.current
     val colorScheme = MaterialTheme.colorScheme
-    val themeSpec = remember(
-        isDarkTheme,
-        isOledMode,
-        colorScheme.background,
-        colorScheme.surface,
-        colorScheme.surfaceVariant,
-        colorScheme.outline,
-        colorScheme.onBackground,
-        colorScheme.onSurfaceVariant,
-        colorScheme.primary,
-    ) {
-        WebViewThemeSpec.from(
-            isDark = isDarkTheme,
-            isOled = isOledMode,
-            background = colorScheme.background,
-            surface = colorScheme.surface,
-            surfaceVariant = colorScheme.surfaceVariant,
-            outline = colorScheme.outline,
-            onBackground = colorScheme.onBackground,
-            onSurfaceVariant = colorScheme.onSurfaceVariant,
-            primary = colorScheme.primary,
-        )
-    }
+    val themeSpec = rememberLiveWebViewThemeSpec()
     val currentThemeSpec by rememberUpdatedState(themeSpec)
 
     var isLoading by remember { mutableStateOf(true) }
@@ -140,14 +93,7 @@ fun LiveWebViewScreen(
         runCatching { Uri.parse(targetUrl).host?.lowercase() }.getOrNull()
     }
 
-    fun isTrustedTargetPageUrl(url: String?): Boolean {
-        if (url.isNullOrBlank()) return false
-        val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return false
-        val schemeOk = parsed.scheme?.equals("https", ignoreCase = true) == true
-        if (!schemeOk) return false
-        val host = parsed.host?.lowercase() ?: return false
-        return WebResourceBlocker.isSameRegistrableDomain(host, expectedHost)
-    }
+    fun isTrustedTargetPageUrl(url: String?): Boolean = isTrustedLivePageUrl(url, expectedHost)
 
     LaunchedEffect(monitorPreset, targetUrl) {
         isLoading = true
@@ -175,23 +121,7 @@ fun LiveWebViewScreen(
     }
 
     val webView = remember(context, webViewGeneration) {
-        ensureWebViewCacheDirs(context)
-        WebView(context).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            )
-            applyHardenedDefaults()
-            settings.apply {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    isAlgorithmicDarkeningAllowed = false
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    @Suppress("DEPRECATION")
-                    forceDark = WebSettings.FORCE_DARK_OFF
-                }
-            }
-            setBackgroundColor(currentThemeSpec.backgroundArgb)
-        }
+        createConfiguredLiveWebView(context, currentThemeSpec.backgroundArgb)
     }
 
     LaunchedEffect(containerLayout, webView, webViewAlive, themeSpec) {
@@ -218,45 +148,20 @@ fun LiveWebViewScreen(
         }
     }
 
-    val isReserveBackInterceptActive = isReserveFlowActive ||
-        (reserveRequestNonce > 0L && !pendingReserveNumber.isNullOrBlank())
+    val isReserveBackInterceptActive = isReserveFlowActive || (reserveRequestNonce > 0L && !pendingReserveNumber.isNullOrBlank())
+    fun clearReserveUiState() {
+        fillDetailsJob?.cancel(); fillDetailsJob = null; checkoutPhase = null
+        manualReserveNumber = null; manualReserveNonce = 0L; selectedReserveUser = null
+        myselfReadyForFill = false; pendingAutoFillUser = null; showChooseMyselfPrompt = false
+    }
     BackHandler(enabled = isReserveBackInterceptActive && webViewAlive) {
-        when (
-            resolveReserveBackAction(
-                isReserveFlowActive = isReserveBackInterceptActive,
-                isUserPickerOpen = pickerUsers != null,
-                canWebViewGoBack = runCatching { webView.canGoBack() }.getOrDefault(false),
-            )
-        ) {
+        when (resolveReserveBackAction(isReserveBackInterceptActive, pickerUsers != null, runCatching { webView.canGoBack() }.getOrDefault(false))) {
             ReserveBackAction.DISMISS_USER_PICKER -> {
                 pickerDismissedForNonce = if (reserveRequestNonce > 0L) reserveRequestNonce else manualReserveNonce
                 pickerUsers = null
             }
-            ReserveBackAction.WEBVIEW_GO_BACK -> {
-                fillDetailsJob?.cancel()
-                fillDetailsJob = null
-                checkoutPhase = null
-                manualReserveNumber = null
-                manualReserveNonce = 0L
-                selectedReserveUser = null
-                myselfReadyForFill = false
-                pendingAutoFillUser = null
-                showChooseMyselfPrompt = false
-                reserveStatusText = null
-                runCatching { webView.goBack() }
-            }
-            ReserveBackAction.EXIT_TO_APP -> {
-                fillDetailsJob?.cancel()
-                fillDetailsJob = null
-                checkoutPhase = null
-                manualReserveNumber = null
-                manualReserveNonce = 0L
-                selectedReserveUser = null
-                myselfReadyForFill = false
-                pendingAutoFillUser = null
-                showChooseMyselfPrompt = false
-                onExitReserveFlow()
-            }
+            ReserveBackAction.WEBVIEW_GO_BACK -> { clearReserveUiState(); reserveStatusText = null; runCatching { webView.goBack() } }
+            ReserveBackAction.EXIT_TO_APP -> { clearReserveUiState(); onExitReserveFlow() }
         }
     }
 
@@ -311,140 +216,74 @@ fun LiveWebViewScreen(
             return@LaunchedEffect
         }
 
-        isReserveRunnerActive = true
-        showChooseMyselfPrompt = false
-        showNoUsersBanner = false
-        selectedReserveUser = null
-        myselfReadyForFill = false
-        pendingAutoFillUser = null
-        var buyerPromptAttempted = startingStage == VodafoneReserveScript.STAGE_AFTER_CARD_CLICKED
-        if (startingStage == VodafoneReserveScript.STAGE_AFTER_CARD_CLICKED) {
-            val users = loadReserveUsers?.invoke() ?: usersStore.loadUsers()
-            when {
-                users.size == 1 -> selectedReserveUser = users.first()
-                users.size > 1 && pickerDismissedForNonce != activeNonce -> pickerUsers = users
-            }
-            reserveStatusText = selectedReserveUser?.let {
-                "تم رصد الرقم المختار $numberToReserve لـ ${it.fullName} • جاري المتابعة…"
-            } ?: "تم رصد الرقم المختار $numberToReserve • جاري الضغط على «إختر هذا الخط»…"
-        }
-        val summary = try {
-            runReserveNumberLoop(
-                webView = webView,
-                numberToReserve = numberToReserve,
-                activeNonce = activeNonce,
-                isManual = isManual,
-                startingStage = startingStage,
+        executeLiveReserveRequest(
+            webView = webView,
+            isExternal = isExternal,
+            isManual = isManual,
+            activeNonce = activeNonce,
+            numberToReserve = numberToReserve,
+            startingStage = startingStage,
+            callbacks = ReserveEffectCallbacks(
+                loadUsers = { loadReserveUsers?.invoke() ?: usersStore.loadUsers() },
                 isWebViewAlive = { webViewAlive },
                 isPageTrusted = { currentPageTrusted },
                 getSelectedUser = { selectedReserveUser },
-                onCardClickedForBuyerPrompt = {
-                    // Open buyer picker in parallel once line existence is confirmed, so the user
-                    // only picks who buys the line with zero idle wait.
-                    if (!buyerPromptAttempted && selectedReserveUser == null && pickerUsers == null && pickerDismissedForNonce != activeNonce) {
-                        buyerPromptAttempted = true
-                        val users = loadReserveUsers?.invoke() ?: usersStore.loadUsers()
-                        when {
-                            users.size == 1 -> selectedReserveUser = users.first()
-                            users.size > 1 -> pickerUsers = users
+                isPickerOpen = { pickerUsers != null },
+                getPickerDismissedForNonce = { pickerDismissedForNonce },
+                onSelectSingleUser = { selectedReserveUser = it },
+                onShowPicker = { pickerUsers = it },
+                onStatusChange = { reserveStatusText = it },
+                onMyselfReady = { myselfReadyForFill = true },
+                onHideMyselfPrompt = { showChooseMyselfPrompt = false },
+                onShowMyselfPrompt = { showChooseMyselfPrompt = true },
+                onAutoFillUser = { pendingAutoFillUser = it },
+                onShowNoUsers = { showNoUsersBanner = true },
+                onHideNoUsers = { showNoUsersBanner = false },
+                onSetRunnerActive = { isReserveRunnerActive = it },
+                onResetStateForRun = {
+                    showChooseMyselfPrompt = false
+                    showNoUsersBanner = false
+                    selectedReserveUser = null
+                    myselfReadyForFill = false
+                    pendingAutoFillUser = null
+                },
+                onReserveAttemptFinished = { ext, nonce, lineNotFoundNoClick, statusMsg, showMyself, incClear ->
+                    if (ext) {
+                        lastHandledReserveNonce = nonce
+                    } else {
+                        lastHandledManualReserveNonce = nonce
+                        manualReserveNumber = null
+                        manualResumeStage = VodafoneReserveScript.STAGE_START
+                    }
+                    if (lineNotFoundNoClick) {
+                        if (!ext) {
+                            lastTriggeredManualDigits = null
+                        } else {
+                            lastProgrammaticReserveDigits = null
                         }
                     }
+                    if (statusMsg != null || showMyself) {
+                        if (showMyself) showChooseMyselfPrompt = true
+                        reserveStatusText = statusMsg
+                    }
+                    if (incClear) {
+                        reserveClearToken += 1
+                    }
                 },
-                onStatusChange = { reserveStatusText = it },
-                onMyselfConfirmed = {
-                    myselfReadyForFill = true
-                    showChooseMyselfPrompt = false
-                    resolveBuyerAfterMyselfSelected(
-                        alreadySelectedUser = selectedReserveUser,
-                        loadUsers = { loadReserveUsers?.invoke() ?: usersStore.loadUsers() },
-                        onAutoFillUser = { user, message ->
-                            reserveStatusText = message
-                            pendingAutoFillUser = user
-                        },
-                        onSelectSingleUser = { selectedReserveUser = it },
-                        onShowNoUsers = { message ->
-                            reserveStatusText = message
-                            showNoUsersBanner = true
-                        },
-                        onShowPicker = { users, message ->
-                            showNoUsersBanner = false
-                            pickerUsers = users
-                            reserveStatusText = message
-                        },
-                    )
-                },
-                onWaitingUserMyself = {
-                    reserveStatusText = null
-                    showChooseMyselfPrompt = true
-                },
-            )
-        } finally {
-            isReserveRunnerActive = false
-        }
-
-        if (isExternal) {
-            lastHandledReserveNonce = activeNonce
-        } else {
-            lastHandledManualReserveNonce = activeNonce
-            manualReserveNumber = null
-            manualResumeStage = VodafoneReserveScript.STAGE_START
-        }
-        if (summary.lineNotFoundAborted && !summary.cardEverClicked) {
-            if (isManual) {
-                lastTriggeredManualDigits = null
-            } else {
-                lastProgrammaticReserveDigits = null
-            }
-        }
-        if (!summary.finished && !summary.myselfConfirmed) {
-            reserveStatusText = when {
-                summary.whoDropdownOpened -> {
-                    showChooseMyselfPrompt = true
-                    null
-                }
-                summary.planEverClicked -> {
-                    showChooseMyselfPrompt = true
-                    "تم اختيار الباقة • اختر «لنفسي» ثم اضغط «إتمام العملية»"
-                }
-                summary.lineButtonClicked -> "تم اختيار $numberToReserve • اضغط «إختار باقة» عند ظهورها"
-                summary.cardEverClicked -> "تم اختيار الخط $numberToReserve • اضغط «إختر هذا الخط» أسفل الصفحة"
-                else -> null
-            }
-        }
-        if (!summary.myselfConfirmed) {
-            reserveClearToken += 1
-        }
-        if (isExternal) {
-            onReserveHandled()
-        }
+                onExternalHandled = onReserveHandled,
+            ),
+        )
     }
 
     LaunchedEffect(
-        webViewAlive,
-        currentPageTrusted,
-        isLoading,
-        isReserveRunnerActive,
-        hasPendingExternalReserve,
-        hasPendingManualReserve,
-        showChooseMyselfPrompt,
-        checkoutPhase != null,
-        pickerUsers != null,
-        fillDetailsJob != null,
+        webViewAlive, currentPageTrusted, isLoading, isReserveRunnerActive,
+        hasPendingExternalReserve, hasPendingManualReserve, showChooseMyselfPrompt,
+        checkoutPhase != null, pickerUsers != null, fillDetailsJob != null,
     ) {
-        if (!webViewAlive ||
-            !currentPageTrusted ||
-            isLoading ||
-            isReserveRunnerActive ||
-            hasPendingExternalReserve ||
-            hasPendingManualReserve ||
-            showChooseMyselfPrompt ||
-            checkoutPhase != null ||
-            pickerUsers != null ||
-            fillDetailsJob != null
-        ) {
-            return@LaunchedEffect
-        }
-
+        if (!webViewAlive || !currentPageTrusted || isLoading || isReserveRunnerActive ||
+            hasPendingExternalReserve || hasPendingManualReserve || showChooseMyselfPrompt ||
+            checkoutPhase != null || pickerUsers != null || fillDetailsJob != null
+        ) return@LaunchedEffect
         runManualReserveDetectorLoop(
             webView = webView,
             isWebViewAlive = { webViewAlive },
@@ -454,313 +293,103 @@ fun LiveWebViewScreen(
             getLastTriggeredSelectedDigits = { lastTriggeredSelectedDigits },
             getLastProgrammaticDigits = { lastProgrammaticReserveDigits },
             onClearSelectedDigits = { lastTriggeredSelectedDigits = null },
-            onClearManualAndProgrammaticDigits = {
-                lastTriggeredManualDigits = null
-                lastProgrammaticReserveDigits = null
-            },
+            onClearManualAndProgrammaticDigits = { lastTriggeredManualDigits = null; lastProgrammaticReserveDigits = null },
             onTriggerReserve = { digits, resumeStage, nonce ->
-                if (resumeStage == VodafoneReserveScript.STAGE_AFTER_CARD_CLICKED) {
-                    lastTriggeredSelectedDigits = digits
-                }
-                lastTriggeredManualDigits = digits
-                manualResumeStage = resumeStage
-                manualReserveNumber = digits
-                manualReserveNonce = nonce
+                if (resumeStage == VodafoneReserveScript.STAGE_AFTER_CARD_CLICKED) lastTriggeredSelectedDigits = digits
+                lastTriggeredManualDigits = digits; manualResumeStage = resumeStage
+                manualReserveNumber = digits; manualReserveNonce = nonce
             },
         )
     }
 
     fun startFillingUserDetails(user: ReserveUserProfile) {
         if (!webViewAlive || !currentPageTrusted) {
-            reserveStatusText = "تعذر إدخال البيانات لأن الصفحة غير جاهزة"
-            reserveClearToken += 1
-            return
+            reserveStatusText = "تعذر إدخال البيانات لأن الصفحة غير جاهزة"; reserveClearToken += 1; return
         }
         fillDetailsJob?.cancel()
         fillDetailsJob = scope.launch {
             runFillUserDetailsLoop(
-                webView = webView,
-                user = user,
-                isWebViewAlive = { webViewAlive },
-                isPageTrusted = { currentPageTrusted },
+                webView = webView, user = user,
+                isWebViewAlive = { webViewAlive }, isPageTrusted = { currentPageTrusted },
                 onStatusChange = { reserveStatusText = it },
                 onGoToPaymentClicked = {
                     checkoutPhase = VodafoneReserveScript.CHECKOUT_PHASE_CART_PROCEED
                     reserveStatusText = "تم الضغط على «الذهاب للدفع» • بانتظار زر «المتابعة إلى الدفع»…"
                 },
-                onIncompleteFinished = { message ->
-                    reserveStatusText = message
-                    reserveClearToken += 1
-                },
+                onIncompleteFinished = { message -> reserveStatusText = message; reserveClearToken += 1 },
             )
         }
     }
 
-    // Read-only detector: waits for the user to tap "لنفسي" manually, then resumes automatically.
     LaunchedEffect(showChooseMyselfPrompt, webViewAlive, currentPageTrusted, isLoading) {
-        if (!showChooseMyselfPrompt || !webViewAlive || !currentPageTrusted || isLoading) {
-            return@LaunchedEffect
-        }
+        if (!showChooseMyselfPrompt || !webViewAlive || !currentPageTrusted || isLoading) return@LaunchedEffect
         runMyselfSelectedDetectorLoop(
-            webView = webView,
-            isPromptShowing = { showChooseMyselfPrompt },
-            isWebViewAlive = { webViewAlive },
-            isPageTrusted = { currentPageTrusted },
-            isLoading = { isLoading },
+            webView = webView, isPromptShowing = { showChooseMyselfPrompt },
+            isWebViewAlive = { webViewAlive }, isPageTrusted = { currentPageTrusted }, isLoading = { isLoading },
             onMyselfSelected = {
-                showChooseMyselfPrompt = false
-                myselfReadyForFill = true
+                showChooseMyselfPrompt = false; myselfReadyForFill = true
                 resolveBuyerAfterMyselfSelected(
                     alreadySelectedUser = selectedReserveUser,
                     loadUsers = { loadReserveUsers?.invoke() ?: usersStore.loadUsers() },
-                    onAutoFillUser = { user, message ->
-                        reserveStatusText = message
-                        startFillingUserDetails(user)
-                    },
+                    onAutoFillUser = { user, msg -> reserveStatusText = msg; startFillingUserDetails(user) },
                     onSelectSingleUser = { selectedReserveUser = it },
-                    onShowNoUsers = { message ->
-                        reserveStatusText = message
-                        showNoUsersBanner = true
-                    },
-                    onShowPicker = { users, message ->
-                        showNoUsersBanner = false
-                        pickerUsers = users
-                        reserveStatusText = message
-                    },
+                    onShowNoUsers = { msg -> reserveStatusText = msg; showNoUsersBanner = true },
+                    onShowPicker = { users, msg -> showNoUsersBanner = false; pickerUsers = users; reserveStatusText = msg },
                 )
             },
         )
     }
 
-    // Post-payment checkout runner: clicks "المتابعة إلى الدفع" on cart page, then centers
-    // "إتمام عملية الشراء" on the final page without clicking it.
     LaunchedEffect(checkoutPhase, webViewAlive, currentPageTrusted) {
         val initialPhase = checkoutPhase ?: return@LaunchedEffect
         if (!webViewAlive || !currentPageTrusted) return@LaunchedEffect
         runCheckoutPhaseLoop(
-            webView = webView,
-            initialPhase = initialPhase,
-            isWebViewAlive = { webViewAlive },
-            isPageTrusted = { currentPageTrusted },
-            isLoading = { isLoading },
-            getCheckoutPhase = { checkoutPhase },
-            onPhaseChange = { checkoutPhase = it },
+            webView = webView, initialPhase = initialPhase,
+            isWebViewAlive = { webViewAlive }, isPageTrusted = { currentPageTrusted }, isLoading = { isLoading },
+            getCheckoutPhase = { checkoutPhase }, onPhaseChange = { checkoutPhase = it },
             onStatusChange = { reserveStatusText = it },
-            onTimeout = { message ->
-                reserveStatusText = message
-                reserveClearToken += 1
-            },
+            onTimeout = { message -> reserveStatusText = message; reserveClearToken += 1 },
         )
     }
 
     LaunchedEffect(pendingAutoFillUser) {
         val user = pendingAutoFillUser ?: return@LaunchedEffect
-        pendingAutoFillUser = null
-        startFillingUserDetails(user)
+        pendingAutoFillUser = null; startFillingUserDetails(user)
     }
 
     LaunchedEffect(reserveClearToken) {
-        if (reserveClearToken > 0) {
-            delay(3_500L)
-            reserveStatusText = null
-        }
+        if (reserveClearToken > 0) { delay(3_500L); reserveStatusText = null }
     }
 
-    fun runInspectAndHighlight(
-        activeSelector: String,
-        forceSyncReading: Boolean = false,
-        highlightElement: Boolean = true,
-    ) {
-        if (!webViewAlive || !currentPageTrusted) return
-        val js = VodafoneCounterScript.buildExtractCounterJs(activeSelector)
-        runCatching {
-            webView.evaluateJavascript(js) { rawResult ->
-                if (!webViewAlive || !currentPageTrusted) return@evaluateJavascript
-                val json = parseWebViewJsonObject(rawResult) ?: return@evaluateJavascript
-                try {
-                    val found = json.optBoolean("found", false)
-                    val text = json.optString("rawText", "")
-                    val selector = json.optString("selector", "")
-                    val source = json.optString("source", "DOM_BELOW_NUMBERS")
-                    if (found && text.isNotBlank()) {
-                        if (selector.isNotBlank()) {
-                            detectedSelector = selector
-                        }
-                        val count = CounterTextParser.parseTotalCount(
-                            rawText = text,
-                            allowStandaloneInteger = activeSelector.isNotBlank() ||
-                                source == "VODAFONE_FOOTER_COUNTER",
-                        )
-                        val validCount = count?.takeIf { it >= com.example.model.MonitorTarget.MIN_VALID_COUNT }
-                        val isFirstDetection = detectedCount == null && validCount != null
-                        if (validCount != null) {
-                            detectedCount = validCount
-                            val now = System.currentTimeMillis()
-                            val changedSinceSync = lastSyncedCount != validCount
-                            val syncThrottleElapsed = now - lastSyncAtMs >= 3_000L
-                            if (forceSyncReading || isFirstDetection || (changedSinceSync && syncThrottleElapsed)) {
-                                lastSyncedCount = validCount
-                                lastSyncAtMs = now
-                                onLiveReadingDetected(validCount, text, source)
-                            }
-                        }
-                        if (highlightElement && selector.isNotBlank() && webViewAlive) {
-                            webView.evaluateJavascript(
-                                VodafoneCounterScript.buildHighlightJs(selector),
-                                null,
-                            )
-                        }
-                    }
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                }
-            }
-        }
-    }
+    fun runInspectAndHighlight(activeSelector: String, forceSyncReading: Boolean = false, highlightElement: Boolean = true) =
+        inspectAndHighlightLiveCounter(
+            webView = webView, activeSelector = activeSelector, forceSyncReading = forceSyncReading, highlightElement = highlightElement,
+            isWebViewAlive = { webViewAlive }, isPageTrusted = { currentPageTrusted },
+            getDetectedCount = { detectedCount }, getLastSyncedCount = { lastSyncedCount }, getLastSyncAtMs = { lastSyncAtMs },
+            onSelectorDetected = { detectedSelector = it }, onCountDetected = { detectedCount = it },
+            onSynced = { count, now -> lastSyncedCount = count; lastSyncAtMs = now },
+            onLiveReadingDetected = onLiveReadingDetected,
+        )
 
     DisposableEffect(webView, targetUrl) {
-        webViewAlive = true
-        currentPageTrusted = false
-        containerLayout.removeAllViews()
-        containerLayout.addView(webView)
-
-        var pollJob: Job? = null
-        val pageHost = expectedHost
-        webView.onResume()
-        webView.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                loadProgress = newProgress.coerceIn(0, 100)
-            }
-        }
-        webView.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(
-                view: WebView?,
-                request: WebResourceRequest?,
-            ): Boolean {
-                val uri = request?.url ?: return true
-                val scheme = uri.scheme?.lowercase()
-                if (scheme == "http") {
-                    if (request.isForMainFrame) {
-                        val upgraded = uri.buildUpon().scheme("https").build().toString()
-                        view?.loadUrl(upgraded)
-                    }
-                    return true
-                }
-                if (scheme != "https") return true
-                return false
-            }
-
-            override fun shouldInterceptRequest(
-                view: WebView?,
-                request: WebResourceRequest?,
-            ): WebResourceResponse? {
-                val activeHost = runCatching { Uri.parse(view?.url).host?.lowercase() }.getOrNull()
-                    ?: pageHost
-                if (request?.isForMainFrame == false &&
-                    WebResourceBlocker.isTrackerOrFont(request.url, activeHost)
-                ) {
-                    return WebResourceBlocker.emptyResponse()
-                }
-                return super.shouldInterceptRequest(view, request)
-            }
-
-            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                if (!webViewAlive) return
-                mainFrameError = null
-                currentPageTrusted = isTrustedTargetPageUrl(url)
-                view?.setBackgroundColor(currentThemeSpec.backgroundArgb)
-                runCatching {
-                    view?.evaluateJavascript(WebViewThemeScript.buildApplyThemeJs(currentThemeSpec), null)
-                }
-            }
-
-            override fun onPageCommitVisible(view: WebView?, url: String?) {
-                if (!webViewAlive) return
-                runCatching {
-                    view?.evaluateJavascript(WebViewThemeScript.buildApplyThemeJs(currentThemeSpec), null)
-                }
-            }
-
-            override fun onPageFinished(view: WebView?, url: String?) {
-                if (!webViewAlive) return
-                isLoading = false
-                loadProgress = 100
-                runCatching {
-                    view?.evaluateJavascript(WebViewThemeScript.buildApplyThemeJs(currentThemeSpec), null)
-                }
-                val trusted = isTrustedTargetPageUrl(url)
-                currentPageTrusted = trusted
-                if (!trusted) {
-                    pollJob?.cancel()
-                    return
-                }
-                pollJob?.cancel()
-                pollJob = scope.launch {
-                    var ticks = 0
-                    while (webViewAlive && currentPageTrusted) {
-                        delay(500L)
-                        ticks += 1
-                        if (!webViewAlive || !currentPageTrusted || isLoading) continue
-                        val shouldPoll = detectedCount == null
-                        if (!shouldPoll && ticks >= 5) break
-                        if (shouldPoll || ticks < 5) {
-                            val selectorToWatch = counterSelector.ifBlank { detectedSelector }
-                            runInspectAndHighlight(
-                                activeSelector = selectorToWatch,
-                                forceSyncReading = false,
-                                highlightElement = ticks == 1 || detectedCount == null,
-                            )
-                        }
-                    }
-                }
-            }
-
-            override fun onReceivedError(
-                view: WebView?,
-                request: WebResourceRequest?,
-                error: WebResourceError?,
-            ) {
-                if (!webViewAlive || request?.isForMainFrame != true) return
-                isLoading = false
-                val desc = error?.description?.toString()?.takeIf { it.isNotBlank() }
-                mainFrameError = desc ?: "تعذر تحميل الصفحة"
-            }
-
-            override fun onRenderProcessGone(
-                view: WebView?,
-                detail: RenderProcessGoneDetail?,
-            ): Boolean {
-                val wasAlive = webViewAlive
-                webViewAlive = false
-                currentPageTrusted = false
-                pollJob?.cancel()
-                pollJob = null
-                fillDetailsJob?.cancel()
-                fillDetailsJob = null
-                isLoading = false
-                containerLayout.removeAllViews()
-                view?.disposeSafely()
-                if (!wasAlive) return true
-                if (webViewGeneration < 3) {
-                    webViewGeneration += 1
-                } else {
-                    mainFrameError = "توقف محرك الصفحة، يرجى إعادة المحاولة."
-                }
-                return true
-            }
-        }
-        webView.loadUrl(targetUrl)
-
-        onDispose {
-            webViewAlive = false
-            currentPageTrusted = false
-            pollJob?.cancel()
-            pollJob = null
-            fillDetailsJob?.cancel()
-            fillDetailsJob = null
-            containerLayout.removeAllViews()
-            webView.disposeSafely()
-        }
+        webViewAlive = true; currentPageTrusted = false
+        containerLayout.removeAllViews(); containerLayout.addView(webView)
+        val cleanup = attachLiveWebViewClients(
+            webView = webView, containerLayout = containerLayout, targetUrl = targetUrl, pageHost = expectedHost, scope = scope,
+            getThemeSpec = { currentThemeSpec },
+            isWebViewAlive = { webViewAlive }, onSetWebViewAlive = { webViewAlive = it },
+            isPageTrusted = { currentPageTrusted }, onSetPageTrusted = { currentPageTrusted = it },
+            isLoading = { isLoading }, onSetLoading = { isLoading = it },
+            onSetProgress = { loadProgress = it }, onSetMainFrameError = { mainFrameError = it },
+            getDetectedCount = { detectedCount }, getSelectorToWatch = { counterSelector.ifBlank { detectedSelector } },
+            onCancelFillDetailsJob = { fillDetailsJob?.cancel(); fillDetailsJob = null },
+            onRenderProcessGoneWhileAlive = {
+                if (webViewGeneration < 3) webViewGeneration += 1
+                else mainFrameError = "توقف محرك الصفحة، يرجى إعادة المحاولة."
+            },
+            onInspectAndHighlight = { sel, forceSync, highlight -> runInspectAndHighlight(sel, forceSync, highlight) },
+        )
+        onDispose(cleanup)
     }
 
     Box(
@@ -775,86 +404,56 @@ fun LiveWebViewScreen(
                 .background(colorScheme.background),
         )
 
-        if (isLoading) {
-            LinearProgressIndicator(
-                progress = { if (loadProgress in 1..99) loadProgress / 100f else 0.2f },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding(),
-            )
-        }
-
-        if (showChooseMyselfPrompt) {
-            ChooseMyselfPromptCard(
-                onDismiss = { showChooseMyselfPrompt = false },
-                onContinueNow = {
-                    val users = loadReserveUsers?.invoke() ?: usersStore.loadUsers()
-                    showChooseMyselfPrompt = false
-                    when {
-                        users.isEmpty() -> {
-                            reserveStatusText = null
-                            showNoUsersBanner = true
-                        }
-                        users.size == 1 -> {
-                            showNoUsersBanner = false
-                            startFillingUserDetails(users.first())
-                        }
-                        else -> {
-                            showNoUsersBanner = false
-                            pickerUsers = users
-                        }
+        LiveWebViewOverlays(
+            isLoading = isLoading,
+            loadProgress = loadProgress,
+            showChooseMyselfPrompt = showChooseMyselfPrompt,
+            showNoUsersBanner = showNoUsersBanner,
+            reserveStatusText = reserveStatusText,
+            pickerUsers = pickerUsers,
+            mainFrameError = mainFrameError,
+            onDismissMyselfPrompt = { showChooseMyselfPrompt = false },
+            onContinueMyselfPrompt = {
+                val users = loadReserveUsers?.invoke() ?: usersStore.loadUsers()
+                showChooseMyselfPrompt = false
+                when {
+                    users.isEmpty() -> {
+                        reserveStatusText = null
+                        showNoUsersBanner = true
                     }
-                },
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
-        } else if (showNoUsersBanner) {
-            NoUsersSavedBanner(
-                onDismiss = { showNoUsersBanner = false },
-                onAddUser = {
-                    showNoUsersBanner = false
-                    onOpenUsersSettings()
-                },
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
-        } else {
-            reserveStatusText?.let { statusMsg ->
-                ReserveStatusBadge(
-                    statusMessage = statusMsg,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-            }
-        }
-
-        pickerUsers?.let { candidates ->
-            ReserveUserPickerDialog(
-                candidates = candidates,
-                onSelectUser = { user ->
-                    pickerUsers = null
-                    selectedReserveUser = user
-                    if (myselfReadyForFill || (!isReserveRunnerActive && !showChooseMyselfPrompt)) {
-                        startFillingUserDetails(user)
-                    } else {
-                        reserveStatusText = "سيتم إدخال بيانات ${user.fullName} فور اختيار «لنفسي»…"
+                    users.size == 1 -> {
+                        showNoUsersBanner = false
+                        startFillingUserDetails(users.first())
                     }
-                },
-                onDismiss = {
-                    pickerDismissedForNonce = if (reserveRequestNonce > 0L) reserveRequestNonce else manualReserveNonce
-                    pickerUsers = null
-                },
-            )
-        }
-
-        mainFrameError?.let { errorMsg ->
-            LiveWebViewErrorCard(
-                errorMessage = errorMsg,
-                onReload = {
-                    mainFrameError = null
-                    isLoading = true
-                    if (webViewAlive) webView.loadUrl(targetUrl) else webViewGeneration += 1
-                },
-                modifier = Modifier.align(Alignment.Center),
-            )
-        }
+                    else -> {
+                        showNoUsersBanner = false
+                        pickerUsers = users
+                    }
+                }
+            },
+            onDismissNoUsers = { showNoUsersBanner = false },
+            onAddUser = {
+                showNoUsersBanner = false
+                onOpenUsersSettings()
+            },
+            onSelectUser = { user ->
+                pickerUsers = null
+                selectedReserveUser = user
+                if (myselfReadyForFill || (!isReserveRunnerActive && !showChooseMyselfPrompt)) {
+                    startFillingUserDetails(user)
+                } else {
+                    reserveStatusText = "سيتم إدخال بيانات ${user.fullName} فور اختيار «لنفسي»…"
+                }
+            },
+            onDismissPicker = {
+                pickerDismissedForNonce = if (reserveRequestNonce > 0L) reserveRequestNonce else manualReserveNonce
+                pickerUsers = null
+            },
+            onReloadError = {
+                mainFrameError = null
+                isLoading = true
+                if (webViewAlive) webView.loadUrl(targetUrl) else webViewGeneration += 1
+            },
+        )
     }
 }

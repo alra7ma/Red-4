@@ -1,19 +1,12 @@
 package com.example.service
 
-import android.app.AlarmManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.wifi.WifiManager
-import android.os.Build
 import android.os.IBinder
-import android.os.PowerManager
-import android.os.SystemClock
 import com.example.RedCounterApp
 import com.example.data.MonitorRepository
 import com.example.model.CounterProfile
@@ -41,24 +34,14 @@ class RedMonitorService : Service() {
         const val ACTION_CHECK_NOW = "com.example.action.CHECK_NOW"
         const val ACTION_SYNC_NOTIFICATION = "com.example.action.SYNC_NOTIFICATION"
         const val EXTRA_COUNTER_KEY = "extra_counter_key"
-        private const val EXTRA_USE_FOREGROUND = "extra_use_foreground"
-        private const val WATCHDOG_REQUEST_CODE = 404
-        private const val CYCLE_LOCK_TIMEOUT_MS = 2_040_000L
+        private const val EXTRA_USE_FOREGROUND = RedMonitorServiceControls.EXTRA_USE_FOREGROUND
+        private const val CYCLE_LOCK_TIMEOUT_MS = RedMonitorServiceControls.CYCLE_LOCK_TIMEOUT_MS
 
         @Volatile
         private var intentionalStopRequested: Boolean = false
 
-        fun hasActiveNetwork(context: Context): Boolean {
-            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-                ?: return true
-            val network = cm.activeNetwork ?: return false
-            val caps = cm.getNetworkCapabilities(network) ?: return false
-            val hasTransport = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-            return hasTransport && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        }
+        fun hasActiveNetwork(context: Context): Boolean =
+            RedMonitorServiceControls.hasActiveNetwork(context)
 
         fun start(
             context: Context,
@@ -66,55 +49,19 @@ class RedMonitorService : Service() {
             counterKey: String? = null,
         ): Boolean {
             intentionalStopRequested = false
-            val useForeground = showPersistentNotification && counterKey != MonitorTarget.KEY_FLEX
-            val intent = Intent(context, RedMonitorService::class.java).apply {
-                action = ACTION_START
-                putExtra(EXTRA_USE_FOREGROUND, useForeground)
-                if (!counterKey.isNullOrBlank()) {
-                    putExtra(EXTRA_COUNTER_KEY, counterKey)
-                }
-            }
-            return runCatching {
-                if (useForeground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
-                } else {
-                    context.startService(intent)
-                }
-                true
-            }.getOrDefault(false)
+            return RedMonitorServiceControls.start(context, showPersistentNotification, counterKey)
         }
 
         fun syncNotificationMode(context: Context, showPersistentNotification: Boolean): Boolean {
             intentionalStopRequested = false
-            val intent = Intent(context, RedMonitorService::class.java).apply {
-                action = ACTION_SYNC_NOTIFICATION
-                putExtra(EXTRA_USE_FOREGROUND, showPersistentNotification)
-            }
-            return runCatching {
-                if (showPersistentNotification && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
-                } else {
-                    context.startService(intent)
-                }
-                true
-            }.getOrDefault(false)
+            return RedMonitorServiceControls.syncNotificationMode(context, showPersistentNotification)
         }
 
         fun stopCounter(
             context: Context,
             counterKey: String,
             showPersistentNotification: Boolean = true,
-        ): Boolean {
-            val intent = Intent(context, RedMonitorService::class.java).apply {
-                action = ACTION_STOP_COUNTER
-                putExtra(EXTRA_COUNTER_KEY, counterKey)
-                putExtra(EXTRA_USE_FOREGROUND, showPersistentNotification)
-            }
-            return runCatching {
-                context.startService(intent)
-                true
-            }.getOrDefault(false)
-        }
+        ): Boolean = RedMonitorServiceControls.stopCounter(context, counterKey, showPersistentNotification)
 
         fun stop(context: Context) {
             intentionalStopRequested = true
@@ -130,65 +77,14 @@ class RedMonitorService : Service() {
             counterKey: String? = null,
         ): Boolean {
             intentionalStopRequested = false
-            val useForeground = showPersistentNotification && counterKey != MonitorTarget.KEY_FLEX
-            val intent = Intent(context, RedMonitorService::class.java).apply {
-                action = ACTION_CHECK_NOW
-                putExtra(EXTRA_USE_FOREGROUND, useForeground)
-                if (!counterKey.isNullOrBlank()) {
-                    putExtra(EXTRA_COUNTER_KEY, counterKey)
-                }
-            }
-            return runCatching {
-                if (useForeground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
-                } else {
-                    context.startService(intent)
-                }
-                true
-            }.getOrDefault(false)
+            return RedMonitorServiceControls.triggerImmediateCheck(context, showPersistentNotification, counterKey)
         }
 
-        fun scheduleWatchdog(context: Context, delayMs: Long) {
-            runCatching {
-                val appContext = context.applicationContext
-                val restartIntent = Intent(appContext, ServiceWatchdogReceiver::class.java)
-                val pendingIntent = PendingIntent.getBroadcast(
-                    appContext,
-                    WATCHDOG_REQUEST_CODE,
-                    restartIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
-                val alarmManager =
-                    appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-                val triggerAt = SystemClock.elapsedRealtime() + delayMs.coerceAtLeast(1_500L)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    alarmManager.setAndAllowWhileIdle(
-                        AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                        triggerAt,
-                        pendingIntent,
-                    )
-                } else {
-                    alarmManager.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pendingIntent)
-                }
-            }
-        }
+        fun scheduleWatchdog(context: Context, delayMs: Long) =
+            RedMonitorServiceControls.scheduleWatchdog(context, delayMs)
 
-        fun cancelWatchdog(context: Context) {
-            runCatching {
-                val appContext = context.applicationContext
-                val restartIntent = Intent(appContext, ServiceWatchdogReceiver::class.java)
-                val pendingIntent = PendingIntent.getBroadcast(
-                    appContext,
-                    WATCHDOG_REQUEST_CODE,
-                    restartIntent,
-                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
-                ) ?: return
-                val alarmManager =
-                    appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-                alarmManager.cancel(pendingIntent)
-                pendingIntent.cancel()
-            }
-        }
+        fun cancelWatchdog(context: Context) =
+            RedMonitorServiceControls.cancelWatchdog(context)
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -208,8 +104,7 @@ class RedMonitorService : Service() {
 
     private val networkAvailableFlow = MutableStateFlow(true)
 
-    private var wakeLock: PowerManager.WakeLock? = null
-    private var wifiLock: WifiManager.WifiLock? = null
+    private lateinit var wakeLocks: RedMonitorWakeLocks
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     private lateinit var repository: MonitorRepository
@@ -218,6 +113,7 @@ class RedMonitorService : Service() {
     override fun onCreate() {
         super.onCreate()
         val app = application as RedCounterApp
+        wakeLocks = RedMonitorWakeLocks(this)
         repository = app.container.repository
         notificationHelper = app.container.notificationHelper
         notificationHelper.createChannels()
@@ -440,68 +336,15 @@ class RedMonitorService : Service() {
         }
     }
 
-    private fun acquireLocks(timeoutMs: Long = CYCLE_LOCK_TIMEOUT_MS) {
-        runCatching {
-            if (wakeLock == null) {
-                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-                wakeLock = pm.newWakeLock(
-                    PowerManager.PARTIAL_WAKE_LOCK,
-                    "RedCounter::MonitorWakeLock",
-                ).apply { setReferenceCounted(false) }
-            }
-            wakeLock?.acquire(timeoutMs)
-        }
-        runCatching {
-            if (wifiLock == null) {
-                val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-                } else {
-                    @Suppress("DEPRECATION")
-                    WifiManager.WIFI_MODE_FULL_HIGH_PERF
-                }
-                wifiLock = wm.createWifiLock(mode, "RedCounter::MonitorWifiLock")
-                    .apply { setReferenceCounted(false) }
-            }
-            if (wifiLock?.isHeld == false) {
-                wifiLock?.acquire()
-            }
-        }
-    }
+    private fun acquireLocks(timeoutMs: Long = CYCLE_LOCK_TIMEOUT_MS) = wakeLocks.acquire(timeoutMs)
 
-    private fun releaseLocks() {
-        runCatching {
-            if (wakeLock?.isHeld == true) wakeLock?.release()
-        }
-        runCatching {
-            if (wifiLock?.isHeld == true) wifiLock?.release()
-        }
-    }
+    private fun releaseLocks() = wakeLocks.release()
 
     private fun ensureForegroundPlaceholder(
         isPausedNoInternet: Boolean = false,
         preferredCounterKey: String? = null,
     ) {
-        val targetId = NotificationHelper.statusNotificationIdFor(MonitorTarget.KEY_RED)
-        val notification = notificationHelper.buildCounterStatusNotification(
-            counter = null,
-            globalIntervalSeconds = 60,
-            isPausedNoInternet = isPausedNoInternet,
-        )
-        startForegroundCompat(targetId, notification)
-        currentForegroundNotifId = targetId
-    }
-
-    private fun startForegroundCompat(notifId: Int, notification: android.app.Notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                notifId,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-            )
-        } else {
-            startForeground(notifId, notification)
-        }
+        currentForegroundNotifId = ensureRedForegroundPlaceholder(notificationHelper, isPausedNoInternet)
     }
 
     private fun syncNotificationsAndForeground(
@@ -510,34 +353,14 @@ class RedMonitorService : Service() {
         globalIntervalSeconds: Int,
         pausedNoInternet: Boolean,
     ) {
-        val monitored = counters.filter { it.isMonitoringEnabled }
-        if (monitored.isEmpty()) {
-            currentForegroundNotifId = 0
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            notificationHelper.cancelServiceStatusNotification()
-            return
-        }
-        val redMonitored = monitored.filter { it.key == MonitorTarget.KEY_RED }
-        if (showPersistent && keepRunning && redMonitored.isNotEmpty()) {
-            val preferredFg = redMonitored.first()
-            val fgId = NotificationHelper.statusNotificationIdFor(MonitorTarget.KEY_RED)
-            val fgNotif = notificationHelper.buildCounterStatusNotification(
-                counter = preferredFg,
-                globalIntervalSeconds = globalIntervalSeconds,
-                isPausedNoInternet = pausedNoInternet,
-            )
-            startForegroundCompat(fgId, fgNotif)
-            currentForegroundNotifId = fgId
-            notificationHelper.updatePerCounterStatusNotifications(
-                counters = redMonitored,
-                globalIntervalSeconds = globalIntervalSeconds,
-                isPausedNoInternet = pausedNoInternet,
-            )
-        } else {
-            currentForegroundNotifId = 0
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            notificationHelper.cancelServiceStatusNotification()
-        }
+        currentForegroundNotifId = syncRedNotificationsAndForeground(
+            notificationHelper = notificationHelper,
+            keepRunning = keepRunning,
+            showPersistent = showPersistent,
+            counters = counters,
+            globalIntervalSeconds = globalIntervalSeconds,
+            pausedNoInternet = pausedNoInternet,
+        )
     }
 
     private fun startMonitoringLoop() {

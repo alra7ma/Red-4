@@ -15,10 +15,7 @@ import com.example.model.MonitorPreferences
 import com.example.model.MonitorTarget
 import com.example.service.FloatingCounterOverlayService
 import com.example.service.RedMonitorService
-import com.example.util.BackupImportMode
 import com.example.util.BackupImportSelection
-import com.example.util.BackupSummary
-import com.example.util.LocalBackupPayload
 import com.example.util.QuietHoursHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,29 +24,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-
-data class PendingBackupPreview(
-    val payload: LocalBackupPayload,
-    val summary: BackupSummary,
-    val hasExistingData: Boolean,
-)
-
-data class PendingBatchBackupItem(
-    val fileName: String,
-    val payload: LocalBackupPayload,
-    val summary: BackupSummary,
-)
-
-data class PendingBatchBackupPreview(
-    val items: List<PendingBatchBackupItem>,
-    val invalidFileNames: List<String>,
-    val uniqueSnapshotsCount: Int,
-    val uniqueVipVaultCount: Int,
-    val uniqueVipRunsCount: Int,
-    val uniqueReserveUsersCount: Int = 0,
-    val hasReserveUsersPin: Boolean = false,
-    val hasExistingData: Boolean,
-)
 
 data class MonitorUiState(
     val prefs: MonitorPreferences = MonitorPreferences(),
@@ -332,65 +306,11 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         viewModelScope.launch {
-            val validItems = ArrayList<PendingBatchBackupItem>()
-            val invalidNames = ArrayList<String>()
-            files.forEachIndexed { index, (fileName, jsonText) ->
-                val cleanName = fileName.ifBlank { "ملف ${index + 1}" }
-                val payload = repository.parseBackupPreview(jsonText)
-                if (payload == null) {
-                    invalidNames += cleanName
-                } else {
-                    validItems += PendingBatchBackupItem(
-                        fileName = cleanName,
-                        payload = payload,
-                        summary = payload.summarize(),
-                    )
-                }
+            when (val outcome = parseBatchBackupImportFiles(repository, files)) {
+                ParsedBatchImportOutcome.NoValidFiles -> onNoValidFiles?.invoke()
+                is ParsedBatchImportOutcome.Single -> _pendingBackupPreview.value = outcome.preview
+                is ParsedBatchImportOutcome.Batch -> _pendingBatchBackupPreview.value = outcome.preview
             }
-            if (validItems.isEmpty()) {
-                onNoValidFiles?.invoke()
-                return@launch
-            }
-            val hasExisting = repository.hasExistingUserData()
-            if (validItems.size == 1 && invalidNames.isEmpty()) {
-                val single = validItems.first()
-                _pendingBackupPreview.value = PendingBackupPreview(
-                    payload = single.payload,
-                    summary = single.summary,
-                    hasExistingData = hasExisting,
-                )
-                return@launch
-            }
-            val sortedItems = validItems.sortedBy { item ->
-                item.payload.exportedAtMs.takeIf { it > 0L }
-                    ?: item.payload.snapshots.maxOfOrNull { it.timestampMs }
-                    ?: 0L
-            }
-            val uniqueSnapshotKeys = HashSet<String>()
-            val uniqueVipNumbers = HashSet<String>()
-            val uniqueRunIds = HashSet<String>()
-            sortedItems.forEach { item ->
-                val p = item.payload
-                p.snapshots.forEach { s ->
-                    uniqueSnapshotKeys += "${s.counterKey}|${s.timestampMs}|${s.currentCount}|${s.direction.name}"
-                }
-                p.vipVaultEntries?.forEach { v -> uniqueVipNumbers += v.number }
-                p.vipArchivedRuns?.forEach { r -> uniqueRunIds += r.id }
-            }
-            val combinedReserveUsers = com.example.util.ReserveUsersStore.combineBatchUsers(
-                sortedItems.map { it.payload.reserveUsers.orEmpty() },
-            )
-            val hasReserveUsersPin = sortedItems.any { it.payload.reserveUsersPin != null }
-            _pendingBatchBackupPreview.value = PendingBatchBackupPreview(
-                items = sortedItems,
-                invalidFileNames = invalidNames,
-                uniqueSnapshotsCount = uniqueSnapshotKeys.size,
-                uniqueVipVaultCount = uniqueVipNumbers.size,
-                uniqueVipRunsCount = uniqueRunIds.size,
-                uniqueReserveUsersCount = combinedReserveUsers.size,
-                hasReserveUsersPin = hasReserveUsersPin,
-                hasExistingData = hasExisting,
-            )
         }
     }
 
@@ -421,107 +341,35 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         viewModelScope.launch {
-            val validPayloads = ArrayList<com.example.util.LocalBackupPayload>()
-            var invalidCount = 0
-            files.forEach { (_, jsonText) ->
-                val payload = repository.parseBackupPreview(jsonText)
-                if (payload == null) {
-                    invalidCount++
-                } else {
-                    validPayloads += payload
-                }
+            val (importedCount, invalidCount, uniqueSnapshots) =
+                mergeBatchBackupFilesDirectly(repository, files, replaceExisting)
+            if (importedCount > 0) {
+                syncPostBackupImportServices()
             }
-            if (validPayloads.isEmpty()) {
-                onComplete(0, invalidCount, 0)
-                return@launch
-            }
-            val sortedPayloads = validPayloads.sortedBy { payload ->
-                payload.exportedAtMs.takeIf { it > 0L }
-                    ?: payload.snapshots.maxOfOrNull { it.timestampMs }
-                    ?: 0L
-            }
-            val uniqueSnapshotKeys = HashSet<String>()
-            sortedPayloads.forEach { p ->
-                p.snapshots.forEach { s ->
-                    uniqueSnapshotKeys += "${s.counterKey}|${s.timestampMs}|${s.currentCount}|${s.direction.name}"
-                }
-            }
-            repository.importMultipleBackupPayloads(
-                payloads = sortedPayloads,
-                selection = BackupImportSelection(
-                    includeSettings = true,
-                    includeSnapshotsAndStats = true,
-                    includeVipData = true,
-                    includeReserveUsers = true,
-                    mode = if (replaceExisting) BackupImportMode.REPLACE else BackupImportMode.MERGE,
-                ),
-            )
-            syncPostBackupImportServices()
-            onComplete(sortedPayloads.size, invalidCount, uniqueSnapshotKeys.size)
+            onComplete(importedCount, invalidCount, uniqueSnapshots)
         }
     }
 
-    private suspend fun syncPostBackupImportServices() {
-        val prefs = repository.preferencesFlow.first()
-        QuietHoursHelper.syncMorningAlarm(
-            context = app,
-            enabled = prefs.quietHoursEnabled && prefs.morningSummaryEnabled,
-            targetMinutes = prefs.quietEndMinutes,
-        )
-        if (prefs.floatingOverlayEnabled && FloatingCounterOverlayService.canDrawOverlays(app)) {
-            FloatingCounterOverlayService.startIfPermitted(app)
-        } else if (!prefs.floatingOverlayEnabled) {
-            FloatingCounterOverlayService.stop(app)
-        }
-        if (prefs.anyMonitoringEnabled) {
-            val hasRedMonitored = repository.getCountersSnapshot().any {
-                it.isMonitoringEnabled && it.key == com.example.model.MonitorTarget.KEY_RED
-            }
-            val usePersistent = prefs.showPersistentNotification && hasRedMonitored
-            if (!repository.runtimeState.value.isServiceRunning) {
-                RedMonitorService.start(app, usePersistent)
-            } else {
-                RedMonitorService.syncNotificationMode(app, usePersistent)
-            }
-        } else if (repository.runtimeState.value.isServiceRunning) {
-            repository.setServiceRunning(false)
-            RedMonitorService.cancelWatchdog(app)
-            RedMonitorService.stop(app)
-            app.container.notificationHelper.cancelServiceStatusNotification()
-        }
-    }
+    private suspend fun syncPostBackupImportServices() =
+        syncServicesAfterBackupImport(app, repository, app.container.notificationHelper)
 
-    fun setFlashDropAlertEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            repository.setFlashDropAlertEnabled(enabled)
-        }
-    }
+    fun setFlashDropAlertEnabled(enabled: Boolean) { viewModelScope.launch { repository.setFlashDropAlertEnabled(enabled) } }
 
     fun setQuietHoursEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.setQuietHoursEnabled(enabled)
             val prefs = repository.preferencesFlow.first()
-            QuietHoursHelper.syncMorningAlarm(
-                context = app,
-                enabled = enabled && prefs.morningSummaryEnabled,
-                targetMinutes = prefs.quietEndMinutes,
-            )
+            QuietHoursHelper.syncMorningAlarm(app, enabled && prefs.morningSummaryEnabled, prefs.quietEndMinutes)
         }
     }
 
-    fun setQuietStartMinutes(minutes: Int) {
-        viewModelScope.launch { repository.setQuietStartMinutes(minutes) }
-    }
+    fun setQuietStartMinutes(minutes: Int) { viewModelScope.launch { repository.setQuietStartMinutes(minutes) } }
 
     fun setQuietEndMinutes(minutes: Int) {
         viewModelScope.launch {
             repository.setQuietEndMinutes(minutes)
             val prefs = repository.preferencesFlow.first()
-            QuietHoursHelper.syncMorningAlarm(
-                context = app,
-                enabled = prefs.quietHoursEnabled && prefs.morningSummaryEnabled,
-                targetMinutes = minutes,
-            )
+            QuietHoursHelper.syncMorningAlarm(app, prefs.quietHoursEnabled && prefs.morningSummaryEnabled, minutes)
         }
     }
 
@@ -529,110 +377,36 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             repository.setMorningSummaryEnabled(enabled)
             val prefs = repository.preferencesFlow.first()
-            QuietHoursHelper.syncMorningAlarm(
-                context = app,
-                enabled = prefs.quietHoursEnabled && enabled,
-                targetMinutes = prefs.quietEndMinutes,
-            )
+            QuietHoursHelper.syncMorningAlarm(app, prefs.quietHoursEnabled && enabled, prefs.quietEndMinutes)
         }
     }
 
-    fun testMorningSummaryNotification() {
-        viewModelScope.launch {
-            repository.dispatchMorningSummaryIfDue(force = true)
-        }
-    }
-
-    fun setVibrationEnabled(enabled: Boolean) {
-        viewModelScope.launch { repository.setVibrationEnabled(enabled) }
-    }
-
-    fun setAlertTone(uri: String, title: String) {
-        viewModelScope.launch {
-            repository.setAlertTone(uri, title)
-        }
-    }
-
-    fun setCounterAlertTone(counterKey: String, uri: String, title: String) {
-        viewModelScope.launch {
-            repository.setCounterAlertTone(counterKey, uri, title)
-        }
-    }
-
-    fun setThemeMode(mode: AppThemeMode) {
-        viewModelScope.launch { repository.setThemeMode(mode) }
-    }
-
-    fun setThemePalette(palette: AppThemePalette) {
-        viewModelScope.launch {
-            repository.setThemePalette(palette)
-        }
-    }
-
-    fun setAutoVipSnapshotOnDropEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            repository.setAutoVipSnapshotOnDropEnabled(enabled)
-        }
-    }
+    fun testMorningSummaryNotification() { viewModelScope.launch { repository.dispatchMorningSummaryIfDue(force = true) } }
+    fun setVibrationEnabled(enabled: Boolean) { viewModelScope.launch { repository.setVibrationEnabled(enabled) } }
+    fun setAlertTone(uri: String, title: String) { viewModelScope.launch { repository.setAlertTone(uri, title) } }
+    fun setCounterAlertTone(counterKey: String, uri: String, title: String) { viewModelScope.launch { repository.setCounterAlertTone(counterKey, uri, title) } }
+    fun setThemeMode(mode: AppThemeMode) { viewModelScope.launch { repository.setThemeMode(mode) } }
+    fun setThemePalette(palette: AppThemePalette) { viewModelScope.launch { repository.setThemePalette(palette) } }
+    fun setAutoVipSnapshotOnDropEnabled(enabled: Boolean) { viewModelScope.launch { repository.setAutoVipSnapshotOnDropEnabled(enabled) } }
 
     fun setShowPersistentNotification(enabled: Boolean) {
         viewModelScope.launch {
             repository.setShowPersistentNotification(enabled)
-            val hasRedMonitored = repository.getCountersSnapshot().any {
-                it.isMonitoringEnabled && it.key == com.example.model.MonitorTarget.KEY_RED
-            }
+            val hasRedMonitored = repository.getCountersSnapshot().any { it.isMonitoringEnabled && it.key == MonitorTarget.KEY_RED }
             val usePersistent = enabled && hasRedMonitored
-            if (!usePersistent) {
-                app.container.notificationHelper.cancelServiceStatusNotification()
-            }
+            if (!usePersistent) app.container.notificationHelper.cancelServiceStatusNotification()
             val state = uiState.value
-            if (state.prefs.anyMonitoringEnabled || state.runtime.isServiceRunning) {
-                RedMonitorService.syncNotificationMode(app, usePersistent)
-            }
+            if (state.prefs.anyMonitoringEnabled || state.runtime.isServiceRunning) RedMonitorService.syncNotificationMode(app, usePersistent)
         }
     }
 
-    fun triggerTestAlert(counterKey: String? = null) {
-        viewModelScope.launch {
-            repository.triggerTestIncreaseAlert(counterKey)
-        }
-    }
-
-    fun clearHistoryByCounterKey(counterKey: String, counterLabel: String? = null) {
-        viewModelScope.launch {
-            repository.clearHistoryByCounterKey(counterKey)
-        }
-    }
-
-    fun deleteUnchangedSnapshots(counterKey: String, counterLabel: String? = null) {
-        viewModelScope.launch {
-            repository.deleteUnchangedSnapshotsByCounterKey(counterKey)
-        }
-    }
-
-    fun deleteErrorSnapshots(counterKey: String, counterLabel: String? = null) {
-        viewModelScope.launch {
-            repository.deleteErrorSnapshotsByCounterKey(counterKey)
-        }
-    }
-
-    fun deleteSmallIncreases(counterKey: String, counterLabel: String? = null) {
-        viewModelScope.launch {
-            repository.deleteSmallIncreasesByCounterKey(counterKey)
-        }
-    }
-
-    fun deleteAllCleanupSnapshots(counterKey: String, counterLabel: String? = null) {
-        viewModelScope.launch {
-            repository.deleteAllCleanupSnapshotsByCounterKey(counterKey)
-        }
-    }
-
-    fun deleteSnapshot(snapshotId: Long) {
-        viewModelScope.launch {
-            repository.deleteSnapshotById(snapshotId)
-        }
-    }
+    fun triggerTestAlert(counterKey: String? = null) { viewModelScope.launch { repository.triggerTestIncreaseAlert(counterKey) } }
+    fun clearHistoryByCounterKey(counterKey: String, counterLabel: String? = null) { viewModelScope.launch { repository.clearHistoryByCounterKey(counterKey) } }
+    fun deleteUnchangedSnapshots(counterKey: String, counterLabel: String? = null) { viewModelScope.launch { repository.deleteUnchangedSnapshotsByCounterKey(counterKey) } }
+    fun deleteErrorSnapshots(counterKey: String, counterLabel: String? = null) { viewModelScope.launch { repository.deleteErrorSnapshotsByCounterKey(counterKey) } }
+    fun deleteSmallIncreases(counterKey: String, counterLabel: String? = null) { viewModelScope.launch { repository.deleteSmallIncreasesByCounterKey(counterKey) } }
+    fun deleteAllCleanupSnapshots(counterKey: String, counterLabel: String? = null) { viewModelScope.launch { repository.deleteAllCleanupSnapshotsByCounterKey(counterKey) } }
+    fun deleteSnapshot(snapshotId: Long) { viewModelScope.launch { repository.deleteSnapshotById(snapshotId) } }
 
     fun formatIntervalArabic(seconds: Int): String =
         com.example.util.IntervalDurationHelper.formatArabic(seconds)

@@ -3,7 +3,6 @@ package com.example.data
 import com.example.data.local.MonitorSnapshotDao
 import com.example.data.local.MonitorSnapshotEntity
 import com.example.data.local.SettingsDataStore
-import com.example.data.local.isZeroBaselineAnchor
 import com.example.data.web.CounterFetcher
 import com.example.model.AppThemeMode
 import com.example.model.AppThemePalette
@@ -11,20 +10,20 @@ import com.example.model.ChangeDirection
 import com.example.model.CounterConfig
 import com.example.model.CounterProfile
 import com.example.model.CounterStats
-import com.example.model.FetchCounterResult
+import com.example.model.FloatingOverlayConfig
 import com.example.model.LiveMonitorRuntimeState
 import com.example.model.MonitorPreferences
 import com.example.model.MonitorPreset
 import com.example.model.MonitorTarget
-import com.example.model.QuietAlertEvent
 import com.example.notifications.NotificationHelper
 import com.example.util.BackupImportSelection
 import com.example.util.BackupSummary
 import com.example.util.LocalBackupHelper
 import com.example.util.LocalBackupPayload
-import com.example.util.QuietHoursHelper
-import com.example.util.RedAutoMonitorSchedule
-import com.example.util.RedAutoMonitorScheduler
+import com.example.util.ReserveUsersStore
+import com.example.vip.VipRunArchiveStore
+import com.example.vip.VipSpecPreferencesStore
+import com.example.vip.VipVaultStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,10 +65,10 @@ class MonitorRepository(
     private val settingsStore: SettingsDataStore,
     private val counterFetcher: CounterFetcher,
     private val notificationHelper: NotificationHelper,
-    private val vipRunArchiveStore: com.example.vip.VipRunArchiveStore? = null,
-    private val vipVaultStore: com.example.vip.VipVaultStore? = null,
-    private val vipSpecPrefsStore: com.example.vip.VipSpecPreferencesStore? = null,
-    private val reserveUsersStore: com.example.util.ReserveUsersStore? = null,
+    private val vipRunArchiveStore: VipRunArchiveStore? = null,
+    private val vipVaultStore: VipVaultStore? = null,
+    private val vipSpecPrefsStore: VipSpecPreferencesStore? = null,
+    private val reserveUsersStore: ReserveUsersStore? = null,
     private val onStateChanged: () -> Unit = {},
 ) {
     private val fetchMutex = Mutex()
@@ -78,38 +77,55 @@ class MonitorRepository(
     private val _runtimeState = MutableStateFlow(LiveMonitorRuntimeState())
     val runtimeState: StateFlow<LiveMonitorRuntimeState> = _runtimeState.asStateFlow()
 
+    private val profilesHelper by lazy {
+        MonitorProfilesHelper(settingsStore = settingsStore)
+    }
+
+    private val checkHelper by lazy {
+        MonitorRepositoryCheckHelper(
+            snapshotDao = snapshotDao,
+            settingsStore = settingsStore,
+            counterFetcher = counterFetcher,
+            notificationHelper = notificationHelper,
+            vipRunArchiveStore = vipRunArchiveStore,
+            stateWriteMutex = stateWriteMutex,
+            getPreferences = { preferencesFlow.first() },
+            getCounters = { countersFlow.first() },
+        )
+    }
+
+    private val cleanupHelper by lazy {
+        MonitorRepositoryCleanupHelper(
+            snapshotDao = snapshotDao,
+            settingsStore = settingsStore,
+            stateWriteMutex = stateWriteMutex,
+            recalculateCounterChainAndStatsLocked = ::recalculateCounterChainAndStatsLocked,
+            onStateChanged = onStateChanged,
+        )
+    }
+
+    private val backupHelper by lazy {
+        MonitorBackupHelper(
+            snapshotDao = snapshotDao,
+            settingsStore = settingsStore,
+            notificationHelper = notificationHelper,
+            vipRunArchiveStore = vipRunArchiveStore,
+            vipVaultStore = vipVaultStore,
+            vipSpecPrefsStore = vipSpecPrefsStore,
+            reserveUsersStore = reserveUsersStore,
+            getPreferences = { preferencesFlow.first() },
+            getCounters = { countersFlow.first() },
+            recalculateCounterChainAndStatsLocked = ::recalculateCounterChainAndStatsLocked,
+            onStateChanged = onStateChanged,
+        )
+    }
+
     val prefsAndCountersFlow: Flow<Pair<MonitorPreferences, List<CounterProfile>>> =
         settingsStore.rawDataFlow.map { rawPrefs ->
-            val base = settingsStore.toMonitorPreferences(rawPrefs)
-            val profiles = buildCounterProfiles(rawPrefs)
-            val active = profiles.firstOrNull { it.key == base.activeCounterKey }
-                ?: profiles.firstOrNull { it.preset == base.monitorPreset }
-                ?: profiles.first()
-            val stats = active.stats
-            val anyMonitoring = profiles.any { it.isMonitoringEnabled }
-            val resolvedPrefs = base.copy(
-                monitorPreset = active.preset,
-                activeCounterKey = active.key,
-                activeCounterName = active.title,
-                isMonitoringEnabled = active.isMonitoringEnabled,
-                anyMonitoringEnabled = anyMonitoring,
-                lastKnownCount = stats.lastKnownCount,
-                previousCount = stats.previousCount,
-                lastDelta = stats.lastDelta,
-                lastDirection = stats.lastDirection,
-                lastRawText = stats.lastRawText,
-                lastExtractionSource = stats.lastExtractionSource,
-                lastCheckTimestampMs = stats.lastCheckTimestampMs,
-                lastChangedTimestampMs = stats.lastChangedTimestampMs,
-                lastSuddenIncreaseTimestampMs = stats.lastSuddenIncreaseTimestampMs,
-                lastErrorMessage = stats.lastErrorMessage,
-                totalChecksCount = stats.totalChecksCount,
-                increaseAlertsCount = stats.increaseAlertsCount,
-                decreaseEventsCount = stats.decreaseEventsCount,
-                minObservedCount = stats.minObservedCount,
-                maxObservedCount = stats.maxObservedCount,
+            resolvePrefsWithActiveCounter(
+                base = settingsStore.toMonitorPreferences(rawPrefs),
+                profiles = profilesHelper.buildCounterProfiles(rawPrefs),
             )
-            resolvedPrefs to profiles
         }.distinctUntilChanged()
 
     val countersFlow: Flow<List<CounterProfile>> = prefsAndCountersFlow
@@ -170,14 +186,6 @@ class MonitorRepository(
         }
         .distinctUntilChanged()
 
-    private val profilesHelper by lazy {
-        MonitorProfilesHelper(settingsStore = settingsStore)
-    }
-
-    private fun buildCounterProfiles(
-        rawPrefs: androidx.datastore.preferences.core.Preferences,
-    ): List<CounterProfile> = profilesHelper.buildCounterProfiles(rawPrefs)
-
     fun setServiceRunning(running: Boolean, nextCheckTimestampMs: Long? = null) {
         _runtimeState.update {
             it.copy(
@@ -210,25 +218,9 @@ class MonitorRepository(
 
     suspend fun getCountersSnapshot(): List<CounterProfile> = countersFlow.first()
 
-    private suspend fun resolveRedAutoSchedule(
-        counter: CounterProfile,
-        nowMs: Long,
-    ): RedAutoMonitorSchedule? {
-        if (counter.key != MonitorTarget.KEY_RED || !counter.config.autoSmartMonitoringEnabled) {
-            return null
-        }
-        val snapshots = snapshotDao.getAllByCounterKeyAscOnce(counter.key)
-        return RedAutoMonitorScheduler.resolveSchedule(
-            nowMs = nowMs,
-            snapshots = snapshots,
-            fallbackLastSurgeMs = counter.stats.lastSuddenIncreaseTimestampMs,
-        )
-    }
-
     suspend fun computeNextLoopDelayMs(): Long {
         val prefs = preferencesFlow.first()
-        val allCounters = countersFlow.first()
-        val monitored = allCounters.filter { it.isMonitoringEnabled }
+        val monitored = countersFlow.first().filter { it.isMonitoringEnabled }
         if (monitored.isEmpty()) {
             _runtimeState.update {
                 it.copy(
@@ -243,27 +235,9 @@ class MonitorRepository(
         val nextMap = LinkedHashMap<String, Long>(monitored.size)
         var minDelayMs = Long.MAX_VALUE
         monitored.forEach { counter ->
-            val smartSchedule = resolveRedAutoSchedule(counter, now)
-            val delayForCounter = if (smartSchedule != null) {
-                RedAutoMonitorScheduler.computeDelayMs(
-                    nowMs = now,
-                    lastCheckTimestampMs = counter.stats.lastCheckTimestampMs,
-                    schedule = smartSchedule,
-                )
-            } else {
-                val intervalMs = counter.effectiveIntervalSeconds(prefs.intervalSeconds) * 1000L
-                val lastCheck = counter.stats.lastCheckTimestampMs
-                if (lastCheck == null) {
-                    1_000L
-                } else {
-                    val elapsed = (now - lastCheck).coerceAtLeast(0L)
-                    (intervalMs - elapsed).coerceIn(1_000L, intervalMs)
-                }
-            }
+            val delayForCounter = computeCounterCheckDelayMs(snapshotDao, counter, prefs.intervalSeconds, now)
             nextMap[counter.key] = now + delayForCounter
-            if (delayForCounter < minDelayMs) {
-                minDelayMs = delayForCounter
-            }
+            if (delayForCounter < minDelayMs) minDelayMs = delayForCounter
         }
         val resolvedMinDelay = if (minDelayMs == Long.MAX_VALUE) {
             prefs.intervalSeconds.coerceAtLeast(1) * 1000L
@@ -291,25 +265,15 @@ class MonitorRepository(
             val activeCounter = allCounters.firstOrNull { it.key == prefs.activeCounterKey }
                 ?: allCounters.first()
 
-            val targetsToCheck: List<CounterProfile> = when {
-                !targetCounterKey.isNullOrBlank() -> {
-                    listOfNotNull(allCounters.firstOrNull { it.key == targetCounterKey } ?: activeCounter)
-                }
-                forceSingleActiveOnly || !respectPerCounterIntervals -> {
-                    listOf(activeCounter)
-                }
-                else -> {
-                    val monitored = allCounters.filter { it.isMonitoringEnabled }
-                    val nowMs = System.currentTimeMillis()
-                    monitored.filter { counter ->
-                        val smartSchedule = resolveRedAutoSchedule(counter, nowMs)
-                        val intervalMs = smartSchedule?.intervalMs
-                            ?: (counter.effectiveIntervalSeconds(prefs.intervalSeconds) * 1000L)
-                        val lastCheck = counter.stats.lastCheckTimestampMs
-                        lastCheck == null || (nowMs - lastCheck) >= (intervalMs - 500L)
-                    }
-                }
-            }
+            val targetsToCheck = resolveTargetsToCheck(
+                snapshotDao = snapshotDao,
+                allCounters = allCounters,
+                activeCounter = activeCounter,
+                prefs = prefs,
+                forceSingleActiveOnly = forceSingleActiveOnly,
+                respectPerCounterIntervals = respectPerCounterIntervals,
+                targetCounterKey = targetCounterKey,
+            )
 
             if (targetsToCheck.isEmpty()) {
                 return@withLock CheckOutcome(
@@ -328,328 +292,39 @@ class MonitorRepository(
                 var activeOutcome: CheckOutcome? = null
                 var lastOutcome: CheckOutcome? = null
                 for (target in targetsToCheck) {
-                    _runtimeState.update {
-                        it.copy(checkingCounterKeys = it.checkingCounterKeys + target.key)
-                    }
+                    _runtimeState.update { it.copy(checkingCounterKeys = it.checkingCounterKeys + target.key) }
                     try {
-                        val outcome = checkSingleCounter(target, prefs)
+                        val outcome = checkHelper.checkSingleCounter(target, prefs)
                         lastOutcome = outcome
-                        if (target.key == activeCounter.key) {
-                            activeOutcome = outcome
-                        }
+                        if (target.key == activeCounter.key) activeOutcome = outcome
                         onStateChanged()
                     } finally {
-                        _runtimeState.update {
-                            it.copy(checkingCounterKeys = it.checkingCounterKeys - target.key)
-                        }
+                        _runtimeState.update { it.copy(checkingCounterKeys = it.checkingCounterKeys - target.key) }
                     }
                 }
                 activeOutcome ?: lastOutcome!!
             } finally {
-                _runtimeState.update {
-                    it.copy(isCheckingNow = false, checkingCounterKeys = emptySet())
-                }
+                _runtimeState.update { it.copy(isCheckingNow = false, checkingCounterKeys = emptySet()) }
                 onStateChanged()
             }
         }
 
-    private suspend fun checkSingleCounter(
-        target: CounterProfile,
-        globalPrefs: MonitorPreferences,
-    ): CheckOutcome {
-        val shouldCaptureVipSnapshot = globalPrefs.autoVipSnapshotOnDropEnabled
-        val smartSchedule = resolveRedAutoSchedule(target, System.currentTimeMillis())
-        val (fetchResult, capturedParagraphsHtml) = counterFetcher.fetchCounterWithSnapshotOnIncrease(
-            url = target.url,
-            customSelector = target.cssSelector,
-            previousCount = target.stats.lastKnownCount?.takeIf { it >= MonitorTarget.MIN_VALID_COUNT },
-            captureOnIncrease = shouldCaptureVipSnapshot,
-            scanIntervalSeconds = smartSchedule?.intervalSeconds
-                ?: target.effectiveIntervalSeconds(globalPrefs.intervalSeconds),
-        )
-        return stateWriteMutex.withLock {
-            val latestPrefs = preferencesFlow.first()
-            val freshTarget = countersFlow.first().firstOrNull { it.key == target.key } ?: target
-            when (fetchResult) {
-                is FetchCounterResult.Success -> {
-                    val reading = fetchResult.reading
-                    val previousReadingWasZero = hasPrecedingZeroReading(freshTarget)
-                    val outcome = recordExtractedReadingLocked(
-                        target = freshTarget,
-                        prefs = latestPrefs,
-                        totalCount = reading.totalCount,
-                        rawText = reading.rawCounterText,
-                        source = reading.extractionSource,
-                        timestampMs = reading.timestampMs,
-                        insertSnapshotOnZero = true,
-                    )
-                    val archiveStore = vipRunArchiveStore
-                    if (shouldCaptureVipSnapshot &&
-                        outcome.direction == ChangeDirection.INCREASED &&
-                        outcome.delta >= MonitorTarget.INCREASE_ALERT_MIN_DELTA.toLong() &&
-                        !previousReadingWasZero &&
-                        !capturedParagraphsHtml.isNullOrBlank() &&
-                        archiveStore != null
-                    ) {
-                        runCatching {
-                            val isFlexSource = freshTarget.key == MonitorTarget.KEY_FLEX ||
-                                com.example.vip.isFlexVipSource(freshTarget.url)
-                            val vipResult = com.example.vip.SpecAnalyzer.analyzeHtmlFast(
-                                rawHtml = capturedParagraphsHtml,
-                                includeExtendedPartitions = isFlexSource,
-                            )
-                            if (vipResult.acceptedCount > 0) {
-                                archiveStore.saveRun(
-                                    result = vipResult,
-                                    sourceTitle = "${freshTarget.title} (لقطة تلقائية)",
-                                    sourceUrl = freshTarget.url,
-                                    isAutoSnapshot = true,
-                                    isFirstAfterIncrease = true,
-                                )
-                            }
-                        }
-                    }
-                    outcome
-                }
-
-                is FetchCounterResult.Failure -> {
-                    val nowTs = System.currentTimeMillis()
-                    val validLastKnown = freshTarget.stats.lastKnownCount?.takeIf { it >= MonitorTarget.MIN_VALID_COUNT }
-                    settingsStore.recordCheckFailure(freshTarget.key, fetchResult.reason, nowTs)
-                    snapshotDao.insertSnapshot(
-                        MonitorSnapshotEntity(
-                            monitorPreset = freshTarget.preset,
-                            counterKey = freshTarget.key,
-                            timestampMs = nowTs,
-                            previousCount = validLastKnown,
-                            currentCount = null,
-                            delta = 0L,
-                            direction = ChangeDirection.ERROR,
-                            rawCounterText = fetchResult.rawSnippet,
-                            extractionSource = "WEBVIEW",
-                            errorMessage = fetchResult.reason,
-                        )
-                    )
-                    CheckOutcome(
-                        direction = ChangeDirection.ERROR,
-                        currentCount = validLastKnown,
-                        previousCount = validLastKnown,
-                        delta = 0L,
-                        rawText = "",
-                        errorMessage = fetchResult.reason,
-                        counterTitle = freshTarget.title,
-                        minAlertDelta = freshTarget.effectiveMinAlertDelta,
-                    )
-                }
-            }
-        }
-    }
-
-    private suspend fun recordExtractedReadingLocked(
-        target: CounterProfile,
-        prefs: MonitorPreferences,
-        totalCount: Long,
-        rawText: String,
-        source: String,
-        timestampMs: Long,
-        insertSnapshotOnZero: Boolean,
-    ): CheckOutcome {
-        val latestStats = target.stats
-        val validLastKnown = latestStats.lastKnownCount?.takeIf { it >= MonitorTarget.MIN_VALID_COUNT }
-        if (totalCount < MonitorTarget.MIN_VALID_COUNT) {
-            val invalidReason = if (totalCount <= 0L) {
-                "قراءة غير صالحة (0) — يُرجح خطأ مؤقت في خادم فودافون"
-            } else {
-                "قراءة غير صالحة ($totalCount) — أقل من ${MonitorTarget.MIN_VALID_COUNT} ولم تُحتسب كقراءة صحيحة"
-            }
-            settingsStore.recordCheckFailure(target.key, invalidReason, timestampMs)
-            if (insertSnapshotOnZero) {
-                snapshotDao.insertSnapshot(
-                    MonitorSnapshotEntity(
-                        monitorPreset = target.preset,
-                        counterKey = target.key,
-                        timestampMs = timestampMs,
-                        previousCount = validLastKnown,
-                        currentCount = null,
-                        delta = 0L,
-                        direction = ChangeDirection.ERROR,
-                        rawCounterText = rawText,
-                        extractionSource = source,
-                        errorMessage = invalidReason,
-                    )
-                )
-            }
-            return CheckOutcome(
-                direction = ChangeDirection.ERROR,
-                currentCount = validLastKnown,
-                previousCount = validLastKnown,
-                delta = 0L,
+    suspend fun recordLivePageReading(totalCount: Long, rawText: String, source: String) =
+        stateWriteMutex.withLock {
+            val prefs = preferencesFlow.first()
+            val active = countersFlow.first().firstOrNull { it.key == prefs.activeCounterKey }
+                ?: return@withLock
+            checkHelper.recordExtractedReadingLocked(
+                target = active,
+                prefs = prefs,
+                totalCount = totalCount,
                 rawText = rawText,
-                errorMessage = invalidReason,
-                counterTitle = target.title,
-                minAlertDelta = target.effectiveMinAlertDelta,
+                source = source,
+                timestampMs = System.currentTimeMillis(),
+                insertSnapshotOnZero = false,
             )
+            onStateChanged()
         }
-
-        val previousReadingWasZero = hasPrecedingZeroReading(target)
-        val direction = when {
-            validLastKnown == null -> ChangeDirection.BASELINE
-            totalCount > validLastKnown -> ChangeDirection.INCREASED
-            totalCount < validLastKnown -> ChangeDirection.DECREASED
-            else -> ChangeDirection.UNCHANGED
-        }
-        val delta = if (validLastKnown != null) totalCount - validLastKnown else 0L
-
-        settingsStore.recordCheckSuccess(
-            counterKey = target.key,
-            newCount = totalCount,
-            previousCount = validLastKnown,
-            delta = delta,
-            direction = direction,
-            rawText = rawText,
-            source = source,
-            timestampMs = timestampMs,
-            minAlertDelta = target.effectiveMinAlertDelta,
-            previousReadingWasZero = previousReadingWasZero,
-        )
-
-        snapshotDao.insertSnapshot(
-            MonitorSnapshotEntity(
-                monitorPreset = target.preset,
-                counterKey = target.key,
-                timestampMs = timestampMs,
-                previousCount = validLastKnown,
-                currentCount = totalCount,
-                delta = delta,
-                direction = direction,
-                rawCounterText = rawText,
-                extractionSource = source,
-            )
-        )
-
-        handleAlertForCounter(
-            target = target,
-            prefs = prefs,
-            previousCount = validLastKnown,
-            newCount = totalCount,
-            delta = delta,
-            direction = direction,
-            timestampMs = timestampMs,
-            previousReadingWasZero = previousReadingWasZero,
-        )
-
-        return CheckOutcome(
-            direction = direction,
-            currentCount = totalCount,
-            previousCount = validLastKnown,
-            delta = delta,
-            rawText = rawText,
-            counterTitle = target.title,
-            minAlertDelta = target.effectiveMinAlertDelta,
-        )
-    }
-
-    private suspend fun hasPrecedingZeroReading(target: CounterProfile): Boolean {
-        val latestStats = target.stats
-        if (isZeroReadingFailure(latestStats.lastErrorMessage)) return true
-        if (latestStats.lastKnownCount != null && latestStats.lastKnownCount < MonitorTarget.MIN_VALID_COUNT) return true
-        val recentDesc = snapshotDao.getAllByCounterKeyOnce(target.key)
-        for (snap in recentDesc) {
-            if (snap.isZeroBaselineAnchor()) continue
-            if (snap.direction == ChangeDirection.ERROR ||
-                snap.currentCount == null ||
-                snap.currentCount < MonitorTarget.MIN_VALID_COUNT
-            ) {
-                if (MonitorChainAnalytics.isZeroReadingSnapshot(snap)) return true
-            } else {
-                return false
-            }
-        }
-        return false
-    }
-
-    private suspend fun handleAlertForCounter(
-        target: CounterProfile,
-        prefs: MonitorPreferences,
-        previousCount: Long?,
-        newCount: Long,
-        delta: Long,
-        direction: ChangeDirection,
-        timestampMs: Long,
-        previousReadingWasZero: Boolean = false,
-    ) {
-        if (previousCount == null || previousCount < MonitorTarget.MIN_VALID_COUNT) return
-        val isSuddenIncrease = shouldTriggerFlashDrop(
-            prefs = prefs,
-            previousCount = previousCount,
-            direction = direction,
-            delta = delta,
-            previousReadingWasZero = previousReadingWasZero,
-            minAlertDelta = target.effectiveMinAlertDelta,
-        )
-        if (!isSuddenIncrease) return
-
-        val cooldownAllowed = isAlertAllowedByCooldown(
-            lastAlertTimestampMs = target.stats.lastAlertTimestampMs,
-            nowMs = timestampMs,
-            cooldownSeconds = target.effectiveCooldownSeconds,
-        )
-        if (!cooldownAllowed) return
-
-        val inQuietHours = prefs.quietHoursEnabled &&
-            QuietHoursHelper.isWithinQuietHours(
-                nowMs = timestampMs,
-                startMinutes = prefs.quietStartMinutes,
-                endMinutes = prefs.quietEndMinutes,
-            )
-
-        if (inQuietHours) {
-            settingsStore.appendQuietAlertEvent(
-                QuietAlertEvent(
-                    counterKey = target.key,
-                    counterTitle = target.title,
-                    previousCount = previousCount,
-                    newCount = newCount,
-                    delta = delta,
-                    direction = direction,
-                    timestampMs = timestampMs,
-                )
-            )
-            settingsStore.recordLastAlertTimestampMs(target.key, timestampMs)
-            return
-        }
-
-        val effectiveToneUri = target.config.effectiveAlertToneUri(prefs.alertToneUri)
-        notificationHelper.showFlashDropAlert(
-            counterKey = target.key,
-            counterTitle = target.title,
-            previousCount = previousCount,
-            newCount = newCount,
-            vibrationEnabled = prefs.vibrationEnabled,
-            alertToneUriString = effectiveToneUri,
-        )
-        settingsStore.recordLastAlertTimestampMs(target.key, timestampMs)
-    }
-
-    suspend fun recordLivePageReading(
-        totalCount: Long,
-        rawText: String,
-        source: String,
-    ) = stateWriteMutex.withLock {
-        val prefs = preferencesFlow.first()
-        val active = countersFlow.first().firstOrNull { it.key == prefs.activeCounterKey }
-            ?: return@withLock
-        recordExtractedReadingLocked(
-            target = active,
-            prefs = prefs,
-            totalCount = totalCount,
-            rawText = rawText,
-            source = source,
-            timestampMs = System.currentTimeMillis(),
-            insertSnapshotOnZero = false,
-        )
-        onStateChanged()
-    }
 
     suspend fun dispatchMorningSummaryIfDue(force: Boolean = false) =
         MonitorMorningSummaryHelper.dispatchMorningSummaryIfDue(
@@ -662,29 +337,23 @@ class MonitorRepository(
 
     suspend fun triggerTestIncreaseAlert(counterKey: String? = null) {
         val prefs = preferencesFlow.first()
-        val counters = countersFlow.first()
-        val target = counters.firstOrNull { it.key == (counterKey ?: prefs.activeCounterKey) }
+        val target = countersFlow.first().firstOrNull { it.key == (counterKey ?: prefs.activeCounterKey) }
         val base = target?.stats?.lastKnownCount ?: prefs.lastKnownCount ?: 120L
         val testDelta = MonitorTarget.INCREASE_ALERT_MIN_DELTA.toLong()
-        val effectiveToneUri = target?.config?.effectiveAlertToneUri(prefs.alertToneUri)
-            ?: prefs.alertToneUri
         notificationHelper.showFlashDropAlert(
             counterKey = target?.key ?: prefs.activeCounterKey,
             counterTitle = target?.title ?: prefs.activeCounterName,
             previousCount = base,
             newCount = base + testDelta,
             vibrationEnabled = prefs.vibrationEnabled,
-            alertToneUriString = effectiveToneUri,
+            alertToneUriString = target?.config?.effectiveAlertToneUri(prefs.alertToneUri) ?: prefs.alertToneUri,
             isTest = true,
         )
     }
 
     suspend fun selectCounter(counterKey: String) {
         val target = countersFlow.first().firstOrNull { it.key == counterKey } ?: return
-        settingsStore.setActiveCounter(
-            preset = target.preset,
-            counterKey = target.key,
-        )
+        settingsStore.setActiveCounter(preset = target.preset, counterKey = target.key)
         onStateChanged()
     }
 
@@ -698,35 +367,16 @@ class MonitorRepository(
         onStateChanged()
     }
 
-    suspend fun setFloatingOverlayConfig(config: com.example.model.FloatingOverlayConfig) {
+    suspend fun setFloatingOverlayConfig(config: FloatingOverlayConfig) {
         settingsStore.setFloatingOverlayConfig(config)
         onStateChanged()
     }
 
-    suspend fun setHasCompletedOnboarding(completed: Boolean) {
+    suspend fun setHasCompletedOnboarding(completed: Boolean) =
         settingsStore.setHasCompletedOnboarding(completed)
-    }
-
-    private val backupHelper by lazy {
-        MonitorBackupHelper(
-            snapshotDao = snapshotDao,
-            settingsStore = settingsStore,
-            notificationHelper = notificationHelper,
-            vipRunArchiveStore = vipRunArchiveStore,
-            vipVaultStore = vipVaultStore,
-            vipSpecPrefsStore = vipSpecPrefsStore,
-            reserveUsersStore = reserveUsersStore,
-            getPreferences = { preferencesFlow.first() },
-            getCounters = { countersFlow.first() },
-            recalculateCounterChainAndStatsLocked = ::recalculateCounterChainAndStatsLocked,
-            onStateChanged = onStateChanged,
-        )
-    }
 
     fun parseBackupPreview(jsonText: String): LocalBackupPayload? = LocalBackupHelper.parse(jsonText)
-
     suspend fun hasExistingUserData(): Boolean = backupHelper.hasExistingUserData()
-
     suspend fun exportLocalBackupJson(): String = backupHelper.exportLocalBackupJson()
 
     suspend fun importLocalBackupJsonDetailed(jsonText: String): BackupSummary? {
@@ -734,12 +384,8 @@ class MonitorRepository(
         return importLocalBackupPayload(payload, BackupImportSelection())
     }
 
-    suspend fun importLocalBackupPayload(
-        payload: LocalBackupPayload,
-        selection: BackupImportSelection,
-    ): BackupSummary = stateWriteMutex.withLock {
-        backupHelper.importLocalBackupPayloadLocked(payload, selection)
-    }
+    suspend fun importLocalBackupPayload(payload: LocalBackupPayload, selection: BackupImportSelection): BackupSummary =
+        stateWriteMutex.withLock { backupHelper.importLocalBackupPayloadLocked(payload, selection) }
 
     suspend fun importMultipleBackupPayloads(
         payloads: List<LocalBackupPayload>,
@@ -751,52 +397,23 @@ class MonitorRepository(
     suspend fun setCounterMonitoringEnabled(counterKey: String, enabled: Boolean) {
         settingsStore.setCounterMonitoringEnabled(counterKey, enabled)
         val prefs = preferencesFlow.first()
-        val counter = if (enabled) {
-            countersFlow.first().firstOrNull { it.key == counterKey }
-        } else {
-            null
-        }
+        val counter = if (enabled) countersFlow.first().firstOrNull { it.key == counterKey } else null
         val computedNextMs = if (enabled && counter != null) {
             val now = System.currentTimeMillis()
-            val smartSchedule = resolveRedAutoSchedule(counter, now)
-            val delayMs = if (smartSchedule != null) {
-                RedAutoMonitorScheduler.computeDelayMs(
-                    nowMs = now,
-                    lastCheckTimestampMs = counter.stats.lastCheckTimestampMs,
-                    schedule = smartSchedule,
-                )
-            } else {
-                val intervalMs = counter.effectiveIntervalSeconds(prefs.intervalSeconds) * 1000L
-                val lastCheck = counter.stats.lastCheckTimestampMs
-                if (lastCheck == null) {
-                    1_000L
-                } else {
-                    val elapsed = (now - lastCheck).coerceAtLeast(0L)
-                    (intervalMs - elapsed).coerceIn(1_000L, intervalMs)
-                }
-            }
-            now + delayMs
+            now + computeCounterCheckDelayMs(snapshotDao, counter, prefs.intervalSeconds, now)
         } else {
             null
         }
         _runtimeState.update { state ->
-            val updatedRunning = if (enabled) {
-                state.runningCounterKeys + counterKey
-            } else {
-                state.runningCounterKeys - counterKey
-            }
-            val updatedNext = if (enabled) {
-                if (computedNextMs != null) {
+            state.copy(
+                runningCounterKeys = if (enabled) state.runningCounterKeys + counterKey else state.runningCounterKeys - counterKey,
+                nextCheckTimestampByCounter = if (enabled && computedNextMs != null) {
                     state.nextCheckTimestampByCounter + (counterKey to computedNextMs)
+                } else if (!enabled) {
+                    state.nextCheckTimestampByCounter - counterKey
                 } else {
                     state.nextCheckTimestampByCounter
-                }
-            } else {
-                state.nextCheckTimestampByCounter - counterKey
-            }
-            state.copy(
-                runningCounterKeys = updatedRunning,
-                nextCheckTimestampByCounter = updatedNext,
+                },
                 nextCheckTimestampMs = when {
                     enabled && counterKey == prefs.activeCounterKey -> computedNextMs ?: state.nextCheckTimestampMs
                     !enabled && counterKey == prefs.activeCounterKey -> null
@@ -807,17 +424,15 @@ class MonitorRepository(
         onStateChanged()
     }
 
-    suspend fun setMonitoringEnabled(enabled: Boolean) {
-        val activeKey = preferencesFlow.first().activeCounterKey
-        setCounterMonitoringEnabled(activeKey, enabled)
-    }
+    suspend fun setMonitoringEnabled(enabled: Boolean) =
+        setCounterMonitoringEnabled(preferencesFlow.first().activeCounterKey, enabled)
 
-    suspend fun setMonitorPreset(preset: MonitorPreset) {
+    suspend fun setMonitorPreset(preset: MonitorPreset) = selectCounter(
         when (preset) {
-            MonitorPreset.VODAFONE_RED -> selectCounter(MonitorTarget.KEY_RED)
-            MonitorPreset.VODAFONE_FLEX -> selectCounter(MonitorTarget.KEY_FLEX)
+            MonitorPreset.VODAFONE_RED -> MonitorTarget.KEY_RED
+            MonitorPreset.VODAFONE_FLEX -> MonitorTarget.KEY_FLEX
         }
-    }
+    )
 
     suspend fun setFlashDropAlertEnabled(enabled: Boolean) = settingsStore.setFlashDropAlertEnabled(enabled)
     suspend fun setQuietHoursEnabled(enabled: Boolean) = settingsStore.setQuietHoursEnabled(enabled)
@@ -825,244 +440,50 @@ class MonitorRepository(
     suspend fun setQuietEndMinutes(minutes: Int) = settingsStore.setQuietEndMinutes(minutes)
     suspend fun setMorningSummaryEnabled(enabled: Boolean) = settingsStore.setMorningSummaryEnabled(enabled)
     suspend fun setVibrationEnabled(enabled: Boolean) = settingsStore.setVibrationEnabled(enabled)
+    suspend fun setThemeMode(mode: AppThemeMode) = settingsStore.setThemeMode(mode)
+    suspend fun setThemePalette(palette: AppThemePalette) = settingsStore.setThemePalette(palette)
+    suspend fun setAutoVipSnapshotOnDropEnabled(enabled: Boolean) = settingsStore.setAutoVipSnapshotOnDropEnabled(enabled)
 
     suspend fun setAlertTone(uri: String, title: String) {
-        val trimmedUri = uri.trim()
-        val resolvedTitle = title.trim().ifEmpty { "النغمة الافتراضية" }
-        val context = settingsStore.appContext
-        val resolvedUri = if (trimmedUri.isBlank()) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                com.example.util.AlertToneStorageHelper.clearStoredToneFile(context)
-            }
-            ""
-        } else if (com.example.util.AlertToneStorageHelper.isStoredInternalToneUri(context, trimmedUri)) {
-            trimmedUri
-        } else {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { android.net.Uri.parse(trimmedUri) }.getOrNull()?.let { parsed ->
-                    com.example.util.AlertToneStorageHelper.copyToneToInternalStorage(
-                        context = context,
-                        sourceUri = parsed,
-                        displayName = resolvedTitle,
-                    )
-                } ?: trimmedUri
-            }
-        }
+        val (resolvedUri, resolvedTitle) = persistAlertToneFile(settingsStore.appContext, uri, title)
         settingsStore.setAlertTone(resolvedUri, resolvedTitle)
         notificationHelper.createChannels(resolvedUri)
     }
 
     suspend fun setCounterAlertTone(counterKey: String, uri: String, title: String) {
-        val trimmedUri = uri.trim()
-        val resolvedTitle = title.trim().ifEmpty { "النغمة الافتراضية" }
-        val context = settingsStore.appContext
-        val resolvedUri = if (trimmedUri.isBlank()) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                com.example.util.AlertToneStorageHelper.clearStoredToneFile(context, slotKey = counterKey)
-            }
-            ""
-        } else if (com.example.util.AlertToneStorageHelper.isStoredInternalToneUri(context, trimmedUri)) {
-            trimmedUri
-        } else {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { android.net.Uri.parse(trimmedUri) }.getOrNull()?.let { parsed ->
-                    com.example.util.AlertToneStorageHelper.copyToneToInternalStorage(
-                        context = context,
-                        sourceUri = parsed,
-                        displayName = resolvedTitle,
-                        slotKey = counterKey,
-                    )
-                } ?: trimmedUri
-            }
-        }
+        val (resolvedUri, resolvedTitle) = persistAlertToneFile(settingsStore.appContext, uri, title, slotKey = counterKey)
         settingsStore.setCounterAlertTone(counterKey, resolvedUri, resolvedTitle)
         notificationHelper.createChannels(resolvedUri)
         onStateChanged()
     }
-
-    suspend fun setThemeMode(mode: AppThemeMode) = settingsStore.setThemeMode(mode)
-
-    suspend fun setThemePalette(palette: AppThemePalette) = settingsStore.setThemePalette(palette)
-
-    suspend fun setAutoVipSnapshotOnDropEnabled(enabled: Boolean) =
-        settingsStore.setAutoVipSnapshotOnDropEnabled(enabled)
 
     suspend fun setShowPersistentNotification(enabled: Boolean) {
         settingsStore.setShowPersistentNotification(enabled)
         onStateChanged()
     }
 
-    suspend fun clearHistoryByCounterKey(counterKey: String) = stateWriteMutex.withLock {
-        val latestId = snapshotDao.getLatestSnapshotIdByCounterKey(counterKey) ?: return@withLock
-        val rawPrefs = settingsStore.rawDataFlow.first()
-        val currentStats = settingsStore.readCounterStats(rawPrefs, counterKey)
-        val deletedCount = snapshotDao.clearByCounterKey(counterKey, latestId)
-        if (deletedCount > 0) {
-            recalculateCounterChainAndStatsLocked(
-                counterKey = counterKey,
-                currentStats = currentStats,
-                deletedTimestampMs = null,
-            )
-            onStateChanged()
-        }
-    }
+    suspend fun clearHistoryByCounterKey(counterKey: String) = cleanupHelper.clearHistoryByCounterKey(counterKey)
+    suspend fun deleteUnchangedSnapshotsByCounterKey(counterKey: String): Int = cleanupHelper.deleteUnchangedSnapshotsByCounterKey(counterKey)
+    suspend fun deleteErrorSnapshotsByCounterKey(counterKey: String): Int = cleanupHelper.deleteErrorSnapshotsByCounterKey(counterKey)
+    suspend fun deleteSmallIncreasesByCounterKey(counterKey: String): Int = cleanupHelper.deleteSmallIncreasesByCounterKey(counterKey)
+    suspend fun deleteAllCleanupSnapshotsByCounterKey(counterKey: String): Int = cleanupHelper.deleteAllCleanupSnapshotsByCounterKey(counterKey)
+    suspend fun deleteSnapshotById(snapshotId: Long): Boolean = cleanupHelper.deleteSnapshotById(snapshotId)
 
-    suspend fun deleteUnchangedSnapshotsByCounterKey(counterKey: String): Int = stateWriteMutex.withLock {
-        val latestId = snapshotDao.getLatestSnapshotIdByCounterKey(counterKey) ?: return@withLock 0
-        val rawPrefs = settingsStore.rawDataFlow.first()
-        val currentStats = settingsStore.readCounterStats(rawPrefs, counterKey)
-        val deletedCount = snapshotDao.deleteUnchangedByCounterKey(counterKey, latestId)
-        if (deletedCount > 0) {
-            recalculateCounterChainAndStatsLocked(
-                counterKey = counterKey,
-                currentStats = currentStats,
-                deletedTimestampMs = null,
-            )
-            onStateChanged()
-        }
-        deletedCount
-    }
-
-    suspend fun deleteErrorSnapshotsByCounterKey(counterKey: String): Int = stateWriteMutex.withLock {
-        val latestId = snapshotDao.getLatestSnapshotIdByCounterKey(counterKey) ?: return@withLock 0
-        val rawPrefs = settingsStore.rawDataFlow.first()
-        val currentStats = settingsStore.readCounterStats(rawPrefs, counterKey)
-        val deletedCount = snapshotDao.deleteErrorsByCounterKey(counterKey, latestId)
-        if (deletedCount > 0) {
-            recalculateCounterChainAndStatsLocked(
-                counterKey = counterKey,
-                currentStats = currentStats,
-                deletedTimestampMs = null,
-            )
-            onStateChanged()
-        }
-        deletedCount
-    }
-
-    suspend fun deleteSmallIncreasesByCounterKey(counterKey: String): Int = stateWriteMutex.withLock {
-        val latestId = snapshotDao.getLatestSnapshotIdByCounterKey(counterKey) ?: return@withLock 0
-        val rawPrefs = settingsStore.rawDataFlow.first()
-        val currentStats = settingsStore.readCounterStats(rawPrefs, counterKey)
-        val deletedCount = snapshotDao.deleteSmallIncreasesByCounterKey(counterKey, latestId)
-        if (deletedCount > 0) {
-            recalculateCounterChainAndStatsLocked(
-                counterKey = counterKey,
-                currentStats = currentStats,
-                deletedTimestampMs = null,
-            )
-            onStateChanged()
-        }
-        deletedCount
-    }
-
-    suspend fun deleteAllCleanupSnapshotsByCounterKey(counterKey: String): Int = stateWriteMutex.withLock {
-        var totalDeleted = 0
-        val rawPrefs = settingsStore.rawDataFlow.first()
-        var currentStats = settingsStore.readCounterStats(rawPrefs, counterKey)
-        var recalculatedOnce = false
-
-        while (true) {
-            val latestId = snapshotDao.getLatestSnapshotIdByCounterKey(counterKey) ?: break
-            val deletedCount = snapshotDao.deleteAllCleanupByCounterKey(counterKey, latestId)
-            if (deletedCount == 0) {
-                if (recalculatedOnce) break
-                val remaining = snapshotDao.getAllByCounterKeyAscOnce(counterKey)
-                val pending = MonitorChainAnalytics.computeActiveCounterMetrics(remaining)
-                if (pending.unchangedCount == 0 &&
-                    pending.errorCount == 0 &&
-                    pending.smallIncreasesCount == 0
-                ) {
-                    break
-                }
-                recalculateCounterChainAndStatsLocked(
-                    counterKey = counterKey,
-                    currentStats = currentStats,
-                    deletedTimestampMs = null,
-                )
-                currentStats = settingsStore.readCounterStats(settingsStore.rawDataFlow.first(), counterKey)
-                recalculatedOnce = true
-                continue
-            }
-            totalDeleted += deletedCount
-            recalculateCounterChainAndStatsLocked(
-                counterKey = counterKey,
-                currentStats = currentStats,
-                deletedTimestampMs = null,
-            )
-            currentStats = settingsStore.readCounterStats(settingsStore.rawDataFlow.first(), counterKey)
-            recalculatedOnce = true
-        }
-
-        if (totalDeleted > 0) {
-            onStateChanged()
-        }
-        totalDeleted
-    }
-
-    suspend fun deleteSnapshotById(snapshotId: Long): Boolean = stateWriteMutex.withLock {
-        if (snapshotId < 0L) return@withLock false
-        val target = snapshotDao.getSnapshotById(snapshotId) ?: return@withLock false
-        if (target.isZeroBaselineAnchor()) return@withLock false
-        val counterKey = target.counterKey
-        val latestId = snapshotDao.getLatestSnapshotIdByCounterKey(counterKey)
-        if (target.id == latestId) return@withLock false
-        val rawPrefs = settingsStore.rawDataFlow.first()
-        val currentStats = settingsStore.readCounterStats(rawPrefs, counterKey)
-
-        snapshotDao.deleteSnapshotById(snapshotId)
-        settingsStore.removeQuietAlertEvent(counterKey, target.timestampMs)
-
-        recalculateCounterChainAndStatsLocked(
-            counterKey = counterKey,
-            currentStats = currentStats,
-            deletedTimestampMs = target.timestampMs,
-        )
-        onStateChanged()
-        true
-    }
-
-    private suspend fun recalculateCounterChainAndStatsLocked(
-        counterKey: String,
-        currentStats: CounterStats,
-        deletedTimestampMs: Long?,
-    ) = MonitorChainAnalytics.recalculateCounterChainAndStats(
-        snapshotDao = snapshotDao,
-        settingsStore = settingsStore,
-        counterKey = counterKey,
-        currentStats = currentStats,
-        deletedTimestampMs = deletedTimestampMs,
-    )
+    private suspend fun recalculateCounterChainAndStatsLocked(counterKey: String, currentStats: CounterStats, deletedTimestampMs: Long?) =
+        MonitorChainAnalytics.recalculateCounterChainAndStats(snapshotDao, settingsStore, counterKey, currentStats, deletedTimestampMs)
 
     companion object {
-        fun computeActiveCounterMetrics(
-            snapshotsAsc: List<MonitorSnapshotEntity>,
-            suddenThreshold: Long = MonitorTarget.INCREASE_ALERT_MIN_DELTA.toLong(),
-        ): ActiveCounterSnapshotMetrics =
+        fun computeActiveCounterMetrics(snapshotsAsc: List<MonitorSnapshotEntity>, suddenThreshold: Long = MonitorTarget.INCREASE_ALERT_MIN_DELTA.toLong()): ActiveCounterSnapshotMetrics =
             MonitorChainAnalytics.computeActiveCounterMetrics(snapshotsAsc, suddenThreshold)
 
-        fun isAlertAllowedByCooldown(
-            lastAlertTimestampMs: Long?,
-            nowMs: Long,
-            cooldownSeconds: Int,
-        ): Boolean = MonitorChainAnalytics.isAlertAllowedByCooldown(lastAlertTimestampMs, nowMs, cooldownSeconds)
+        fun isAlertAllowedByCooldown(lastAlertTimestampMs: Long?, nowMs: Long, cooldownSeconds: Int): Boolean =
+            MonitorChainAnalytics.isAlertAllowedByCooldown(lastAlertTimestampMs, nowMs, cooldownSeconds)
 
         fun shouldTriggerFlashDrop(
-            prefs: MonitorPreferences,
-            previousCount: Long?,
-            direction: ChangeDirection,
-            delta: Long,
-            previousReadingWasZero: Boolean = false,
-            minAlertDelta: Long = MonitorTarget.INCREASE_ALERT_MIN_DELTA.toLong(),
-        ): Boolean = MonitorChainAnalytics.shouldTriggerFlashDrop(
-            prefs = prefs,
-            previousCount = previousCount,
-            direction = direction,
-            delta = delta,
-            previousReadingWasZero = previousReadingWasZero,
-            minAlertDelta = minAlertDelta,
-        )
+            prefs: MonitorPreferences, previousCount: Long?, direction: ChangeDirection, delta: Long,
+            previousReadingWasZero: Boolean = false, minAlertDelta: Long = MonitorTarget.INCREASE_ALERT_MIN_DELTA.toLong(),
+        ): Boolean = MonitorChainAnalytics.shouldTriggerFlashDrop(prefs, previousCount, direction, delta, previousReadingWasZero, minAlertDelta)
 
-        fun isZeroReadingFailure(errorMessage: String?): Boolean =
-            MonitorChainAnalytics.isZeroReadingFailure(errorMessage)
+        fun isZeroReadingFailure(errorMessage: String?): Boolean = MonitorChainAnalytics.isZeroReadingFailure(errorMessage)
     }
 }
