@@ -10,8 +10,8 @@ object MonitorTarget {
     const val FLEX_URL =
         "https://eshop.vodafone.com.eg/ar/lines/flex/numbers?channelId=REDPlanAR&c_id=DACS0335&c_medium=PPC&c_name=REDPlanAR&c_source=Search&c_term=REDPlanAR&c_type=Anonymous"
 
-    val AVAILABLE_INTERVALS_SECONDS = listOf(60, 180, 300, 900, 1800, 3600, 10_800, 21_600, 43_200, 86_400)
-    val RED_INTERVALS_SECONDS = listOf(60, 180, 300, 900, 1800, 3600)
+    val AVAILABLE_INTERVALS_SECONDS = listOf(30, 60, 120, 180, 300, 600, 900, 1800, 3600, 10_800, 21_600, 43_200, 86_400)
+    val RED_INTERVALS_SECONDS = listOf(30, 60, 120, 180, 300, 600, 900, 1800, 3600)
     val FLEX_INTERVALS_SECONDS = listOf(3600, 10_800, 21_600, 43_200, 86_400)
     const val INCREASE_ALERT_MIN_DELTA = 10
     const val MIN_VALID_COUNT = 50L
@@ -64,15 +64,17 @@ data class CounterConfig(
     val accentColorArgb: Long? = null,
     val alertToneUri: String? = null,
     val alertToneTitle: String? = null,
+    val autoSmartMonitoringEnabled: Boolean = false,
 ) {
     val isDefault: Boolean
-        get() = intervalSecondsOverride == null && alertToneUri == null
+        get() = intervalSecondsOverride == null && alertToneUri == null && !autoSmartMonitoringEnabled
 
     val hasAnyCustomValue: Boolean
         get() = intervalSecondsOverride != null ||
             alertCooldownSeconds != 0 ||
             accentColorArgb != null ||
-            alertToneUri != null
+            alertToneUri != null ||
+            autoSmartMonitoringEnabled
 
     fun effectiveAlertToneUri(globalFallbackUri: String): String =
         alertToneUri ?: globalFallbackUri

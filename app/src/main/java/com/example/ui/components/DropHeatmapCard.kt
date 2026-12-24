@@ -59,10 +59,32 @@ import com.example.ui.theme.SignalEmerald
 import com.example.util.CountFormatter
 import com.example.util.DropCadenceAnalyzer
 import com.example.util.TimeFormatter
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.roundToLong
+
+enum class HeatmapPeriodFilter(val label: String, val days: Long?) {
+    DAYS_15("15 يوم", 15L),
+    DAYS_30("30 يوم", 30L),
+    DAYS_60("60 يوم", 60L),
+    DAYS_90("90 يوم", 90L),
+    DAYS_120("120 يوم", 120L),
+    ALL("الكل", null),
+}
+
+enum class HeatmapColorMetric(val label: String) {
+    TOTAL_ADDED("إجمالي الأرقام"),
+    JUMP_COUNT("عدد المرات"),
+}
+
+data class WeekdayDropBucket(
+    val dayOfWeek: DayOfWeek,
+    val label: String,
+    val jumpCount: Int,
+    val totalDelta: Long,
+)
 
 data class HourDropBucket(
     val hour: Int,
@@ -95,10 +117,22 @@ data class DropHeatmapSummary(
     val maxTotalDelta: Long,
     val totalJumps: Int,
     val totalAdded: Long,
+    val maxJumpCount: Int = 0,
+    val weekdayBuckets: List<WeekdayDropBucket> = emptyList(),
 )
 
 object DropHeatmapCalculator {
     const val MIN_SUDDEN_INCREASE_DELTA = MonitorTarget.INCREASE_ALERT_MIN_DELTA.toLong()
+
+    private val ARABIC_WEEK_ORDER = listOf(
+        DayOfWeek.SATURDAY to "السبت",
+        DayOfWeek.SUNDAY to "الأحد",
+        DayOfWeek.MONDAY to "الإثنين",
+        DayOfWeek.TUESDAY to "الثلاثاء",
+        DayOfWeek.WEDNESDAY to "الأربعاء",
+        DayOfWeek.THURSDAY to "الخميس",
+        DayOfWeek.FRIDAY to "الجمعة",
+    )
 
     fun compute(
         snapshots: List<MonitorSnapshotEntity>,
@@ -108,6 +142,8 @@ object DropHeatmapCalculator {
         val counts = IntArray(24)
         val deltas = LongArray(24)
         val hourEvents = Array(24) { mutableListOf<MonitorSnapshotEntity>() }
+        val dayCounts = IntArray(7)
+        val dayDeltas = LongArray(7)
         var totalJumps = 0
         var totalAdded = 0L
         val postZeroTimestamps = com.example.data.MonitorChainAnalytics.findPostZeroReadingTimestamps(snapshots)
@@ -120,13 +156,16 @@ object DropHeatmapCalculator {
                 snap.previousCount != null &&
                 snap.previousCount >= MonitorTarget.MIN_VALID_COUNT
             ) {
-                val hour = Instant.ofEpochMilli(snap.timestampMs)
-                    .atZone(zoneId)
-                    .hour
-                    .coerceIn(0, 23)
+                val zdt = Instant.ofEpochMilli(snap.timestampMs).atZone(zoneId)
+                val hour = zdt.hour.coerceIn(0, 23)
                 counts[hour] += 1
                 deltas[hour] += snap.delta
                 hourEvents[hour].add(snap)
+                val weekIdx = ARABIC_WEEK_ORDER.indexOfFirst { it.first == zdt.dayOfWeek }
+                if (weekIdx in 0..6) {
+                    dayCounts[weekIdx] += 1
+                    dayDeltas[weekIdx] += snap.delta
+                }
                 totalJumps += 1
                 totalAdded += snap.delta
             }
@@ -141,11 +180,21 @@ object DropHeatmapCalculator {
             )
         }
 
+        val weekdayBuckets = ARABIC_WEEK_ORDER.mapIndexed { idx, (dow, label) ->
+            WeekdayDropBucket(
+                dayOfWeek = dow,
+                label = label,
+                jumpCount = dayCounts[idx],
+                totalDelta = dayDeltas[idx],
+            )
+        }
+
         val peak = buckets
             .filter { it.jumpCount > 0 }
             .maxWithOrNull(compareBy<HourDropBucket> { it.totalDelta }.thenBy { it.jumpCount })
 
         val maxDelta = buckets.maxOfOrNull { it.totalDelta } ?: 0L
+        val maxJumps = buckets.maxOfOrNull { it.jumpCount } ?: 0
 
         return DropHeatmapSummary(
             buckets = buckets,
@@ -153,6 +202,8 @@ object DropHeatmapCalculator {
             maxTotalDelta = maxDelta,
             totalJumps = totalJumps,
             totalAdded = totalAdded,
+            maxJumpCount = maxJumps,
+            weekdayBuckets = weekdayBuckets,
         )
     }
 }
@@ -162,9 +213,39 @@ fun DropHeatmapCard(
     snapshots: List<MonitorSnapshotEntity>,
     modifier: Modifier = Modifier,
 ) {
-    val summary = remember(snapshots) { DropHeatmapCalculator.compute(snapshots) }
-    val cadence = remember(snapshots) { DropCadenceAnalyzer.analyze(snapshots) }
-    val peak = summary.peakHourBucket
+    var selectedPeriod by remember { mutableStateOf(HeatmapPeriodFilter.ALL) }
+    var selectedMetric by remember { mutableStateOf(HeatmapColorMetric.TOTAL_ADDED) }
+    val filteredSnapshots = remember(snapshots, selectedPeriod) {
+        val days = selectedPeriod.days ?: return@remember snapshots
+        val cutoffMs = System.currentTimeMillis() - (days * 86_400_000L)
+        snapshots.filter { it.timestampMs >= cutoffMs }
+    }
+    val summary = remember(filteredSnapshots) { DropHeatmapCalculator.compute(filteredSnapshots) }
+    val cadence = remember(filteredSnapshots) { DropCadenceAnalyzer.analyze(filteredSnapshots) }
+    val peak = remember(summary, selectedMetric) {
+        val active = summary.buckets.filter { it.jumpCount > 0 }
+        when (selectedMetric) {
+            HeatmapColorMetric.TOTAL_ADDED ->
+                active.maxWithOrNull(compareBy<HourDropBucket> { it.totalDelta }.thenBy { it.jumpCount })
+            HeatmapColorMetric.JUMP_COUNT ->
+                active.maxWithOrNull(compareBy<HourDropBucket> { it.jumpCount }.thenBy { it.totalDelta })
+        }
+    }
+    val peakWeekday = remember(summary.weekdayBuckets, selectedMetric) {
+        val active = summary.weekdayBuckets.filter { it.jumpCount > 0 }
+        when (selectedMetric) {
+            HeatmapColorMetric.TOTAL_ADDED ->
+                active.maxWithOrNull(compareBy<WeekdayDropBucket> { it.totalDelta }.thenBy { it.jumpCount })
+            HeatmapColorMetric.JUMP_COUNT ->
+                active.maxWithOrNull(compareBy<WeekdayDropBucket> { it.jumpCount }.thenBy { it.totalDelta })
+        }
+    }
+    val maxWeekdayDelta = remember(summary.weekdayBuckets) {
+        summary.weekdayBuckets.maxOfOrNull { it.totalDelta } ?: 0L
+    }
+    val maxWeekdayJumps = remember(summary.weekdayBuckets) {
+        summary.weekdayBuckets.maxOfOrNull { it.jumpCount } ?: 0
+    }
     var selectedBucketHour by remember { mutableStateOf<Int?>(null) }
     var showAllHoursDialog by remember { mutableStateOf(false) }
 
@@ -279,6 +360,99 @@ fun DropHeatmapCard(
                 }
             }
 
+            // Period filter chips: 15d, 30d, 60d, 90d, 120d, All
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("heatmap_period_filter_row"),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                HeatmapPeriodFilter.entries.forEach { period ->
+                    val selected = selectedPeriod == period
+                    Surface(
+                        onClick = { selectedPeriod = period },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        },
+                        border = BorderStroke(
+                            width = if (selected) 1.2.dp else 0.7.dp,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                            },
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("heatmap_period_${period.name}"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = period.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Color metric toggle: total added vs jump count
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("heatmap_metric_toggle_row"),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                HeatmapColorMetric.entries.forEach { metric ->
+                    val selected = selectedMetric == metric
+                    Surface(
+                        onClick = { selectedMetric = metric },
+                        shape = RoundedCornerShape(9.dp),
+                        color = if (selected) {
+                            SignalAmber.copy(alpha = 0.18f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
+                        },
+                        border = BorderStroke(
+                            width = if (selected) 1.2.dp else 0.7.dp,
+                            color = if (selected) {
+                                SignalAmber
+                            } else {
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                            },
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("heatmap_metric_${metric.name}"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = metric.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) SignalAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+
             // 4 rows x 6 hours interactive heatmap grid (LTR hour progression 00..23)
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -290,10 +464,21 @@ fun DropHeatmapCard(
                             for (colIndex in 0 until 6) {
                                 val hourIndex = rowIndex * 6 + colIndex
                                 val bucket = summary.buckets[hourIndex]
-                                val intensity = if (summary.maxTotalDelta > 0L && bucket.totalDelta > 0L) {
-                                    (bucket.totalDelta.toFloat() / summary.maxTotalDelta.toFloat()).coerceIn(0.18f, 1f)
-                                } else {
-                                    0f
+                                val intensity = when (selectedMetric) {
+                                    HeatmapColorMetric.TOTAL_ADDED -> {
+                                        if (summary.maxTotalDelta > 0L && bucket.totalDelta > 0L) {
+                                            (bucket.totalDelta.toFloat() / summary.maxTotalDelta.toFloat()).coerceIn(0.18f, 1f)
+                                        } else {
+                                            0f
+                                        }
+                                    }
+                                    HeatmapColorMetric.JUMP_COUNT -> {
+                                        if (summary.maxJumpCount > 0 && bucket.jumpCount > 0) {
+                                            (bucket.jumpCount.toFloat() / summary.maxJumpCount.toFloat()).coerceIn(0.18f, 1f)
+                                        } else {
+                                            0f
+                                        }
+                                    }
                                 }
                                 val isPeak = peak != null && peak.hour == bucket.hour
                                 val cellBg = when {
@@ -305,6 +490,11 @@ fun DropHeatmapCard(
                                     isPeak -> SignalAmber
                                     intensity > 0f -> SignalEmerald.copy(alpha = 0.55f)
                                     else -> Color.Transparent
+                                }
+                                val cellValueText = when {
+                                    bucket.jumpCount <= 0 -> "—"
+                                    selectedMetric == HeatmapColorMetric.TOTAL_ADDED -> "+${bucket.totalDelta}"
+                                    else -> "${bucket.jumpCount}×"
                                 }
 
                                 Box(
@@ -338,11 +528,11 @@ fun DropHeatmapCard(
                                             else MaterialTheme.colorScheme.onSurface,
                                         )
                                         Text(
-                                            text = if (bucket.totalDelta > 0L) "+${bucket.totalDelta}" else "—",
+                                            text = cellValueText,
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = JetBrainsMonoFamily,
                                             ),
-                                            color = if (bucket.totalDelta > 0L) {
+                                            color = if (bucket.jumpCount > 0) {
                                                 if (isPeak) SignalAmber else SignalEmerald
                                             } else {
                                                 MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
@@ -400,67 +590,152 @@ fun DropHeatmapCard(
                 Spacer(modifier = Modifier.height(0.dp))
             }
 
-            if (cadence.hasPrediction || cadence.topRecurringMinutes.isNotEmpty()) {
+            // 7-day-of-week comparison strip
+            if (summary.weekdayBuckets.isNotEmpty()) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (cadence.hasPrediction && cadence.predictedNextDropMs != null && cadence.medianGapMs != null) {
-                        val windowText = if (cadence.windowStartMs != null && cadence.windowEndMs != null) {
-                            "${TimeFormatter.formatTime12h(cadence.windowStartMs)} – ${TimeFormatter.formatTime12h(cadence.windowEndMs)}"
-                        } else {
-                            TimeFormatter.formatTime12h(cadence.predictedNextDropMs)
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("heatmap_weekday_comparison"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "مقارنة أيام الأسبوع",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (peakWeekday != null) {
                             Text(
-                                text = "الزيادة الكبيرة المتوقعة: $windowText",
-                                style = MaterialTheme.typography.labelMedium,
+                                text = "الأقوى: ${peakWeekday.label} (${peakWeekday.jumpCount}× • +${CountFormatter.formatCount(peakWeekday.totalDelta)})",
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = GeminiSapphire,
-                                modifier = Modifier.weight(1f),
+                                color = SignalAmber,
                             )
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = GeminiSapphire.copy(alpha = 0.14f),
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        summary.weekdayBuckets.forEach { dayBucket ->
+                            val isPeakDay = peakWeekday != null && peakWeekday.dayOfWeek == dayBucket.dayOfWeek
+                            val intensity = when (selectedMetric) {
+                                HeatmapColorMetric.TOTAL_ADDED -> {
+                                    if (maxWeekdayDelta > 0L && dayBucket.totalDelta > 0L) {
+                                        (dayBucket.totalDelta.toFloat() / maxWeekdayDelta.toFloat()).coerceIn(0.18f, 1f)
+                                    } else {
+                                        0f
+                                    }
+                                }
+                                HeatmapColorMetric.JUMP_COUNT -> {
+                                    if (maxWeekdayJumps > 0 && dayBucket.jumpCount > 0) {
+                                        (dayBucket.jumpCount.toFloat() / maxWeekdayJumps.toFloat()).coerceIn(0.18f, 1f)
+                                    } else {
+                                        0f
+                                    }
+                                }
+                            }
+                            val dayBg = when {
+                                isPeakDay -> SignalAmber.copy(alpha = 0.26f)
+                                intensity > 0f -> SignalEmerald.copy(alpha = 0.12f + intensity * 0.40f)
+                                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+                            }
+                            val dayBorder = when {
+                                isPeakDay -> SignalAmber
+                                intensity > 0f -> SignalEmerald.copy(alpha = 0.50f)
+                                else -> Color.Transparent
+                            }
+                            val dayValue = when {
+                                dayBucket.jumpCount <= 0 -> "—"
+                                selectedMetric == HeatmapColorMetric.TOTAL_ADDED -> "+${dayBucket.totalDelta}"
+                                else -> "${dayBucket.jumpCount}×"
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(dayBg)
+                                    .border(
+                                        width = if (isPeakDay) 1.3.dp else 0.7.dp,
+                                        color = dayBorder,
+                                        shape = RoundedCornerShape(8.dp),
+                                    )
+                                    .padding(vertical = 6.dp, horizontal = 2.dp)
+                                    .testTag("heatmap_weekday_${dayBucket.dayOfWeek.name}"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 Text(
-                                    text = "${cadence.confidenceLabel} (${cadence.confidenceScore}%)",
+                                    text = dayBucket.label,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = GeminiSapphire,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    fontWeight = if (isPeakDay) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isPeakDay) SignalAmber else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = dayValue,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFamily,
+                                    ),
+                                    color = if (dayBucket.jumpCount > 0) {
+                                        if (isPeakDay) SignalAmber else SignalEmerald
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                    },
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
-                        Text(
-                            text = "متوسط الفاصل الزمني: ${DropCadenceAnalyzer.formatDurationCompact(cadence.medianGapMs)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
-                    if (cadence.topRecurringMinutes.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                }
+            }
+
+            if (cadence.hasPrediction && cadence.predictedNextDropMs != null && cadence.medianGapMs != null) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val windowText = if (cadence.windowStartMs != null && cadence.windowEndMs != null) {
+                        "${TimeFormatter.formatTime12h(cadence.windowStartMs)} – ${TimeFormatter.formatTime12h(cadence.windowEndMs)}"
+                    } else {
+                        TimeFormatter.formatTime12h(cadence.predictedNextDropMs)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "الزيادة الكبيرة المتوقعة: $windowText",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = GeminiSapphire,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = GeminiSapphire.copy(alpha = 0.14f),
                         ) {
                             Text(
-                                text = "الدقائق الذهبية: ${DropCadenceAnalyzer.formatMinutesList(cadence.topRecurringMinutes)}",
+                                text = "${cadence.confidenceLabel} (${cadence.confidenceScore}%)",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = SignalEmerald,
-                                modifier = Modifier.weight(1f),
+                                color = GeminiSapphire,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                             )
-                            cadence.peak5MinSlotLabel?.let { slot ->
-                                Text(
-                                    text = "نطاق $slot (${cadence.peak5MinSharePercent}%)",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
                         }
                     }
+                    Text(
+                        text = "متوسط الفاصل الزمني: ${DropCadenceAnalyzer.formatDurationCompact(cadence.medianGapMs)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

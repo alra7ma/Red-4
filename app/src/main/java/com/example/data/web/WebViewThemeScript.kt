@@ -195,6 +195,7 @@ object WebViewThemeScript {
                 return false;
             }
 
+            var __rcThemeSeen = window.__rcThemeSeen || (window.__rcThemeSeen = (typeof WeakSet === "function" ? new WeakSet() : null));
             function scan() {
                 if (!document.body || root.getAttribute("data-rc-theme") === null) return;
                 var vw = window.innerWidth || 360;
@@ -203,6 +204,8 @@ object WebViewThemeScript {
                 var limit = Math.min(nodes.length, 2500);
                 for (var i = 0; i < limit; i++) {
                     var el = nodes[i];
+                    if (__rcThemeSeen && __rcThemeSeen.has(el)) continue;
+                    if (__rcThemeSeen) __rcThemeSeen.add(el);
                     if (el.getAttribute("data-vf-highlighted") === "1") continue;
                     var tag = el.tagName.toLowerCase();
                     if (tag === "svg") {
@@ -284,7 +287,7 @@ object WebViewThemeScript {
                     timer = setTimeout(function() {
                         timer = null;
                         scan();
-                    }, 180);
+                    }, 400);
                 });
                 window.__rcThemeObserver.observe(root, { childList: true, subtree: true });
             }
@@ -308,6 +311,8 @@ object WebViewThemeScript {
                 window.__rcThemeObserver.disconnect();
                 window.__rcThemeObserver = null;
             }
+            window.__rcThemeSeen = null;
+            window.__rcThemeDclBound = false;
             var tagged = document.querySelectorAll("[data-rc-bg],[data-rc-fg],[data-rc-bd],[data-rc-no-grad],[data-rc-link],[data-rc-svg-fg],[data-rc-svg-stroke]");
             for (var i = 0; i < tagged.length; i++) {
                 var el = tagged[i];

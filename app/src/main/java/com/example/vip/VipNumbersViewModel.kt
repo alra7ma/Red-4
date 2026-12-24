@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -363,7 +364,7 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
                             }
                     }
                     map.mapValues { (_, set) -> set.sorted() }
-                }.collect { groupedSurges ->
+                }.flowOn(Dispatchers.Default).collect { groupedSurges ->
                     surgeTimestampsByCounterKey = groupedSurges
                     _uiState.update { state ->
                         val activeSource = normalizeVipSourceUrl(state.targetUrl)
@@ -762,7 +763,6 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
             )
         }
         autoStartDelayJob = viewModelScope.launch {
-            delay(150L)
             if (!userStoppedManually && activeWebView != null) {
                 startBatchScrollExtraction(allowEarlyDomStart = true, isAutoTrigger = true)
             }
@@ -935,7 +935,7 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
                 VipBatchScrollScript.buildBatch28ScrollJs(
                     targetCount = targetSnapshot,
                     liteMode = true,
-                    preScrollDelayMs = 600L,
+                    preScrollDelayMs = 0L,
                 ),
                 null,
             )
@@ -1068,7 +1068,7 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
                 ) { telemetry ->
                     val nowMs = System.currentTimeMillis()
                     val isTerminal = telemetry.analyzedCount >= telemetry.totalCount
-                    if (!isTerminal && nowMs - lastTelemetryEmitMs < 75L) return@analyzeHtmlFast
+                    if (!isTerminal && nowMs - lastTelemetryEmitMs < 32L) return@analyzeHtmlFast
                     lastTelemetryEmitMs = nowMs
                     if (normalizeVipSourceUrl(_uiState.value.targetUrl) == normalizedSource) {
                         _uiState.update { state ->

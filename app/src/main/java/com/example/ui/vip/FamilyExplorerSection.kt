@@ -304,6 +304,7 @@ internal fun FamilyGroupCard(
     onToggleStar: (AnalyzedNumber) -> Unit,
     onCopy: (String) -> Unit,
     onReserve: (String) -> Unit,
+    hideAllActions: Boolean = false,
 ) {
     val context = LocalContext.current
     var copiedGroup by remember(title, numbers) { mutableStateOf(false) }
@@ -420,6 +421,7 @@ internal fun FamilyGroupCard(
                         onReserve = { onReserve(analyzedItem.number) },
                         cardTagPrefix = cardTagPrefix,
                         highlightedDigitIndices = varyingDigitIndices,
+                        hideAllActions = hideAllActions,
                     )
                 }
             }

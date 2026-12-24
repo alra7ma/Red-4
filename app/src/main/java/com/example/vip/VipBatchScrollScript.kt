@@ -84,13 +84,13 @@ object VipBatchScrollScript {
 
             function computeAdaptiveThrottleMs() {
                 if (isLiteMode) {
-                    if (rollingLatencyMs <= 120) return 8;
-                    if (rollingLatencyMs <= 280) return 18;
-                    return 32;
+                    if (rollingLatencyMs <= 120) return 4;
+                    if (rollingLatencyMs <= 280) return 10;
+                    return 18;
                 }
-                if (rollingLatencyMs <= 100) return 12;
-                if (rollingLatencyMs <= 260) return 24;
-                return 40;
+                if (rollingLatencyMs <= 100) return 6;
+                if (rollingLatencyMs <= 260) return 12;
+                return 24;
             }
 
             function updateSpeedMetrics(sampleMs, gainedCount) {
@@ -131,12 +131,12 @@ object VipBatchScrollScript {
                             return window.__vipOrigFetch.apply(this, arguments).then(
                                 function(res) {
                                     window.__vipInFlightRequests = Math.max(0, window.__vipInFlightRequests - 1);
-                                    if (window.__vipInFlightRequests === 0) setTimeout(wakeWaiter, 4);
+                                    if (window.__vipInFlightRequests === 0) wakeWaiter();
                                     return res;
                                 },
                                 function(err) {
                                     window.__vipInFlightRequests = Math.max(0, window.__vipInFlightRequests - 1);
-                                    if (window.__vipInFlightRequests === 0) setTimeout(wakeWaiter, 4);
+                                    if (window.__vipInFlightRequests === 0) wakeWaiter();
                                     throw err;
                                 }
                             );
@@ -154,7 +154,7 @@ object VipBatchScrollScript {
                                 if (done) return;
                                 done = true;
                                 window.__vipInFlightRequests = Math.max(0, window.__vipInFlightRequests - 1);
-                                if (window.__vipInFlightRequests === 0) setTimeout(wakeWaiter, 4);
+                                if (window.__vipInFlightRequests === 0) wakeWaiter();
                             };
                             this.addEventListener('loadend', onEnd, { once: true });
                             this.addEventListener('abort', onEnd, { once: true });
@@ -497,7 +497,7 @@ object VipBatchScrollScript {
 
             function hasActiveLoader() {
                 var now = Date.now();
-                if (now - cachedLoaderAt < 65) return cachedLoaderVal;
+                if (now - cachedLoaderAt < 100) return cachedLoaderVal;
                 cachedLoaderAt = now;
                 var nodes = document.querySelectorAll('.spinner, .loader, [class*="spinner"], [class*="loader"], [role="progressbar"], [aria-busy="true"]');
                 var visible = false;
@@ -593,7 +593,7 @@ object VipBatchScrollScript {
                 }
 
                 if (bouncedTargets.length > 0 || shouldBounceWindow) {
-                    await sleepOrWake(80);
+                    await sleepOrWake(30);
                     for (var bi = 0; bi < bouncedTargets.length; bi++) {
                         var bt = bouncedTargets[bi];
                         var curMax = Math.max(bt.maxTop, Math.max(0, bt.el.scrollHeight - bt.el.clientHeight));
@@ -682,7 +682,7 @@ object VipBatchScrollScript {
                             'جاري التمرير وتهيئة القائمة…'
                         );
                     }
-                    await sleepOrWake(60);
+                    await sleepOrWake(25);
                 }
             }
 
@@ -690,7 +690,7 @@ object VipBatchScrollScript {
                 var startedAt = Date.now();
                 var atBottom = scrollInfo.targets.some(isNearBottom);
                 if (!atBottom && scrollInfo.moved && !hasActiveNetworkOrLoader() && stagnant === 0) {
-                    var fastGapMs = isLiteMode ? 16 : 24;
+                    var fastGapMs = isLiteMode ? 8 : 12;
                     await sleepOrWake(fastGapMs);
                     collectParagraphs(false);
                     updateSpeedMetrics(Date.now() - startedAt, uniqueNumbers.size - prevUniqueCount);
@@ -699,16 +699,16 @@ object VipBatchScrollScript {
 
                 var hasGoal = Number(window.__vipTargetCount || 0) > 0;
                 var nearTarget = hasNearTargetTolerance();
-                var adaptiveCeiling = Math.max(450, Math.min(1800, Math.round(rollingLatencyMs * 2.2) + stagnant * 220));
+                var adaptiveCeiling = Math.max(300, Math.min(1400, Math.round(rollingLatencyMs * 1.8) + stagnant * 160));
                 var maxWaitMs = hasActiveNetworkOrLoader()
-                    ? 2400
+                    ? 1800
                     : (nearTarget && stagnant >= 1
-                        ? 220
+                        ? 140
                         : (hasGoal
                             ? adaptiveCeiling
-                            : (stagnant >= 3 ? Math.max(450, adaptiveCeiling) : Math.min(1100, adaptiveCeiling))));
-                var gainIdleWindowMs = rollingLatencyMs <= 150 ? 28 : 65;
-                var pollStepMs = rollingLatencyMs <= 150 ? 20 : 35;
+                            : (stagnant >= 3 ? Math.max(300, adaptiveCeiling) : Math.min(850, adaptiveCeiling))));
+                var gainIdleWindowMs = rollingLatencyMs <= 150 ? 16 : 35;
+                var pollStepMs = rollingLatencyMs <= 150 ? 12 : 20;
                 var deadline = Date.now() + maxWaitMs;
                 var lastGainSeenAt = 0;
 

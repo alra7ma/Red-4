@@ -23,6 +23,8 @@ import com.example.util.BackupSummary
 import com.example.util.LocalBackupHelper
 import com.example.util.LocalBackupPayload
 import com.example.util.QuietHoursHelper
+import com.example.util.RedAutoMonitorSchedule
+import com.example.util.RedAutoMonitorScheduler
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -208,6 +210,21 @@ class MonitorRepository(
 
     suspend fun getCountersSnapshot(): List<CounterProfile> = countersFlow.first()
 
+    private suspend fun resolveRedAutoSchedule(
+        counter: CounterProfile,
+        nowMs: Long,
+    ): RedAutoMonitorSchedule? {
+        if (counter.key != MonitorTarget.KEY_RED || !counter.config.autoSmartMonitoringEnabled) {
+            return null
+        }
+        val snapshots = snapshotDao.getAllByCounterKeyAscOnce(counter.key)
+        return RedAutoMonitorScheduler.resolveSchedule(
+            nowMs = nowMs,
+            snapshots = snapshots,
+            fallbackLastSurgeMs = counter.stats.lastSuddenIncreaseTimestampMs,
+        )
+    }
+
     suspend fun computeNextLoopDelayMs(): Long {
         val prefs = preferencesFlow.first()
         val allCounters = countersFlow.first()
@@ -226,13 +243,22 @@ class MonitorRepository(
         val nextMap = LinkedHashMap<String, Long>(monitored.size)
         var minDelayMs = Long.MAX_VALUE
         monitored.forEach { counter ->
-            val intervalMs = counter.effectiveIntervalSeconds(prefs.intervalSeconds) * 1000L
-            val lastCheck = counter.stats.lastCheckTimestampMs
-            val delayForCounter = if (lastCheck == null) {
-                1_000L
+            val smartSchedule = resolveRedAutoSchedule(counter, now)
+            val delayForCounter = if (smartSchedule != null) {
+                RedAutoMonitorScheduler.computeDelayMs(
+                    nowMs = now,
+                    lastCheckTimestampMs = counter.stats.lastCheckTimestampMs,
+                    schedule = smartSchedule,
+                )
             } else {
-                val elapsed = (now - lastCheck).coerceAtLeast(0L)
-                (intervalMs - elapsed).coerceIn(1_000L, intervalMs)
+                val intervalMs = counter.effectiveIntervalSeconds(prefs.intervalSeconds) * 1000L
+                val lastCheck = counter.stats.lastCheckTimestampMs
+                if (lastCheck == null) {
+                    1_000L
+                } else {
+                    val elapsed = (now - lastCheck).coerceAtLeast(0L)
+                    (intervalMs - elapsed).coerceIn(1_000L, intervalMs)
+                }
             }
             nextMap[counter.key] = now + delayForCounter
             if (delayForCounter < minDelayMs) {
@@ -276,7 +302,9 @@ class MonitorRepository(
                     val monitored = allCounters.filter { it.isMonitoringEnabled }
                     val nowMs = System.currentTimeMillis()
                     monitored.filter { counter ->
-                        val intervalMs = counter.effectiveIntervalSeconds(prefs.intervalSeconds) * 1000L
+                        val smartSchedule = resolveRedAutoSchedule(counter, nowMs)
+                        val intervalMs = smartSchedule?.intervalMs
+                            ?: (counter.effectiveIntervalSeconds(prefs.intervalSeconds) * 1000L)
                         val lastCheck = counter.stats.lastCheckTimestampMs
                         lastCheck == null || (nowMs - lastCheck) >= (intervalMs - 500L)
                     }
@@ -330,12 +358,14 @@ class MonitorRepository(
         globalPrefs: MonitorPreferences,
     ): CheckOutcome {
         val shouldCaptureVipSnapshot = globalPrefs.autoVipSnapshotOnDropEnabled
+        val smartSchedule = resolveRedAutoSchedule(target, System.currentTimeMillis())
         val (fetchResult, capturedParagraphsHtml) = counterFetcher.fetchCounterWithSnapshotOnIncrease(
             url = target.url,
             customSelector = target.cssSelector,
             previousCount = target.stats.lastKnownCount?.takeIf { it >= MonitorTarget.MIN_VALID_COUNT },
             captureOnIncrease = shouldCaptureVipSnapshot,
-            scanIntervalSeconds = target.effectiveIntervalSeconds(globalPrefs.intervalSeconds),
+            scanIntervalSeconds = smartSchedule?.intervalSeconds
+                ?: target.effectiveIntervalSeconds(globalPrefs.intervalSeconds),
         )
         return stateWriteMutex.withLock {
             val latestPrefs = preferencesFlow.first()
@@ -728,13 +758,22 @@ class MonitorRepository(
         }
         val computedNextMs = if (enabled && counter != null) {
             val now = System.currentTimeMillis()
-            val intervalMs = counter.effectiveIntervalSeconds(prefs.intervalSeconds) * 1000L
-            val lastCheck = counter.stats.lastCheckTimestampMs
-            val delayMs = if (lastCheck == null) {
-                1_000L
+            val smartSchedule = resolveRedAutoSchedule(counter, now)
+            val delayMs = if (smartSchedule != null) {
+                RedAutoMonitorScheduler.computeDelayMs(
+                    nowMs = now,
+                    lastCheckTimestampMs = counter.stats.lastCheckTimestampMs,
+                    schedule = smartSchedule,
+                )
             } else {
-                val elapsed = (now - lastCheck).coerceAtLeast(0L)
-                (intervalMs - elapsed).coerceIn(1_000L, intervalMs)
+                val intervalMs = counter.effectiveIntervalSeconds(prefs.intervalSeconds) * 1000L
+                val lastCheck = counter.stats.lastCheckTimestampMs
+                if (lastCheck == null) {
+                    1_000L
+                } else {
+                    val elapsed = (now - lastCheck).coerceAtLeast(0L)
+                    (intervalMs - elapsed).coerceIn(1_000L, intervalMs)
+                }
             }
             now + delayMs
         } else {

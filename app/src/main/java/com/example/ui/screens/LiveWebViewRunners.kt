@@ -97,10 +97,11 @@ internal suspend fun runReserveNumberLoop(
         val js = VodafoneReserveScript.buildReserveNumberJs(
             phoneNumber = numberToReserve,
             attemptNonce = activeNonce,
+            postCardClickDelayMs = 100L,
             resumeStage = resumeStage,
         )
         val parsed = webView.evaluateJsonObject(js)
-        var nextDelayMs = 180L
+        var nextDelayMs = 90L
         if (parsed != null) {
             val status = parsed.optString("status")
             val remainingMs = parsed.optLong("remainingMs", 0L)
@@ -121,7 +122,7 @@ internal suspend fun runReserveNumberLoop(
             // Dispatch genuine OS-level isTrusted MotionEvent tap if JS requests it
             if (parsed.optBoolean("needsRealTap") && isWebViewAlive()) {
                 val nowMs = SystemClock.uptimeMillis()
-                if (nowMs - lastRealTapAtMs >= 120L) {
+                if (nowMs - lastRealTapAtMs >= 60L) {
                     lastRealTapAtMs = nowMs
                     val tapX = parsed.optDouble("tapX", -1.0).toFloat()
                     val tapY = parsed.optDouble("tapY", -1.0).toFloat()
@@ -139,12 +140,12 @@ internal suspend fun runReserveNumberLoop(
                         lineNotFoundAborted = true
                         break
                     }
-                    nextDelayMs = 220L
+                    nextDelayMs = 120L
                 }
                 "INPUT_FILLED_WAITING_CARD" -> {
                     notFoundConsecutive = 0
                     onStatusChange(null)
-                    nextDelayMs = 180L
+                    nextDelayMs = 90L
                 }
                 "CARD_CLICKED_WAITING_DELAY" -> {
                     notFoundConsecutive = 0
@@ -154,19 +155,19 @@ internal suspend fun runReserveNumberLoop(
                             "تم اختيار الخط $numberToReserve لـ ${it.fullName}…"
                         } ?: "تم اختيار الخط $numberToReserve • جاري المتابعة…",
                     )
-                    nextDelayMs = remainingMs.coerceIn(50L, VodafoneReserveScript.POST_CARD_CLICK_DELAY_MS) + 25L
+                    nextDelayMs = remainingMs.coerceIn(20L, 120L) + 15L
                 }
                 "WAITING_BOTTOM_BUTTON" -> {
                     onStatusChange("جاري الضغط على «إختر هذا الخط»…")
-                    nextDelayMs = 150L
+                    nextDelayMs = 80L
                 }
                 "LINE_CHOSEN_WAITING_PLAN", "WAITING_PLAN_BUTTON" -> {
                     onStatusChange("تم اختيار الخط • جاري اختيار الباقة…")
-                    nextDelayMs = 180L
+                    nextDelayMs = 90L
                 }
                 "PLAN_CLICKED_WAITING_SUMMARY", "WAITING_BUYING_FOR_WHO" -> {
                     onStatusChange("تم اختيار الباقة • بانتظار ظهور خيار «لنفسي»…")
-                    nextDelayMs = 180L
+                    nextDelayMs = 90L
                 }
                 "MYSELF_SELECTED", "DONE" -> {
                     finished = true
@@ -215,7 +216,7 @@ internal suspend fun runManualReserveDetectorLoop(
     var pendingSelectedSinceMs = 0L
 
     while (isWebViewAlive() && isPageTrusted() && !isLoading()) {
-        delay(250L)
+        delay(120L)
         val parsed = webView.evaluateJsonObject(detectJs)
         if (parsed == null) {
             pendingDigits = null
@@ -240,7 +241,7 @@ internal suspend fun runManualReserveDetectorLoop(
             if (pendingSelectedDigits != selectedDigits) {
                 pendingSelectedDigits = selectedDigits
                 pendingSelectedSinceMs = nowMs
-            } else if (nowMs - pendingSelectedSinceMs >= 250L) {
+            } else if (nowMs - pendingSelectedSinceMs >= 100L) {
                 onTriggerReserve(selectedDigits, VodafoneReserveScript.STAGE_AFTER_CARD_CLICKED, nowMs)
                 break
             }
@@ -313,6 +314,7 @@ internal suspend fun runFillUserDetailsLoop(
         lastName = user.lastName,
         paymentProofOption = user.paymentProofOption.name,
         attemptNonce = attemptNonce,
+        preNextClickDelayMs = 80L,
     )
     var nidDone = false
     var firstDone = false
@@ -325,7 +327,7 @@ internal suspend fun runFillUserDetailsLoop(
     var attempt = 0
     while (attempt < 150 && !goToPaymentDone && isWebViewAlive() && isPageTrusted()) {
         attempt += 1
-        var nextFillDelayMs = 150L
+        var nextFillDelayMs = 80L
         val parsed = webView.evaluateJsonObject(js)
         if (parsed != null) {
             nidDone = parsed.optBoolean("nationalIdFilled") || nidDone
@@ -339,31 +341,31 @@ internal suspend fun runFillUserDetailsLoop(
             when (parsed.optString("status")) {
                 "WAITING_FIELDS" -> {
                     onStatusChange("جاري إدخال بيانات ${user.fullName}…")
-                    nextFillDelayMs = 160L
+                    nextFillDelayMs = 90L
                 }
                 "FIELDS_FILLED_WAITING_NEXT" -> {
                     onStatusChange("تم إدخال بيانات ${user.fullName} • جاري الضغط على «التالي»…")
-                    nextFillDelayMs = 120L
+                    nextFillDelayMs = 70L
                 }
                 "NEXT_CLICKED_WAITING_PAYMENT", "WAITING_PAYMENT_SECTION" -> {
                     onStatusChange("تم الضغط على «التالي» • بانتظار «بيانات دعم الدفع»…")
-                    nextFillDelayMs = 170L
+                    nextFillDelayMs = 90L
                 }
                 "VERIFYING_PAYMENT_OPTION" -> {
                     onStatusChange("جاري اختيار «${user.paymentProofOption.label}»…")
-                    nextFillDelayMs = 110L
+                    nextFillDelayMs = 60L
                 }
                 "WAITING_CONSENT_CHECKBOX" -> {
                     onStatusChange("تم اختيار «${user.paymentProofOption.label}» • جاري تحديد مربع الموافقة…")
-                    nextFillDelayMs = 130L
+                    nextFillDelayMs = 75L
                 }
                 "VERIFYING_CONSENT_CHECKBOX" -> {
                     onStatusChange("جاري التحقق من تحديد مربع الموافقة…")
-                    nextFillDelayMs = 100L
+                    nextFillDelayMs = 60L
                 }
                 "WAITING_GO_TO_PAYMENT" -> {
                     onStatusChange("تمت الموافقة • جاري الضغط على «الذهاب للدفع»…")
-                    nextFillDelayMs = 130L
+                    nextFillDelayMs = 75L
                 }
                 "DONE" -> {
                     goToPaymentDone = true
@@ -399,7 +401,7 @@ internal suspend fun runMyselfSelectedDetectorLoop(
 ) {
     val detectMyselfJs = VodafoneReserveScript.buildDetectMyselfSelectedJs()
     while (isPromptShowing() && isWebViewAlive() && isPageTrusted() && !isLoading()) {
-        delay(200L)
+        delay(100L)
         val parsed = webView.evaluateJsonObject(detectMyselfJs) ?: continue
         if (parsed.optBoolean("selected", false)) {
             onMyselfSelected()
@@ -425,13 +427,13 @@ internal suspend fun runCheckoutPhaseLoop(
     var centeredPasses = 0
     while (attempt < 220 && isWebViewAlive() && isPageTrusted() && getCheckoutPhase() != null) {
         if (isLoading()) {
-            delay(180L)
+            delay(100L)
             continue
         }
         attempt += 1
         val js = VodafoneReserveScript.buildCheckoutStepJs(activePhase)
         val parsed = webView.evaluateJsonObject(js)
-        var nextDelayMs = 200L
+        var nextDelayMs = 100L
         if (parsed != null) {
             when (parsed.optString("status")) {
                 "CART_PROCEED_CLICKED" -> {
@@ -439,22 +441,22 @@ internal suspend fun runCheckoutPhaseLoop(
                     onPhaseChange(activePhase)
                     centeredPasses = 0
                     onStatusChange("تم الضغط على «المتابعة إلى الدفع» • جاري تحميل صفحة إتمام الشراء…")
-                    nextDelayMs = 450L
+                    nextDelayMs = 200L
                 }
                 "COMPLETE_PURCHASE_VISIBLE" -> {
                     activePhase = VodafoneReserveScript.CHECKOUT_PHASE_CENTER_COMPLETE_PURCHASE
                     onPhaseChange(activePhase)
                     centeredPasses = 0
                     onStatusChange("جاري التمرير إلى زر «إتمام عملية الشراء»…")
-                    nextDelayMs = 150L
+                    nextDelayMs = 80L
                 }
                 "WAITING_CART_BUTTON" -> {
                     onStatusChange("بانتظار زر «المتابعة إلى الدفع» في عربة التسوق…")
-                    nextDelayMs = 200L
+                    nextDelayMs = 100L
                 }
                 "WAITING_COMPLETE_PURCHASE" -> {
                     onStatusChange("جاري النزول إلى زر «إتمام عملية الشراء»…")
-                    nextDelayMs = 220L
+                    nextDelayMs = 110L
                 }
                 "COMPLETE_PURCHASE_CENTERED" -> {
                     centeredPasses += 1
@@ -464,7 +466,7 @@ internal suspend fun runCheckoutPhaseLoop(
                         break
                     }
                     onStatusChange("جاري تثبيت زر «إتمام عملية الشراء» في وسط الشاشة…")
-                    nextDelayMs = 450L
+                    nextDelayMs = 180L
                 }
             }
         }

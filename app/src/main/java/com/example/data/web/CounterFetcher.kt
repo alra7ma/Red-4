@@ -232,11 +232,11 @@ class WebViewCounterFetcher(private val context: Context) : CounterFetcher {
         }
 
         private fun adaptivePollDelayMs(attempt: Int): Long = when {
-            attempt < 6 -> 120L
-            attempt < 16 -> 240L
-            attempt < 32 -> 420L
-            attempt < 68 -> 650L
-            else -> 800L
+            attempt < 8 -> 60L
+            attempt < 20 -> 120L
+            attempt < 40 -> 240L
+            attempt < 80 -> 400L
+            else -> 600L
         }
     }
 
@@ -655,7 +655,7 @@ class WebViewCounterFetcher(private val context: Context) : CounterFetcher {
                 runCatching {
                     webView.evaluateJavascript(VipBatchScrollScript.buildStopJs(), null)
                 }
-                delay(250L)
+                delay(80L)
                 finish(null)
             }
         }
@@ -675,7 +675,7 @@ class WebViewCounterFetcher(private val context: Context) : CounterFetcher {
                 VipBatchScrollScript.buildBatch28ScrollJs(
                     targetCount = targetCount,
                     liteMode = true,
-                    preScrollDelayMs = 500L,
+                    preScrollDelayMs = 0L,
                 ),
                 null,
             )
@@ -692,7 +692,7 @@ class WebViewCounterFetcher(private val context: Context) : CounterFetcher {
     ): String? = suspendCancellableCoroutine { cont ->
         var resumed = false
         progressListener = { newProgress, currentUrl ->
-            if (!resumed && newProgress >= 85 && currentUrl != null && currentUrl != "about:blank") {
+            if (!resumed && newProgress >= 75 && currentUrl != null && currentUrl != "about:blank") {
                 resumed = true
                 progressListener = null
                 cont.resume(null)

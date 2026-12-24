@@ -433,6 +433,7 @@ private fun StatsNumbersDetailView(
                             onToggleStar = onToggleStar,
                             onCopy = onCopyNumber,
                             onReserve = onReserveNumber,
+                            hideAllActions = true,
                         )
                     }
                 }
@@ -446,6 +447,7 @@ private fun StatsNumbersDetailView(
                         onCopy = { onCopyNumber(item.number) },
                         onReserve = { onReserveNumber(item.number) },
                         cardTagPrefix = "stats",
+                        hideAllActions = true,
                     )
                 }
             }

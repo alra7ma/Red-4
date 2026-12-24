@@ -233,39 +233,38 @@ class VipReserveAndFamiliesTest {
     }
 
     @Test
-    fun `stats detail view shows reserve button next to each number`() {
+    fun `stats detail view shows number only without any action buttons`() {
         val analysis = SpecAnalyzer.analyzeHtml("<p>01043333506</p>")
-        var reserved: String? = null
         composeRule.setContent {
             RedCounterTheme {
                 StatsTabScreen(
                     analysisResult = analysis,
-                    onReserveNumber = { reserved = it },
+                    onReserveNumber = {},
                     onCopiedReport = {},
                 )
             }
         }
         composeRule.waitForIdle()
 
-        // Open GROUP_1 row (index 8) or GROUP_2 (index 9) depending on rule classification
         val targetRow = listOf(8, 9, 10, 5, 6, 7).first { idx ->
             analysis.statsTable20.firstOrNull { it.index == idx }?.count ?: 0 > 0
         }
         composeRule.onNodeWithTag("stats_row_$targetRow").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("stats_reserve_01043333506").performScrollTo().assertIsDisplayed().performClick()
-        assertEquals("01043333506", reserved)
+        composeRule.onNodeWithTag("stats_card_01043333506").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("stats_reserve_01043333506").assertDoesNotExist()
+        composeRule.onNodeWithTag("stats_star_01043333506").assertDoesNotExist()
+        composeRule.onNodeWithTag("stats_copy_01043333506").assertDoesNotExist()
     }
 
     @Test
-    fun `vault shows reserve button only for available numbers and hides it for unavailable ones`() {
+    fun `vault shows only number and delete button inside each card`() {
         val analysis = SpecAnalyzer.analyzeHtml("<p>01043333506</p>")
         val entries = listOf(
             VipVaultEntry(number = "01043333506", savedAtMs = 1L),
             VipVaultEntry(number = "01099998888", savedAtMs = 2L),
         )
-        var reservedPair: Pair<String, String>? = null
         composeRule.setContent {
             RedCounterTheme {
                 VaultTabScreen(
@@ -273,20 +272,22 @@ class VipReserveAndFamiliesTest {
                     analysisResult = analysis,
                     onUpdateNote = { _, _ -> },
                     onRemoveEntry = {},
-                    onReserveNumber = { num, src -> reservedPair = num to src },
+                    onReserveNumber = { _, _ -> },
                     onCopied = {},
                 )
             }
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("vault_reserve_btn_01043333506").performScrollTo().assertIsDisplayed().performClick()
-        assertEquals("01043333506", reservedPair?.first)
-        composeRule.onNodeWithTag("vault_reserve_btn_01099998888").assertDoesNotExist()
+        composeRule.onNodeWithTag("vault_delete_btn_01043333506").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("vault_delete_btn_01099998888").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("vault_reserve_btn_01043333506").assertDoesNotExist()
+        composeRule.onNodeWithTag("vault_copy_btn_01043333506").assertDoesNotExist()
+        composeRule.onNodeWithTag("vault_edit_note_btn_01043333506").assertDoesNotExist()
     }
 
     @Test
-    fun `stats chain and pair rows render each group in its own box with reserve button`() {
+    fun `stats chain and pair rows render each group with number-only cards and no action buttons`() {
         val analysis = SpecAnalyzer.analyzeHtml(
             """
             <p>01022223300</p>
@@ -301,14 +302,12 @@ class VipReserveAndFamiliesTest {
             <p>01039991866</p>
             """.trimIndent()
         )
-        var reserved: String? = null
-        var starred: String? = null
         composeRule.setContent {
             RedCounterTheme {
                 StatsTabScreen(
                     analysisResult = analysis,
-                    onToggleStar = { starred = it.number },
-                    onReserveNumber = { reserved = it },
+                    onToggleStar = {},
+                    onReserveNumber = {},
                     onCopiedReport = {},
                 )
             }
@@ -328,19 +327,15 @@ class VipReserveAndFamiliesTest {
         composeRule.onNode(hasText("طول 3", substring = true)).assertDoesNotExist()
         composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("${chain1Prefix}_card_01022223300"))
         composeRule.onNodeWithTag("${chain1Prefix}_card_01022223300").assertIsDisplayed()
-        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("${chain1Prefix}_copy_01022223300"))
-        composeRule.onNodeWithTag("${chain1Prefix}_copy_01022223300").assertIsDisplayed()
-        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("${chain1Prefix}_star_01022223300"))
-        composeRule.onNodeWithTag("${chain1Prefix}_star_01022223300").performClick()
-        assertEquals("01022223300", starred)
+        composeRule.onNodeWithTag("${chain1Prefix}_copy_01022223300").assertDoesNotExist()
+        composeRule.onNodeWithTag("${chain1Prefix}_star_01022223300").assertDoesNotExist()
+        composeRule.onNodeWithTag("${chain1Prefix}_reserve_01022223300").assertDoesNotExist()
 
         composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("stats_group_divider_1"))
         composeRule.onNodeWithTag("stats_group_divider_1").assertIsDisplayed()
         composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("${chain2Prefix}_box"))
         composeRule.onNodeWithTag("${chain2Prefix}_box").assertIsDisplayed()
-        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("${chain2Prefix}_reserve_01022224200"))
-        composeRule.onNodeWithTag("${chain2Prefix}_reserve_01022224200").performClick()
-        assertEquals("01022224200", reserved)
+        composeRule.onNodeWithTag("${chain2Prefix}_reserve_01022224200").assertDoesNotExist()
 
         // Return to Stats list and open Row 23 = زوج بفارق 100
         composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("stats_detail_back_button"))
@@ -362,9 +357,7 @@ class VipReserveAndFamiliesTest {
         composeRule.onNodeWithTag("${pair1Prefix}_card_01039991822").assertIsDisplayed()
         composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("${pair2Prefix}_box"))
         composeRule.onNodeWithTag("${pair2Prefix}_box").assertIsDisplayed()
-        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("${pair2Prefix}_reserve_01039991866"))
-        composeRule.onNodeWithTag("${pair2Prefix}_reserve_01039991866").performClick()
-        assertEquals("01039991866", reserved)
+        composeRule.onNodeWithTag("${pair2Prefix}_reserve_01039991866").assertDoesNotExist()
     }
 
     @Test
@@ -737,7 +730,12 @@ class VipReserveAndFamiliesTest {
         }
         composeRule.waitForIdle()
 
+        // Default on first run after increase is ALL_NEW_NUMBERS => sort bar is visible
+        composeRule.onNodeWithTag("registry_sort_bar").assertIsDisplayed()
+
         // Hidden in ALL_ACCEPTED
+        composeRule.onNodeWithTag("registry_filter_all_accepted").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("registry_sort_bar").assertDoesNotExist()
 
         // Shown in ALL_NUMBERS

@@ -708,7 +708,7 @@ class ChartAndLifecycleFeaturesTest {
         composeRule.onNodeWithTag("floating_overlay_hint_notice").assertDoesNotExist()
         composeRule.onNodeWithTag("floating_overlay_customizer_card").assertDoesNotExist()
 
-        composeRule.onNodeWithTag("switch_floating_overlay").performClick()
+        composeRule.onNodeWithTag("switch_floating_overlay").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("floating_overlay_hint_notice").assertDoesNotExist()
         composeRule.onNodeWithTag("floating_overlay_customizer_card").assertExists()
@@ -939,7 +939,7 @@ class ChartAndLifecycleFeaturesTest {
             "Expected switch_floating_overlay.top ($floatingSwitchTop) >= switch_persistent_notification.bottom ($persistentBottom)",
             floatingSwitchTop >= persistentBottom,
         )
-        composeRule.onNodeWithTag("switch_floating_overlay").performClick()
+        composeRule.onNodeWithTag("switch_floating_overlay").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(1, overlayPermissionRequests)
         composeRule.onNodeWithTag("settings_list")

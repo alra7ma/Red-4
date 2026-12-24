@@ -560,7 +560,6 @@ class RedMonitorService : Service() {
                     repository.setPausedNoInternet(false)
                 }
 
-                repository.computeNextLoopDelayMs()
                 runSingleCycleSafely(respectPerCounterIntervals = true)
 
                 val (_, postCounters) = repository.prefsAndCountersFlow.first()

@@ -642,7 +642,6 @@ fun RedCounterMonitorRoot(
             alreadyPrompted = alreadyPrompted,
         ) ?: return@LaunchedEffect
 
-        kotlinx.coroutines.delay(450L)
         if (waitingForSystemPromptReturn || waitingForNotificationPrompt || showUnusedAppRestrictionsDialog) {
             return@LaunchedEffect
         }
@@ -909,6 +908,7 @@ fun RedCounterMonitorRoot(
                                             intervalSecondsOverride = seconds,
                                             alertCooldownSeconds = 0,
                                             accentColorArgb = null,
+                                            autoSmartMonitoringEnabled = false,
                                         ),
                                     )
                                 },

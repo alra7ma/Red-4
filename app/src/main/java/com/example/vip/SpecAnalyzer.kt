@@ -63,6 +63,7 @@ object SpecAnalyzer {
         val workerCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
         val microBatchSize = (total / (workerCount * 4)).coerceIn(32, 160)
         val completed = java.util.concurrent.atomic.AtomicInteger(0)
+        val lastProgressMs = java.util.concurrent.atomic.AtomicLong(0L)
         val chunks = unique.chunked(microBatchSize)
         val workerBuckets = List(workerCount) { mutableListOf<List<String>>() }
         chunks.forEachIndexed { idx, chunk ->
@@ -78,18 +79,24 @@ object SpecAnalyzer {
                         out.add(analyzeSingleString(num, firstIdx, includeExtendedPartitions))
                     }
                     val done = completed.addAndGet(subChunk.size).coerceAtMost(total)
-                    val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
-                    val itemsPerSec = ((done * 1000L) / elapsedMs).toInt()
-                    val remaining = (total - done).coerceAtLeast(0)
-                    val etaMs = if (itemsPerSec > 0) (remaining * 1000L) / itemsPerSec else 0L
-                    onProgress?.invoke(
-                        VipAnalysisTelemetry(
-                            analyzedCount = done,
-                            totalCount = total,
-                            itemsPerSecond = itemsPerSec,
-                            estimatedRemainingMs = etaMs,
-                        )
-                    )
+                    if (onProgress != null) {
+                        val nowMs = System.currentTimeMillis()
+                        val prevMs = lastProgressMs.get()
+                        if (done >= total || (nowMs - prevMs >= 32L && lastProgressMs.compareAndSet(prevMs, nowMs))) {
+                            val elapsedMs = (nowMs - startMs).coerceAtLeast(1L)
+                            val itemsPerSec = ((done * 1000L) / elapsedMs).toInt()
+                            val remaining = (total - done).coerceAtLeast(0)
+                            val etaMs = if (itemsPerSec > 0) (remaining * 1000L) / itemsPerSec else 0L
+                            onProgress(
+                                VipAnalysisTelemetry(
+                                    analyzedCount = done,
+                                    totalCount = total,
+                                    itemsPerSecond = itemsPerSec,
+                                    estimatedRemainingMs = etaMs,
+                                )
+                            )
+                        }
+                    }
                 }
                 out
             }

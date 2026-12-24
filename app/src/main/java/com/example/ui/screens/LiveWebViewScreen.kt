@@ -610,7 +610,7 @@ fun LiveWebViewScreen(
                             detectedCount = validCount
                             val now = System.currentTimeMillis()
                             val changedSinceSync = lastSyncedCount != validCount
-                            val syncThrottleElapsed = now - lastSyncAtMs >= 10_000L
+                            val syncThrottleElapsed = now - lastSyncAtMs >= 3_000L
                             if (forceSyncReading || isFirstDetection || (changedSinceSync && syncThrottleElapsed)) {
                                 lastSyncedCount = validCount
                                 lastSyncAtMs = now
@@ -711,7 +711,7 @@ fun LiveWebViewScreen(
                 pollJob = scope.launch {
                     var ticks = 0
                     while (webViewAlive && currentPageTrusted) {
-                        delay(1500L)
+                        delay(500L)
                         ticks += 1
                         if (!webViewAlive || !currentPageTrusted || isLoading) continue
                         val shouldPoll = detectedCount == null

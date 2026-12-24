@@ -160,6 +160,7 @@ internal fun AnalyzedNumberCard(
     cardTagPrefix: String = "registry",
     showStatusBadge: Boolean = false,
     highlightedDigitIndices: Set<Int> = emptySet(),
+    hideAllActions: Boolean = false,
 ) {
     val palette = VipColors.statusPalette(item.acceptanceStatus)
     val isOled = LocalOledProMode.current
@@ -206,114 +207,125 @@ internal fun AnalyzedNumberCard(
                     .padding(start = 5.dp, end = 2.dp, top = 5.dp, bottom = 5.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                if (hideAllActions) {
                     VisualNumberAnatomyRow(
                         item = item,
                         compact = true,
                         highlightedDigitIndices = highlightedDigitIndices,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
                     )
-                    Spacer(modifier = Modifier.width(2.dp))
+                } else {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
-                        if (showReserveButton && onReserve != null) {
-                            ReserveNumberChipButton(
-                                number = item.number,
-                                onClick = onReserve,
-                                tag = "${cardTagPrefix}_reserve_${item.number}",
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(26.dp)
-                                .height(48.dp)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button, onClick = onToggleStar)
-                                .testTag("${cardTagPrefix}_star_${item.number}"),
-                            contentAlignment = Alignment.Center,
+                        VisualNumberAnatomyRow(
+                            item = item,
+                            compact = true,
+                            highlightedDigitIndices = highlightedDigitIndices,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(0.dp),
                         ) {
-                            Icon(
-                                imageVector = if (isStarred) Icons.Filled.Star else AppIcons.Filled.StarBorder,
-                                contentDescription = if (isStarred) "إزالة من الخزنة ${item.number}" else "حفظ في الخزنة ${item.number}",
-                                tint = if (isStarred) VipColors.starGold() else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(26.dp)
-                                .height(48.dp)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button, onClick = onCopy)
-                                .testTag("${cardTagPrefix}_copy_${item.number}"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.Filled.ContentCopy,
-                                contentDescription = "نسخ ${item.number}",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
+                            if (showReserveButton && onReserve != null) {
+                                ReserveNumberChipButton(
+                                    number = item.number,
+                                    onClick = onReserve,
+                                    tag = "${cardTagPrefix}_reserve_${item.number}",
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(26.dp)
+                                    .height(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button, onClick = onToggleStar)
+                                    .testTag("${cardTagPrefix}_star_${item.number}"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (isStarred) Icons.Filled.Star else AppIcons.Filled.StarBorder,
+                                    contentDescription = if (isStarred) "إزالة من الخزنة ${item.number}" else "حفظ في الخزنة ${item.number}",
+                                    tint = if (isStarred) VipColors.starGold() else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(26.dp)
+                                    .height(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button, onClick = onCopy)
+                                    .testTag("${cardTagPrefix}_copy_${item.number}"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Filled.ContentCopy,
+                                    contentDescription = "نسخ ${item.number}",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                     }
-                }
 
-                if (showStatusBadge || isDual || isNewDrop) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(bottom = 4.dp),
-                    ) {
-                        if (showStatusBadge) {
-                            val statusText = when (item.acceptanceStatus) {
-                                AcceptanceStatus.ACCEPTED_DUAL -> "مقبول • مرجعي ونمطي معاً"
-                                AcceptanceStatus.ACCEPTED_REFERENCE_ONLY -> "مقبول • مرجعي فقط"
-                                AcceptanceStatus.ACCEPTED_PATTERN_ONLY -> "مقبول • نمطي فقط"
-                                AcceptanceStatus.REJECTED -> "مرفوض"
+                    if (showStatusBadge || isDual || isNewDrop) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        ) {
+                            if (showStatusBadge) {
+                                val statusText = when (item.acceptanceStatus) {
+                                    AcceptanceStatus.ACCEPTED_DUAL -> "مقبول • مرجعي ونمطي معاً"
+                                    AcceptanceStatus.ACCEPTED_REFERENCE_ONLY -> "مقبول • مرجعي فقط"
+                                    AcceptanceStatus.ACCEPTED_PATTERN_ONLY -> "مقبول • نمطي فقط"
+                                    AcceptanceStatus.REJECTED -> "مرفوض"
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = palette.container,
+                                ) {
+                                    Text(
+                                        text = statusText,
+                                        color = palette.content,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            } else if (isDual) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = palette.container,
+                                ) {
+                                    Text(
+                                        text = "مرجعي ونمطي معاً",
+                                        color = palette.content,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
                             }
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = palette.container,
-                            ) {
-                                Text(
-                                    text = statusText,
-                                    color = palette.content,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
-                            }
-                        } else if (isDual) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = palette.container,
-                            ) {
-                                Text(
-                                    text = "مرجعي ونمطي معاً",
-                                    color = palette.content,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
-                            }
-                        }
-                        if (isNewDrop) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = SignalEmerald.copy(alpha = 0.16f),
-                            ) {
-                                Text(
-                                    text = "جديد الآن",
-                                    color = SignalEmerald,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                )
+                            if (isNewDrop) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = SignalEmerald.copy(alpha = 0.16f),
+                                ) {
+                                    Text(
+                                        text = "جديد الآن",
+                                        color = SignalEmerald,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                    )
+                                }
                             }
                         }
                     }

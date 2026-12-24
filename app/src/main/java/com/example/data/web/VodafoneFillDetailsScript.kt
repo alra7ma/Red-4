@@ -55,19 +55,25 @@ internal object VodafoneFillDetailsScript {
             }
             var state = window.__vfFillStates[stateKey];
 
+            var SKIP_SHADOW_TAGS = { SCRIPT:1, STYLE:1, SVG:1, PATH:1, CIRCLE:1, RECT:1, LINE:1, POLYLINE:1, POLYGON:1, G:1, IMG:1, BR:1, HR:1, INPUT:1, OPTION:1, META:1, LINK:1, NOSCRIPT:1 };
             function queryAllDeep(selector, root) {
                 var results = [];
-                var visited = [];
+                var visited = typeof Set === "function" ? new Set() : null;
+                var visitedArr = visited ? null : [];
+                function hasVisited(n) { return visited ? visited.has(n) : visitedArr.indexOf(n) !== -1; }
+                function markVisited(n) { if (visited) visited.add(n); else visitedArr.push(n); }
                 function walk(node) {
-                    if (!node || visited.indexOf(node) !== -1) return;
-                    visited.push(node);
+                    if (!node || hasVisited(node)) return;
+                    markVisited(node);
                     try {
                         if (node.querySelectorAll) {
                             var matched = node.querySelectorAll(selector);
                             for (var i = 0; i < matched.length; i++) results.push(matched[i]);
-                            var all = node.querySelectorAll("*");
+                            var all = node.getElementsByTagName ? node.getElementsByTagName("*") : node.querySelectorAll("*");
                             for (var j = 0; j < all.length; j++) {
-                                if (all[j].shadowRoot) walk(all[j].shadowRoot);
+                                var child = all[j];
+                                if (SKIP_SHADOW_TAGS[child.tagName]) continue;
+                                if (child.shadowRoot) walk(child.shadowRoot);
                             }
                         }
                     } catch (e) {}
@@ -229,7 +235,7 @@ internal object VodafoneFillDetailsScript {
             }
 
             function isPaymentSectionOpen() {
-                var bodyText = normArabic(document.body ? (document.body.innerText || document.body.textContent || "") : "");
+                var bodyText = normArabic(document.body ? (document.body.textContent || "") : "");
                 if (bodyText.indexOf("تقديم احد المستندات") !== -1 || bodyText.indexOf("دفع مبلغ التامين") !== -1) {
                     return true;
                 }

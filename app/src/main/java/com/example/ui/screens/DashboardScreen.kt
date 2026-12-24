@@ -108,11 +108,6 @@ fun DashboardScreen(
     val activeAccentColor = remember(activeProfile?.effectiveAccentColorArgb) {
         Color(activeProfile?.effectiveAccentColorArgb ?: CounterAccentPalette.CRIMSON_ARGB)
     }
-    val activeIntervalSeconds = activeProfile?.effectiveIntervalSeconds(prefs.intervalSeconds)
-        ?: prefs.intervalSeconds
-    val monitoringIntervalLabel = remember(activeIntervalSeconds) {
-        IntervalDurationHelper.formatEveryArabic(activeIntervalSeconds)
-    }
     val minAlertDelta = MonitorTarget.INCREASE_ALERT_MIN_DELTA.toLong()
     var selectedChartWindowName by rememberSaveable { mutableStateOf(ChartTimeWindow.SINCE_LAST_SURGE.name) }
     val selectedChartWindow = remember(selectedChartWindowName) {
@@ -146,6 +141,27 @@ fun DashboardScreen(
                         snap.direction == ChangeDirection.INCREASED &&
                         snap.timestampMs == state.firstValidTimestampMs)
             }
+    }
+    val isRedAutoSmart = prefs.activeCounterKey == MonitorTarget.KEY_RED &&
+        activeProfile?.config?.autoSmartMonitoringEnabled == true
+    val redAutoSchedule = remember(isRedAutoSmart, activeHeatmapSnapshots, nowMs / 30_000L, effectiveLastSuddenIncreaseTimestampMs) {
+        if (!isRedAutoSmart) null
+        else com.example.util.RedAutoMonitorScheduler.resolveSchedule(
+            nowMs = nowMs,
+            snapshots = activeHeatmapSnapshots,
+            fallbackLastSurgeMs = effectiveLastSuddenIncreaseTimestampMs,
+        )
+    }
+    val activeIntervalSeconds = redAutoSchedule?.intervalSeconds
+        ?: activeProfile?.effectiveIntervalSeconds(prefs.intervalSeconds)
+        ?: prefs.intervalSeconds
+    val monitoringIntervalLabel = remember(activeIntervalSeconds, redAutoSchedule) {
+        val base = IntervalDurationHelper.formatEveryArabic(activeIntervalSeconds)
+        if (redAutoSchedule != null) {
+            "تلقائي (${redAutoSchedule.phaseLabel}) • $base"
+        } else {
+            base
+        }
     }
 
     LazyColumn(

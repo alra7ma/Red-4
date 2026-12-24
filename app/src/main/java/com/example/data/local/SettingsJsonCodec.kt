@@ -70,6 +70,7 @@ internal object SettingsJsonCodec {
                     val toneTitle = if (c.has("alertToneTitle") && !c.isNull("alertToneTitle")) {
                         c.optString("alertToneTitle")
                     } else null
+                    val autoSmart = c.optBoolean("autoSmartMonitoringEnabled", false)
                     put(
                         key,
                         CounterConfig(
@@ -78,6 +79,7 @@ internal object SettingsJsonCodec {
                             accentColorArgb = accent,
                             alertToneUri = toneUri,
                             alertToneTitle = toneTitle,
+                            autoSmartMonitoringEnabled = autoSmart,
                         ),
                     )
                 }
@@ -104,6 +106,9 @@ internal object SettingsJsonCodec {
                     }
                     if (cfg.alertToneTitle != null) {
                         put("alertToneTitle", cfg.alertToneTitle)
+                    }
+                    if (cfg.autoSmartMonitoringEnabled) {
+                        put("autoSmartMonitoringEnabled", true)
                     }
                 },
             )

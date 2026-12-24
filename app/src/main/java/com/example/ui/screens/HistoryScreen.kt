@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,7 +87,7 @@ fun HistoryScreen(
     modifier: Modifier = Modifier,
 ) {
     var selectedFilter by remember { mutableStateOf(HistoryFilter.ALL) }
-    var showConfirmClear by remember { mutableStateOf(false) }
+    var clearConfirmStep by remember { mutableIntStateOf(0) }
     var pendingDeleteSnapshot by remember { mutableStateOf<MonitorSnapshotEntity?>(null) }
 
     val selectedCounter = counters.firstOrNull { it.key == activeCounterKey }
@@ -139,26 +140,49 @@ fun HistoryScreen(
         mutableStateMapOf<String, Boolean>()
     }
 
-    if (showConfirmClear) {
+    if (clearConfirmStep == 1) {
         AlertDialog(
-            onDismissRequest = { showConfirmClear = false },
-            title = { Text(stringResource(R.string.history_clear_confirm_title)) },
+            onDismissRequest = { clearConfirmStep = 0 },
+            title = { Text("${stringResource(R.string.history_clear_confirm_title)} (1/2)", fontWeight = FontWeight.Bold) },
             text = { Text(stringResource(R.string.history_clear_confirm_body, selectedCounterLabel)) },
             confirmButton = {
                 TextButton(
+                    onClick = { clearConfirmStep = 2 },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                    modifier = Modifier.testTag("confirm_clear_history_step1_button"),
+                ) {
+                    Text("متابعة")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { clearConfirmStep = 0 }) {
+                    Text("إلغاء")
+                }
+            },
+        )
+    } else if (clearConfirmStep == 2) {
+        AlertDialog(
+            onDismissRequest = { clearConfirmStep = 0 },
+            title = { Text("تأكيد نهائي لمسح السجل (2/2)", fontWeight = FontWeight.Bold) },
+            text = { Text("تنبيه أخير: لا يمكن التراجع بعد حذف جميع قراءات $selectedCounterLabel السابقة. هل أنت متأكد؟") },
+            confirmButton = {
+                TextButton(
                     onClick = {
-                        showConfirmClear = false
+                        clearConfirmStep = 0
                         onClearHistory(activeCounterKey, selectedCounterLabel)
                     },
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
                     ),
+                    modifier = Modifier.testTag("confirm_clear_history_step2_button"),
                 ) {
                     Text(stringResource(R.string.btn_clear_history))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showConfirmClear = false }) {
+                TextButton(onClick = { clearConfirmStep = 0 }) {
                     Text("إلغاء")
                 }
             },
@@ -244,7 +268,7 @@ fun HistoryScreen(
                     )
                     if (realSnapshots.size > 1) {
                         TextButton(
-                            onClick = { showConfirmClear = true },
+                            onClick = { clearConfirmStep = 1 },
                             modifier = Modifier.testTag("clear_history_button"),
                             colors = ButtonDefaults.textButtonColors(
                                 contentColor = MaterialTheme.colorScheme.error,

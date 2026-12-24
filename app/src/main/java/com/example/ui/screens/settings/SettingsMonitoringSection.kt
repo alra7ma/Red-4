@@ -82,10 +82,61 @@ fun SettingsMonitoringContent(
             onToggleMonitoring = { enabled -> onToggleCounterMonitoring(profile.key, enabled) },
             testTag = "preset_red_option",
             trailingActions = {
+                HorizontalDivider(
+                    color = redAccent.copy(alpha = 0.16f),
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                        ) {
+                            Text(
+                                text = "المراقبة التلقائية الذكية",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "30ث أول 15د • 1س/30د حتى 22س • 15د/3د حتى 46س • 10د/2د بعدها",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (profile.config.autoSmartMonitoringEnabled) redAccent
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Switch(
+                            checked = profile.config.autoSmartMonitoringEnabled,
+                            onCheckedChange = { enabled ->
+                                onUpdateCounterConfig(
+                                    profile.key,
+                                    profile.config.copy(autoSmartMonitoringEnabled = enabled),
+                                )
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = redAccent,
+                            ),
+                            modifier = Modifier.testTag("switch_red_auto_monitor"),
+                        )
+                    }
+                }
                 CounterIntervalSelectorRow(
                     profile = profile,
                     accent = redAccent,
                     formatInterval = formatInterval,
+                    isOverriddenByAuto = profile.config.autoSmartMonitoringEnabled,
                     onSelectInterval = { sec ->
                         onUpdateCounterConfig(
                             profile.key,
@@ -93,6 +144,7 @@ fun SettingsMonitoringContent(
                                 intervalSecondsOverride = sec,
                                 alertCooldownSeconds = 0,
                                 accentColorArgb = null,
+                                autoSmartMonitoringEnabled = false,
                             ),
                         )
                     },
@@ -238,6 +290,7 @@ private fun CounterIntervalSelectorRow(
     profile: CounterProfile,
     accent: Color,
     formatInterval: (Int) -> String,
+    isOverriddenByAuto: Boolean = false,
     onSelectInterval: (Int) -> Unit,
 ) {
     val allowedIntervals = MonitorTarget.availableIntervalsFor(profile.key)
@@ -245,64 +298,73 @@ private fun CounterIntervalSelectorRow(
     val selectedInterval = profile.config.intervalSecondsOverride
         ?.takeIf { it in allowedIntervals }
         ?: defaultInterval
+    val rows = if (allowedIntervals.size > 6) {
+        allowedIntervals.chunked(5)
+    } else {
+        listOf(allowedIntervals)
+    }
+    val isCompactRow = allowedIntervals.size >= 5
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         HorizontalDivider(color = accent.copy(alpha = 0.16f))
-        val isCompactRow = allowedIntervals.size >= 6
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (isCompactRow) 4.dp else 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            allowedIntervals.forEach { sec ->
-                val isSelected = selectedInterval == sec
-                val fullLabel = formatInterval(sec)
-                val shortLabel = IntervalDurationHelper.formatCompactShort(sec)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .selectable(
-                            selected = isSelected,
-                            role = Role.RadioButton,
-                            onClick = { onSelectInterval(sec) },
-                        )
-                        .semantics { contentDescription = fullLabel }
-                        .testTag("counter_interval_${profile.key}_$sec"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Surface(
+        rows.forEach { rowIntervals ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isCompactRow) 4.dp else 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                rowIntervals.forEach { sec ->
+                    val isSelected = !isOverriddenByAuto && selectedInterval == sec
+                    val fullLabel = formatInterval(sec)
+                    val shortLabel = IntervalDurationHelper.formatCompactShort(sec)
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(34.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isSelected) accent.copy(alpha = 0.20f) else Color.Transparent,
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (isSelected) accent else accent.copy(alpha = 0.30f),
-                        ),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = shortLabel,
-                                style = if (isCompactRow) {
-                                    MaterialTheme.typography.labelSmall
-                                } else {
-                                    MaterialTheme.typography.labelMedium
-                                },
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .selectable(
+                                selected = isSelected,
+                                role = Role.RadioButton,
+                                onClick = { onSelectInterval(sec) },
                             )
+                            .semantics { contentDescription = fullLabel }
+                            .testTag("counter_interval_${profile.key}_$sec"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(34.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isSelected) accent.copy(alpha = 0.20f) else Color.Transparent,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isSelected) accent else accent.copy(alpha = if (isOverriddenByAuto) 0.18f else 0.30f),
+                            ),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = shortLabel,
+                                    style = if (isCompactRow) {
+                                        MaterialTheme.typography.labelSmall
+                                    } else {
+                                        MaterialTheme.typography.labelMedium
+                                    },
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) accent
+                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isOverriddenByAuto) 0.7f else 1f),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -384,7 +446,11 @@ private fun CounterSelectorRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "$intervalPrefix: ${formatInterval(selectedInterval)}",
+                        text = if (profile.key == MonitorTarget.KEY_RED && profile.config.autoSmartMonitoringEnabled) {
+                            "$intervalPrefix: تلقائي ذكي"
+                        } else {
+                            "$intervalPrefix: ${formatInterval(selectedInterval)}"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = accent,
                         maxLines = 1,

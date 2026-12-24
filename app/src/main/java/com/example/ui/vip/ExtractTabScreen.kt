@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -73,51 +74,130 @@ fun ExtractTabScreen(
     viewModel: VipNumbersViewModel,
 ) {
     var pendingDeleteRun by remember { mutableStateOf<VipArchivedRun?>(null) }
-    var showConfirmClearArchive by remember { mutableStateOf(false) }
+    var deleteRunConfirmStep by remember { mutableIntStateOf(0) }
+    var clearArchiveConfirmStep by remember { mutableIntStateOf(0) }
 
     pendingDeleteRun?.let { targetRun ->
+        val isFirstAfterIncrease = targetRun.isFirstAfterIncrease ||
+            targetRun.id in uiState.firstRunIdsAfterIncrease
+        if (isFirstAfterIncrease && deleteRunConfirmStep == 1) {
+            AlertDialog(
+                onDismissRequest = {
+                    pendingDeleteRun = null
+                    deleteRunConfirmStep = 0
+                },
+                title = { Text("حذف أول جولة بعد الزيادة (1/2)", fontWeight = FontWeight.Bold) },
+                text = { Text("هذه أول جولة فرز بعد الزيادة، وحذفها سيؤثر على مقارنة الأرقام الجديدة. هل تريد المتابعة؟") },
+                confirmButton = {
+                    Button(
+                        onClick = { deleteRunConfirmStep = 2 },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.testTag("vip_archive_delete_step1_confirm"),
+                    ) {
+                        Text("متابعة")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        pendingDeleteRun = null
+                        deleteRunConfirmStep = 0
+                    }) {
+                        Text("إلغاء")
+                    }
+                },
+            )
+        } else {
+            val isSecondStepForFirstRun = isFirstAfterIncrease && deleteRunConfirmStep >= 2
+            AlertDialog(
+                onDismissRequest = {
+                    pendingDeleteRun = null
+                    deleteRunConfirmStep = 0
+                },
+                title = {
+                    Text(
+                        text = if (isSecondStepForFirstRun) {
+                            "تأكيد نهائي للحذف (2/2)"
+                        } else {
+                            "حذف الجولة نهائياً"
+                        },
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
+                text = {
+                    Text(
+                        text = if (isSecondStepForFirstRun) {
+                            "تنبيه أخير: لا يمكن التراجع عن حذف أول جولة بعد الزيادة. هل أنت متأكد؟"
+                        } else {
+                            "هل تريد الحذف نهائياً؟"
+                        },
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.deleteArchivedRun(targetRun.id)
+                            pendingDeleteRun = null
+                            deleteRunConfirmStep = 0
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.testTag("vip_archive_delete_final_confirm"),
+                    ) {
+                        Text("حذف نهائي")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        pendingDeleteRun = null
+                        deleteRunConfirmStep = 0
+                    }) {
+                        Text("إلغاء")
+                    }
+                },
+            )
+        }
+    }
+
+    if (clearArchiveConfirmStep == 1) {
+        val activeSourceTitle = com.example.vip.vipSourceDisplayTitle(uiState.targetUrl)
         AlertDialog(
-            onDismissRequest = { pendingDeleteRun = null },
-            title = { Text("حذف الجولة نهائياً", fontWeight = FontWeight.Bold) },
-            text = { Text("هل تريد الحذف نهائياً؟") },
+            onDismissRequest = { clearArchiveConfirmStep = 0 },
+            title = { Text("مسح أرشيف $activeSourceTitle (1/2)", fontWeight = FontWeight.Bold) },
+            text = { Text("سيتم مسح جميع جولات الفرز المحفوظة في أرشيف $activeSourceTitle. هل تريد المتابعة؟") },
             confirmButton = {
                 Button(
-                    onClick = {
-                        viewModel.deleteArchivedRun(targetRun.id)
-                        pendingDeleteRun = null
-                    },
+                    onClick = { clearArchiveConfirmStep = 2 },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("vip_clear_archive_step1_confirm"),
                 ) {
-                    Text("حذف نهائي")
+                    Text("متابعة")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteRun = null }) {
+                TextButton(onClick = { clearArchiveConfirmStep = 0 }) {
                     Text("إلغاء")
                 }
             },
         )
-    }
-
-    if (showConfirmClearArchive) {
+    } else if (clearArchiveConfirmStep == 2) {
         val activeSourceTitle = com.example.vip.vipSourceDisplayTitle(uiState.targetUrl)
         AlertDialog(
-            onDismissRequest = { showConfirmClearArchive = false },
-            title = { Text("مسح أرشيف $activeSourceTitle", fontWeight = FontWeight.Bold) },
-            text = { Text("هل تريد الحذف نهائياً؟") },
+            onDismissRequest = { clearArchiveConfirmStep = 0 },
+            title = { Text("تأكيد نهائي لمسح الأرشيف (2/2)", fontWeight = FontWeight.Bold) },
+            text = { Text("تنبيه أخير: لا يمكن التراجع بعد حذف أرشيف جولات الفرز لـ $activeSourceTitle نهائياً. هل أنت متأكد؟") },
             confirmButton = {
                 Button(
                     onClick = {
                         viewModel.clearArchivedRuns()
-                        showConfirmClearArchive = false
+                        clearArchiveConfirmStep = 0
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("vip_clear_archive_step2_confirm"),
                 ) {
                     Text("مسح الكل")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showConfirmClearArchive = false }) {
+                TextButton(onClick = { clearArchiveConfirmStep = 0 }) {
                     Text("إلغاء")
                 }
             },
@@ -407,7 +487,7 @@ fun ExtractTabScreen(
                             )
                         }
                         TextButton(
-                            onClick = { showConfirmClearArchive = true },
+                            onClick = { clearArchiveConfirmStep = 1 },
                             modifier = Modifier.testTag("vip_clear_archive_button"),
                         ) {
                             Text("مسح الأرشيف")
@@ -606,7 +686,10 @@ fun ExtractTabScreen(
                                     }
                                 }
                                 IconButton(
-                                    onClick = { pendingDeleteRun = run },
+                                    onClick = {
+                                        pendingDeleteRun = run
+                                        deleteRunConfirmStep = 1
+                                    },
                                     modifier = Modifier.testTag("vip_archive_delete_${run.id}"),
                                 ) {
                                     Icon(

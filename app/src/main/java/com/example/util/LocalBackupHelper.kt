@@ -272,6 +272,9 @@ object LocalBackupHelper {
                             if (cfg.alertToneTitle != null) {
                                 put("alertToneTitle", cfg.alertToneTitle)
                             }
+                            if (cfg.autoSmartMonitoringEnabled) {
+                                put("autoSmartMonitoringEnabled", true)
+                            }
                         },
                     )
                 }
@@ -457,12 +460,14 @@ object LocalBackupHelper {
                     val toneTitle = if (c.has("alertToneTitle") && !c.isNull("alertToneTitle")) {
                         c.optString("alertToneTitle")
                     } else null
+                    val autoSmart = c.optBoolean("autoSmartMonitoringEnabled", false)
                     configsMap[key] = CounterConfig(
                         intervalSecondsOverride = intervalOverride,
                         alertCooldownSeconds = cooldown,
                         accentColorArgb = accent,
                         alertToneUri = toneUri,
                         alertToneTitle = toneTitle,
+                        autoSmartMonitoringEnabled = autoSmart,
                     )
                 }
             }

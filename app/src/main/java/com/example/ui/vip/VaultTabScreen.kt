@@ -20,10 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
@@ -36,13 +32,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,12 +55,10 @@ import com.example.ui.icons.AppIcons
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.SignalAmber
 import com.example.ui.theme.SignalEmerald
-import com.example.util.copyPlainTextToClipboard
 import com.example.vip.SpecAnalyzer
 import com.example.vip.VipAnalysisResult
 import com.example.vip.VipVaultEntry
 import com.example.vip.isFlexVipSource
-import kotlinx.coroutines.delay
 
 private enum class VaultAvailabilityFilter(val label: String) {
     ALL("الكل"),
@@ -86,19 +78,9 @@ fun VaultTabScreen(
 ) {
     val context = LocalContext.current
     var pendingRemoveEntry by remember { mutableStateOf<VipVaultEntry?>(null) }
-    var editingNoteEntry by remember { mutableStateOf<VipVaultEntry?>(null) }
     var showConfirmRemoveUnavailable by remember { mutableStateOf(false) }
     var showConfirmClearAll by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
     var availabilityFilter by remember { mutableStateOf(VaultAvailabilityFilter.ALL) }
-    var lastCopiedNumber by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(lastCopiedNumber) {
-        if (lastCopiedNumber != null) {
-            delay(1_800L)
-            lastCopiedNumber = null
-        }
-    }
 
     val analyzedMap = remember(analysisResult) {
         analysisResult?.analyzedNumbers?.associateBy { it.number }.orEmpty()
@@ -112,19 +94,14 @@ fun VaultTabScreen(
         else vaultEntries.filter { it.number !in analyzedMap }
     }
 
-    val filteredEntries = remember(vaultEntries, searchQuery, availabilityFilter, analyzedMap, hasLivePool) {
-        val q = searchQuery.trim()
+    val filteredEntries = remember(vaultEntries, availabilityFilter, analyzedMap, hasLivePool) {
         vaultEntries.filter { entry ->
-            val matchesFilter = when {
+            when {
                 !hasLivePool -> true
                 availabilityFilter == VaultAvailabilityFilter.ALL -> true
                 availabilityFilter == VaultAvailabilityFilter.AVAILABLE -> entry.number in analyzedMap
                 else -> entry.number !in analyzedMap
             }
-            val matchesQuery = q.isEmpty() ||
-                entry.number.contains(q, ignoreCase = true) ||
-                entry.note.contains(q, ignoreCase = true)
-            matchesFilter && matchesQuery
         }
     }
 
@@ -151,77 +128,6 @@ fun VaultTabScreen(
                 context.startActivity(Intent.createChooser(intent, "مشاركة قائمة الخزنة"))
             }
         }
-    }
-
-    editingNoteEntry?.let { target ->
-        var noteDraft by remember(target.number, target.note) { mutableStateOf(target.note) }
-        AlertDialog(
-            onDismissRequest = { editingNoteEntry = null },
-            title = {
-                Text(
-                    text = if (target.note.isBlank()) "إضافة ملاحظة" else "تعديل الملاحظة",
-                    fontWeight = FontWeight.Bold,
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Text(
-                            text = target.number,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = JetBrainsMonoFamily,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    OutlinedTextField(
-                        value = noteDraft,
-                        onValueChange = { noteDraft = it.take(120) },
-                        label = { Text("الملاحظة") },
-                        placeholder = { Text("مثال: مناسب لشخص محدد أو أولوية عالية") },
-                        maxLines = 3,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("vault_note_input"),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onUpdateNote(target.number, noteDraft.trim())
-                        editingNoteEntry = null
-                    },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("vault_save_note_btn"),
-                ) {
-                    Text("حفظ")
-                }
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (target.note.isNotBlank()) {
-                        TextButton(
-                            onClick = {
-                                onUpdateNote(target.number, "")
-                                editingNoteEntry = null
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text("مسح", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                    TextButton(
-                        onClick = { editingNoteEntry = null },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text("إلغاء")
-                    }
-                }
-            },
-        )
     }
 
     pendingRemoveEntry?.let { target ->
@@ -398,63 +304,27 @@ fun VaultTabScreen(
             }
 
             if (vaultEntries.isNotEmpty()) {
-                item(key = "vault_search_and_filter") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            singleLine = true,
-                            placeholder = { Text("ابحث بالرقم أو الملاحظة…") },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Filled.Search,
-                                    contentDescription = null,
-                                )
-                            },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(
-                                        onClick = { searchQuery = "" },
-                                        modifier = Modifier.testTag("vault_clear_search_btn"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Close,
-                                            contentDescription = "مسح البحث",
+                if (hasLivePool) {
+                    item(key = "vault_availability_filter") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            VaultAvailabilityFilter.entries.forEach { filter ->
+                                FilterChip(
+                                    selected = availabilityFilter == filter,
+                                    onClick = { availabilityFilter = filter },
+                                    label = {
+                                        Text(
+                                            text = filter.label,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
-                                    }
-                                }
-                            },
-                            shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("vault_search_input"),
-                        )
-                        if (hasLivePool) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                VaultAvailabilityFilter.entries.forEach { filter ->
-                                    val count = when (filter) {
-                                        VaultAvailabilityFilter.ALL -> vaultEntries.size
-                                        VaultAvailabilityFilter.AVAILABLE -> liveAvailableCount
-                                        VaultAvailabilityFilter.UNAVAILABLE -> unavailableEntries.size
-                                    }
-                                    FilterChip(
-                                        selected = availabilityFilter == filter,
-                                        onClick = { availabilityFilter = filter },
-                                        label = {
-                                            Text(
-                                                text = "${filter.label} ($count)",
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        },
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("vault_filter_${filter.name}"),
-                                    )
-                                }
+                                    },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("vault_filter_${filter.name}"),
+                                )
                             }
                         }
                     }
@@ -559,7 +429,7 @@ fun VaultTabScreen(
                             .testTag("vault_no_matches_notice"),
                     ) {
                         Text(
-                            text = "لا توجد أرقام مطابقة للبحث أو التصفية الحالية.",
+                            text = "لا توجد أرقام مطابقة للتصفية الحالية.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(16.dp),
@@ -570,7 +440,6 @@ fun VaultTabScreen(
                 items(filteredEntries, key = { "${it.sourceUrl}|${it.number}" }) { entry ->
                     val isLiveAvailable = entry.number in analyzedMap
                     val isUnavailable = hasLivePool && !isLiveAvailable
-                    val isCopiedNow = lastCopiedNumber == entry.number
                     val cardContainerColor = if (isUnavailable) {
                         MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.38f)
                     } else {
@@ -603,114 +472,44 @@ fun VaultTabScreen(
                             color = cardBorderColor,
                         ),
                     ) {
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 6.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                .padding(start = 8.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (analyzedItem != null) {
-                                    VisualNumberAnatomyRow(
-                                        item = analyzedItem,
-                                        compact = true,
+                            if (analyzedItem != null) {
+                                VisualNumberAnatomyRow(
+                                    item = analyzedItem,
+                                    compact = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Text(
+                                        text = entry.number,
+                                        color = numberTextColor,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 20.sp,
+                                        ),
                                         modifier = Modifier.weight(1f),
                                     )
-                                } else {
-                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                        Text(
-                                            text = entry.number,
-                                            color = numberTextColor,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontFamily = JetBrainsMonoFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 20.sp,
-                                            ),
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
-                                }
-
-                                if (!isUnavailable) {
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    ReserveNumberChipButton(
-                                        number = entry.number,
-                                        onClick = { onReserveNumber(entry.number, entry.sourceUrl) },
-                                        tag = "vault_reserve_btn_${entry.number}",
-                                    )
                                 }
                             }
-
-                            if (entry.note.isNotBlank()) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = SignalAmber.copy(alpha = 0.14f),
-                                ) {
-                                    Text(
-                                        text = entry.note,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = SignalAmber,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    )
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                                verticalAlignment = Alignment.CenterVertically,
+                            IconButton(
+                                onClick = { pendingRemoveEntry = entry },
+                                modifier = Modifier.testTag("vault_delete_btn_${entry.number}"),
                             ) {
-                                TextButton(
-                                    onClick = { editingNoteEntry = entry },
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("vault_edit_note_btn_${entry.number}"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Edit,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = if (entry.note.isBlank()) "ملاحظة" else "تعديل الملاحظة",
-                                        style = MaterialTheme.typography.labelMedium,
-                                    )
-                                }
-
-                                IconButton(
-                                    onClick = {
-                                        context.copyPlainTextToClipboard(entry.number)
-                                        lastCopiedNumber = entry.number
-                                        onCopied("تم نسخ ${entry.number}")
-                                    },
-                                    modifier = Modifier.testTag("vault_copy_btn_${entry.number}"),
-                                ) {
-                                    Icon(
-                                        imageVector = if (isCopiedNow) Icons.Filled.Check else AppIcons.Filled.ContentCopy,
-                                        contentDescription = "نسخ الرقم",
-                                        tint = if (isCopiedNow) SignalEmerald else MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(19.dp),
-                                    )
-                                }
-
-                                IconButton(
-                                    onClick = { pendingRemoveEntry = entry },
-                                    modifier = Modifier.testTag("vault_delete_btn_${entry.number}"),
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.Filled.DeleteOutline,
-                                        contentDescription = "إزالة من الخزنة",
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
+                                Icon(
+                                    imageVector = AppIcons.Filled.DeleteOutline,
+                                    contentDescription = "إزالة من الخزنة",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp),
+                                )
                             }
                         }
                     }

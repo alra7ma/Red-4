@@ -283,6 +283,9 @@ class RedCounterApp : Application() {
 
         appScope.launch {
             ensureWebViewCacheDirs(this@RedCounterApp)
+        }
+
+        appScope.launch {
             attemptAutoRestoreOnLaunch()
             if (_isAppInForegroundFlow.value) {
                 scheduleAutoBackup(immediate = true)
@@ -303,8 +306,7 @@ class RedCounterApp : Application() {
             )
             HourlyBackupScheduler.syncHourlyBackupAlarm(this@RedCounterApp)
             if (prefs.anyMonitoringEnabled) {
-                val monitoredCounters = container.repository.getCountersSnapshot()
-                    .filter { it.isMonitoringEnabled }
+                val monitoredCounters = startupCounters.filter { it.isMonitoringEnabled }
                 val hasRedMonitored = monitoredCounters.any {
                     it.key == com.example.model.MonitorTarget.KEY_RED
                 }

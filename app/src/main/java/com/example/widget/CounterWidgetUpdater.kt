@@ -43,7 +43,7 @@ object CounterWidgetUpdater {
             }
             pendingRefreshJob?.cancel()
             pendingRefreshJob = widgetScope.launch {
-                delay(90L)
+                delay(25L)
                 val effectiveOverride = synchronized(refreshLock) {
                     val v = queuedCheckingOverride
                     queuedCheckingOverride = null

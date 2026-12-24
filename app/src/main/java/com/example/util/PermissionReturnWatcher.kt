@@ -30,7 +30,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 object PermissionReturnWatcher {
 
-    private const val POLL_INTERVAL_MS = 200L
+    private const val POLL_INTERVAL_MS = 150L
     private const val MAX_WATCH_DURATION_MS = 120_000L
     private const val RETURN_REQUEST_CODE = 9_412
 
@@ -133,7 +133,7 @@ object PermissionReturnWatcher {
         }
         // On some OEM ROMs (EMUI/MagicOS/MIUI), AppOps finishes propagating to
         // ActivityTaskManager's BAL check a fraction of a second after the toggle flips.
-        for (waitMs in longArrayOf(250L, 450L)) {
+        for (waitMs in longArrayOf(150L, 300L)) {
             delay(waitMs)
             if (RedCounterApp.isAppInForegroundFlow.value) break
             withContext(Dispatchers.Main.immediate) {

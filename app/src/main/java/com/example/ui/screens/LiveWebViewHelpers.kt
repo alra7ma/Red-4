@@ -36,9 +36,9 @@ internal fun normalizeManualReserveDigits(raw: String): String {
 internal fun resolveManualReserveDebounceMs(digits: String, maxLength: Int): Long? {
     if (digits.length < 8) return null
     if (digits.length >= 11 || (maxLength in 8..11 && digits.length >= maxLength)) {
-        return 450L
+        return 180L
     }
-    return 1_200L
+    return 550L
 }
 
 internal fun isSameManualOrProgrammaticNumber(digits: String, reference: String?): Boolean {
@@ -91,6 +91,6 @@ internal fun dispatchRealWebViewTap(
                     up.recycle()
                 }
             }
-        }, 45L)
+        }, 20L)
     }
 }

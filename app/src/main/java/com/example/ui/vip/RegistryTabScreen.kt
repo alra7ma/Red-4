@@ -61,7 +61,6 @@ import com.example.ui.icons.AppIcons
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.SignalAmber
 import com.example.ui.theme.SignalEmerald
-import com.example.util.TimeFormatter
 import com.example.util.copyPlainTextToClipboard
 import com.example.vip.AnalyzedNumber
 import com.example.vip.VipAnalysisResult
@@ -190,15 +189,24 @@ fun RegistryTabScreen(
 
     val context = LocalContext.current
 
-    var activeMode by remember { mutableStateOf(RegistryFilterMode.ALL_ACCEPTED) }
+    var activeMode by remember {
+        mutableStateOf(
+            if (isFirstRunAfterIncrease) {
+                RegistryFilterMode.ALL_NEW_NUMBERS
+            } else {
+                RegistryFilterMode.ALL_ACCEPTED
+            },
+        )
+    }
     var sortOrder by remember { mutableStateOf(RegistrySortOrder.ACCEPTED_FIRST) }
     var searchQuery by remember { mutableStateOf("") }
     var searchMode by remember { mutableStateOf(RegistrySearchMode.CONTAINS) }
 
     LaunchedEffect(isFirstRunAfterIncrease) {
-        if (!isFirstRunAfterIncrease &&
-            (activeMode == RegistryFilterMode.ALL_NEW_NUMBERS || activeMode == RegistryFilterMode.NEW_ACCEPTED)
-        ) {
+        if (isFirstRunAfterIncrease) {
+            activeMode = RegistryFilterMode.ALL_NEW_NUMBERS
+            sortOrder = RegistrySortOrder.ACCEPTED_FIRST
+        } else if (activeMode == RegistryFilterMode.ALL_NEW_NUMBERS || activeMode == RegistryFilterMode.NEW_ACCEPTED) {
             activeMode = RegistryFilterMode.ALL_ACCEPTED
         }
     }
@@ -341,77 +349,6 @@ fun RegistryTabScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                }
-            }
-
-            if (isFirstRunAfterIncrease && newlyArrivedNumbers.isNotEmpty()) {
-                val isNewMode = activeMode == RegistryFilterMode.NEW_ACCEPTED
-                item(key = "registry_new_drop_banner") {
-                    Surface(
-                        onClick = {
-                            activeMode = if (isNewMode) {
-                                RegistryFilterMode.ALL_ACCEPTED
-                            } else {
-                                RegistryFilterMode.NEW_ACCEPTED
-                            }
-                        },
-                        shape = MaterialTheme.shapes.medium,
-                        color = if (isNewMode) {
-                            SignalEmerald.copy(alpha = 0.22f)
-                        } else {
-                            SignalEmerald.copy(alpha = 0.14f)
-                        },
-                        border = BorderStroke(
-                            width = if (isNewMode) 1.6.dp else 1.dp,
-                            color = SignalEmerald.copy(alpha = if (isNewMode) 0.85f else 0.55f),
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("registry_new_drop_radar_banner"),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Filled.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = SignalEmerald,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Column {
-                                    Text(
-                                        text = "رادار الوافدات: +${newlyArrivedNumbers.size} رقم جديد الآن",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = SignalEmerald,
-                                    )
-                                    val sinceText = baselineRunTimestampMs?.let {
-                                        "${baselineRunTitle ?: "الجولة السابقة"} • ${TimeFormatter.formatDateTime12h(it)}"
-                                    } ?: (baselineRunTitle ?: "مقارنة مع آخر جولة محفوظة")
-                                    Text(
-                                        text = sinceText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            Text(
-                                text = if (isNewMode) "عرض المقبولة" else "عرض الجديدة",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = SignalEmerald,
-                            )
-                        }
                     }
                 }
             }

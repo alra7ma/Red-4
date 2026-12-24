@@ -66,10 +66,10 @@ class SniperAndBackupTest {
         assertNull(LocalBackupHelper.parse(""))
         assertNull(LocalBackupHelper.parse("   "))
         assertEquals(
-            listOf(60, 180, 300, 900, 1800, 3600, 10_800, 21_600, 43_200, 86_400),
+            listOf(30, 60, 120, 180, 300, 600, 900, 1800, 3600, 10_800, 21_600, 43_200, 86_400),
             MonitorTarget.AVAILABLE_INTERVALS_SECONDS,
         )
-        assertEquals(listOf(60, 180, 300, 900, 1800, 3600), MonitorTarget.RED_INTERVALS_SECONDS)
+        assertEquals(listOf(30, 60, 120, 180, 300, 600, 900, 1800, 3600), MonitorTarget.RED_INTERVALS_SECONDS)
         assertEquals(listOf(3600, 10_800, 21_600, 43_200, 86_400), MonitorTarget.FLEX_INTERVALS_SECONDS)
     }
 
