@@ -57,6 +57,7 @@ fun SettingsMonitoringContent(
     formatInterval: (Int) -> String,
     onSelectCounter: (counterKey: String) -> Unit,
     onUpdateCounterConfig: (counterKey: String, config: CounterConfig) -> Unit,
+    onSelectCounterAlertTone: (counterKey: String, uri: String, title: String) -> Unit = { _, _, _ -> },
     onToggleCounterMonitoring: (counterKey: String, enabled: Boolean) -> Unit = { _, _ -> },
     onPersistentNotificationChange: (Boolean) -> Unit = {},
     hasOverlayPermission: Boolean = false,
@@ -68,6 +69,7 @@ fun SettingsMonitoringContent(
     val flexProfile = counters.firstOrNull { it.key == MonitorTarget.KEY_FLEX }
     val redAccent = Color(CounterAccentPalette.CRIMSON_ARGB)
     val flexAccent = Color(CounterAccentPalette.PURPLE_ARGB)
+    val tonePreviewController = rememberTonePreviewController()
 
     redProfile?.let { profile ->
         CounterSelectorRow(
@@ -87,7 +89,7 @@ fun SettingsMonitoringContent(
                     onSelectInterval = { sec ->
                         onUpdateCounterConfig(
                             profile.key,
-                            CounterConfig(
+                            profile.config.copy(
                                 intervalSecondsOverride = sec,
                                 alertCooldownSeconds = 0,
                                 accentColorArgb = null,
@@ -95,9 +97,19 @@ fun SettingsMonitoringContent(
                         )
                     },
                 )
+                CounterAlertToneRow(
+                    counterKey = profile.key,
+                    toneUri = profile.config.effectiveAlertToneUri(prefs.alertToneUri),
+                    toneTitle = profile.config.effectiveAlertToneTitle(prefs.alertToneTitle),
+                    accent = redAccent,
+                    previewController = tonePreviewController,
+                    onSelectTone = { uri, title ->
+                        onSelectCounterAlertTone(profile.key, uri, title)
+                    },
+                )
                 HorizontalDivider(
                     color = redAccent.copy(alpha = 0.16f),
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = 6.dp),
                 )
                 Row(
                     modifier = Modifier
@@ -198,12 +210,22 @@ fun SettingsMonitoringContent(
                     onSelectInterval = { sec ->
                         onUpdateCounterConfig(
                             profile.key,
-                            CounterConfig(
+                            profile.config.copy(
                                 intervalSecondsOverride = sec,
                                 alertCooldownSeconds = 0,
                                 accentColorArgb = null,
                             ),
                         )
+                    },
+                )
+                CounterAlertToneRow(
+                    counterKey = profile.key,
+                    toneUri = profile.config.effectiveAlertToneUri(prefs.alertToneUri),
+                    toneTitle = profile.config.effectiveAlertToneTitle(prefs.alertToneTitle),
+                    accent = flexAccent,
+                    previewController = tonePreviewController,
+                    onSelectTone = { uri, title ->
+                        onSelectCounterAlertTone(profile.key, uri, title)
                     },
                 )
             },

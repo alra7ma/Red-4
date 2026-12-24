@@ -166,7 +166,9 @@ internal fun AnalyzedNumberCard(
     val isOled = LocalOledProMode.current
     val isElite = item.primaryGroup == ClassificationGroup.GROUP_1
     val isDual = item.acceptanceStatus == AcceptanceStatus.ACCEPTED_DUAL
+    val isRejected = item.acceptanceStatus == AcceptanceStatus.REJECTED
     val cardBorder = when {
+        isRejected -> BorderStroke(1.2.dp, palette.content.copy(alpha = 0.65f))
         isNewDrop -> BorderStroke(1.3.dp, SignalEmerald.copy(alpha = 0.72f))
         isOled && isElite -> BorderStroke(1.2.dp, palette.content.copy(alpha = 0.6f))
         isOled -> BorderStroke(1.dp, palette.content.copy(alpha = 0.38f))
@@ -191,7 +193,13 @@ internal fun AnalyzedNumberCard(
                 modifier = Modifier
                     .width(4.dp)
                     .fillMaxHeight()
-                    .background(if (isNewDrop) SignalEmerald else palette.content),
+                    .background(
+                        when {
+                            isRejected -> palette.content
+                            isNewDrop -> SignalEmerald
+                            else -> palette.content
+                        },
+                    ),
             )
             Column(
                 modifier = Modifier
@@ -264,7 +272,7 @@ internal fun AnalyzedNumberCard(
                                 AcceptanceStatus.ACCEPTED_DUAL -> "مقبول • مرجعي ونمطي معاً"
                                 AcceptanceStatus.ACCEPTED_REFERENCE_ONLY -> "مقبول • مرجعي فقط"
                                 AcceptanceStatus.ACCEPTED_PATTERN_ONLY -> "مقبول • نمطي فقط"
-                                AcceptanceStatus.REJECTED -> "غير مقبول"
+                                AcceptanceStatus.REJECTED -> "مرفوض"
                             }
                             Surface(
                                 shape = RoundedCornerShape(8.dp),

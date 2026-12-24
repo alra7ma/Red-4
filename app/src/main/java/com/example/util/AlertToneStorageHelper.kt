@@ -43,12 +43,23 @@ object AlertToneStorageHelper {
     private fun tonesDir(context: Context): File =
         File(context.applicationContext.filesDir, TONES_DIR_NAME)
 
-    fun clearStoredToneFile(context: Context) {
+    private fun baseFileNameForSlot(slotKey: String?): String {
+        val safeSlot = slotKey
+            ?.trim()
+            ?.lowercase(Locale.ROOT)
+            ?.replace(Regex("[^a-z0-9_]+"), "_")
+            ?.trim('_')
+            ?.takeIf { it.isNotBlank() }
+        return if (safeSlot != null) "${STORED_TONE_BASE_NAME}_$safeSlot" else STORED_TONE_BASE_NAME
+    }
+
+    fun clearStoredToneFile(context: Context, slotKey: String? = null) {
         runCatching {
             val dir = tonesDir(context)
+            val baseName = baseFileNameForSlot(slotKey)
             if (dir.isDirectory) {
                 dir.listFiles()?.forEach { file ->
-                    if (file.isFile && file.name.startsWith(STORED_TONE_BASE_NAME)) {
+                    if (file.isFile && file.name.startsWith("$baseName.")) {
                         file.delete()
                     }
                 }
@@ -94,6 +105,7 @@ object AlertToneStorageHelper {
         context: Context,
         sourceUri: Uri,
         displayName: String? = null,
+        slotKey: String? = null,
     ): String? {
         val resolvedName = displayName?.takeIf { it.isNotBlank() }
             ?: SystemSettingsHelper.readUriDisplayName(context, sourceUri)
@@ -101,7 +113,7 @@ object AlertToneStorageHelper {
         val mimeType = resolveMimeType(context, sourceUri, resolvedName)
         val ext = resolveExtension(resolvedName, mimeType)
         val bytes = readBytesFromUri(context, sourceUri, MAX_EMBEDDED_TONE_BYTES) ?: return null
-        return writeInternalToneBytes(context, bytes, ext)
+        return writeInternalToneBytes(context, bytes, ext, slotKey = slotKey)
     }
 
     fun encodeToneForBackup(
@@ -129,6 +141,7 @@ object AlertToneStorageHelper {
     fun restoreToneFromBackup(
         context: Context,
         toneData: BackupAlertToneData,
+        slotKey: String? = null,
     ): String? {
         if (toneData.base64Data.isBlank()) return null
         val bytes = runCatching {
@@ -136,28 +149,30 @@ object AlertToneStorageHelper {
         }.getOrNull() ?: return null
         if (bytes.isEmpty() || bytes.size > MAX_EMBEDDED_TONE_BYTES) return null
         val ext = resolveExtension(toneData.fileName, toneData.mimeType)
-        return writeInternalToneBytes(context, bytes, ext)
+        return writeInternalToneBytes(context, bytes, ext, slotKey = slotKey)
     }
 
     private fun writeInternalToneBytes(
         context: Context,
         bytes: ByteArray,
         extension: String,
+        slotKey: String? = null,
     ): String? = runCatching {
         val dir = tonesDir(context)
         if (!dir.exists() && !dir.mkdirs()) return@runCatching null
+        val baseName = baseFileNameForSlot(slotKey)
         val safeExt = extension.lowercase(Locale.ROOT).takeIf { it in allowedExtensions } ?: "mp3"
-        val target = File(dir, "$STORED_TONE_BASE_NAME.$safeExt")
-        val tmp = File(dir, "$STORED_TONE_BASE_NAME.$safeExt.tmp")
+        val target = File(dir, "$baseName.$safeExt")
+        val tmp = File(dir, "$baseName.$safeExt.tmp")
         tmp.writeBytes(bytes)
         if (!tmp.renameTo(target)) {
             target.writeBytes(bytes)
             tmp.delete()
         }
-        // Remove stale copies with different extensions.
+        // Remove stale copies with different extensions for the same slot.
         dir.listFiles()?.forEach { existing ->
             if (existing.isFile &&
-                existing.name.startsWith("$STORED_TONE_BASE_NAME.") &&
+                existing.name.startsWith("$baseName.") &&
                 existing.name != target.name &&
                 !existing.name.endsWith(".tmp")
             ) {

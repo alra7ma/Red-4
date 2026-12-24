@@ -589,13 +589,14 @@ class MonitorRepository(
             return
         }
 
+        val effectiveToneUri = target.config.effectiveAlertToneUri(prefs.alertToneUri)
         notificationHelper.showFlashDropAlert(
             counterKey = target.key,
             counterTitle = target.title,
             previousCount = previousCount,
             newCount = newCount,
             vibrationEnabled = prefs.vibrationEnabled,
-            alertToneUriString = prefs.alertToneUri,
+            alertToneUriString = effectiveToneUri,
         )
         settingsStore.recordLastAlertTimestampMs(target.key, timestampMs)
     }
@@ -629,17 +630,21 @@ class MonitorRepository(
             getCounters = { countersFlow.first() },
         )
 
-    suspend fun triggerTestIncreaseAlert() {
+    suspend fun triggerTestIncreaseAlert(counterKey: String? = null) {
         val prefs = preferencesFlow.first()
-        val base = prefs.lastKnownCount ?: 120L
+        val counters = countersFlow.first()
+        val target = counters.firstOrNull { it.key == (counterKey ?: prefs.activeCounterKey) }
+        val base = target?.stats?.lastKnownCount ?: prefs.lastKnownCount ?: 120L
         val testDelta = MonitorTarget.INCREASE_ALERT_MIN_DELTA.toLong()
+        val effectiveToneUri = target?.config?.effectiveAlertToneUri(prefs.alertToneUri)
+            ?: prefs.alertToneUri
         notificationHelper.showFlashDropAlert(
-            counterKey = prefs.activeCounterKey,
-            counterTitle = prefs.activeCounterName,
+            counterKey = target?.key ?: prefs.activeCounterKey,
+            counterTitle = target?.title ?: prefs.activeCounterName,
             previousCount = base,
             newCount = base + testDelta,
             vibrationEnabled = prefs.vibrationEnabled,
-            alertToneUriString = prefs.alertToneUri,
+            alertToneUriString = effectiveToneUri,
             isTest = true,
         )
     }
@@ -806,6 +811,34 @@ class MonitorRepository(
         }
         settingsStore.setAlertTone(resolvedUri, resolvedTitle)
         notificationHelper.createChannels(resolvedUri)
+    }
+
+    suspend fun setCounterAlertTone(counterKey: String, uri: String, title: String) {
+        val trimmedUri = uri.trim()
+        val resolvedTitle = title.trim().ifEmpty { "النغمة الافتراضية" }
+        val context = settingsStore.appContext
+        val resolvedUri = if (trimmedUri.isBlank()) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.example.util.AlertToneStorageHelper.clearStoredToneFile(context, slotKey = counterKey)
+            }
+            ""
+        } else if (com.example.util.AlertToneStorageHelper.isStoredInternalToneUri(context, trimmedUri)) {
+            trimmedUri
+        } else {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { android.net.Uri.parse(trimmedUri) }.getOrNull()?.let { parsed ->
+                    com.example.util.AlertToneStorageHelper.copyToneToInternalStorage(
+                        context = context,
+                        sourceUri = parsed,
+                        displayName = resolvedTitle,
+                        slotKey = counterKey,
+                    )
+                } ?: trimmedUri
+            }
+        }
+        settingsStore.setCounterAlertTone(counterKey, resolvedUri, resolvedTitle)
+        notificationHelper.createChannels(resolvedUri)
+        onStateChanged()
     }
 
     suspend fun setThemeMode(mode: AppThemeMode) = settingsStore.setThemeMode(mode)

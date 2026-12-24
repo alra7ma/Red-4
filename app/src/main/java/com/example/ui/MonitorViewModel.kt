@@ -553,6 +553,12 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun setCounterAlertTone(counterKey: String, uri: String, title: String) {
+        viewModelScope.launch {
+            repository.setCounterAlertTone(counterKey, uri, title)
+        }
+    }
+
     fun setThemeMode(mode: AppThemeMode) {
         viewModelScope.launch { repository.setThemeMode(mode) }
     }
@@ -586,9 +592,9 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun triggerTestAlert() {
+    fun triggerTestAlert(counterKey: String? = null) {
         viewModelScope.launch {
-            repository.triggerTestIncreaseAlert()
+            repository.triggerTestIncreaseAlert(counterKey)
         }
     }
 

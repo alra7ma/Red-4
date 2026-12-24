@@ -886,9 +886,13 @@ fun RedCounterMonitorRoot(
                                 onDeleteSmallIncreases = viewModel::deleteSmallIncreases,
                                 onDeleteAllCleanupSnapshots = viewModel::deleteAllCleanupSnapshots,
                                 onSelectInterval = { counterKey, seconds ->
+                                    val existingCfg = state.counters
+                                        .firstOrNull { it.key == counterKey }
+                                        ?.config
+                                        ?: CounterConfig()
                                     viewModel.updateCounterConfig(
                                         counterKey = counterKey,
-                                        config = CounterConfig(
+                                        config = existingCfg.copy(
                                             intervalSecondsOverride = seconds,
                                             alertCooldownSeconds = 0,
                                             accentColorArgb = null,
@@ -991,6 +995,7 @@ fun RedCounterMonitorRoot(
                                 onTestMorningSummary = viewModel::testMorningSummaryNotification,
                                 onVibrationChange = viewModel::setVibrationEnabled,
                                 onSelectAlertTone = viewModel::setAlertTone,
+                                onSelectCounterAlertTone = viewModel::setCounterAlertTone,
                                 onThemeModeChange = viewModel::setThemeMode,
                                 onRequestIgnoreBatteryOptimizations = {
                                     SystemSettingsHelper.requestBatteryOptimizationExemption(context)
@@ -1009,7 +1014,7 @@ fun RedCounterMonitorRoot(
                                 onFloatingOverlayChange = viewModel::setFloatingOverlayEnabled,
                                 onFloatingOverlayConfigChange = viewModel::updateFloatingOverlayConfig,
                                 onRequestOverlayPermission = ::requestOverlayPermission,
-                                onTestAlert = viewModel::triggerTestAlert,
+                                onTestAlert = { viewModel.triggerTestAlert(state.prefs.activeCounterKey) },
                                 onSelectCounter = viewModel::selectCounter,
                                 onUpdateCounterConfig = viewModel::updateCounterConfig,
                                 onReplayOnboarding = viewModel::replayOnboarding,

@@ -288,7 +288,14 @@ class RedCounterApp : Application() {
                 scheduleAutoBackup(immediate = true)
             }
             val prefs = container.repository.preferencesFlow.first()
+            val startupCounters = container.repository.getCountersSnapshot()
             container.notificationHelper.createChannels(prefs.alertToneUri)
+            startupCounters.forEach { counter ->
+                val toneUri = counter.config.effectiveAlertToneUri(prefs.alertToneUri)
+                if (toneUri.isNotBlank() && toneUri != prefs.alertToneUri) {
+                    container.notificationHelper.createChannels(toneUri)
+                }
+            }
             QuietHoursHelper.syncMorningAlarm(
                 context = this@RedCounterApp,
                 enabled = prefs.quietHoursEnabled && prefs.morningSummaryEnabled,

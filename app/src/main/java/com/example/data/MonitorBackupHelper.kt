@@ -111,9 +111,24 @@ internal class MonitorBackupHelper(
             )
         }
 
+        val counterConfigs = settingsStore.readCounterConfigs(rawPrefs)
+        val embeddedCounterTones = withContext(Dispatchers.IO) {
+            buildMap {
+                listOf(MonitorTarget.KEY_RED, MonitorTarget.KEY_FLEX).forEach { key ->
+                    val cfg = counterConfigs[key] ?: return@forEach
+                    val toneUri = cfg.alertToneUri?.takeIf { it.isNotBlank() } ?: return@forEach
+                    AlertToneStorageHelper.encodeToneForBackup(
+                        context = settingsStore.appContext,
+                        alertToneUriString = toneUri,
+                        fallbackDisplayName = cfg.alertToneTitle.orEmpty(),
+                    )?.let { put(key, it) }
+                }
+            }
+        }
+
         return LocalBackupHelper.serialize(
             prefs = prefs,
-            counterConfigs = settingsStore.readCounterConfigs(rawPrefs),
+            counterConfigs = counterConfigs,
             counterStats = counterStats,
             snapshots = backupSnapshots,
             quietPendingEvents = settingsStore.readQuietPendingEvents(rawPrefs),
@@ -133,9 +148,48 @@ internal class MonitorBackupHelper(
             appVersionName = BuildConfig.VERSION_NAME,
             appVersionCode = BuildConfig.VERSION_CODE,
             alertToneData = embeddedToneData,
+            counterAlertToneData = embeddedCounterTones,
             reserveUsers = reserveUsersStore?.loadUsers(),
             reserveUsersPin = reserveUsersStore?.exportPinBackup(),
         )
+    }
+
+    private suspend fun resolveRestoredCounterConfigsWithTones(
+        payloads: List<LocalBackupPayload>,
+        baseConfigs: Map<String, CounterConfig>,
+    ): Map<String, CounterConfig> {
+        val context = settingsStore.appContext
+        val result = baseConfigs.toMutableMap()
+        listOf(MonitorTarget.KEY_RED, MonitorTarget.KEY_FLEX).forEach { key ->
+            val currentCfg = result[key]
+            val incomingUri = currentCfg?.alertToneUri
+            val embeddedForCounter = payloads.asReversed().firstNotNullOfOrNull { p ->
+                p.counterAlertToneData[key]?.takeIf { it.base64Data.isNotBlank() }
+            }
+            if (embeddedForCounter != null && incomingUri != "") {
+                val restoredUri = withContext(Dispatchers.IO) {
+                    AlertToneStorageHelper.restoreToneFromBackup(
+                        context = context,
+                        toneData = embeddedForCounter,
+                        slotKey = key,
+                    )
+                }
+                if (!restoredUri.isNullOrBlank()) {
+                    val title = currentCfg?.alertToneTitle
+                        ?.takeIf { it.isNotBlank() && it != "النغمة الافتراضية" }
+                        ?: embeddedForCounter.fileName.ifBlank { "نغمة مخصصة" }
+                    result[key] = (currentCfg ?: CounterConfig()).copy(
+                        alertToneUri = restoredUri,
+                        alertToneTitle = title,
+                    )
+                }
+            } else if (incomingUri == "") {
+                withContext(Dispatchers.IO) {
+                    AlertToneStorageHelper.clearStoredToneFile(context, slotKey = key)
+                }
+            }
+        }
+        return result
     }
 
     private data class ResolvedRestoredTone(
@@ -251,6 +305,16 @@ internal class MonitorBackupHelper(
         } else {
             null
         }
+        val effectivePayload = if (selection.includeSettings && payload.isFullBackup) {
+            payload.copy(
+                counterConfigs = resolveRestoredCounterConfigsWithTones(
+                    payloads = listOf(payload),
+                    baseConfigs = payload.counterConfigs,
+                ),
+            )
+        } else {
+            payload
+        }
 
         var alreadyAppliedSettingsAndStats = false
         if (selection.includeSnapshotsAndStats && payload.isFullBackup) {
@@ -261,7 +325,7 @@ internal class MonitorBackupHelper(
                     .mapTo(LinkedHashSet()) { it.counterKey }
                 if (invalidCounterKeys.isNotEmpty()) {
                     settingsStore.applyRestoredSettings(
-                        payload = payload,
+                        payload = effectivePayload,
                         restoreSettings = selection.includeSettings,
                         restoreStats = true,
                         mergeMode = false,
@@ -291,7 +355,7 @@ internal class MonitorBackupHelper(
                     }
                 }
                 settingsStore.applyRestoredSettings(
-                    payload = payload,
+                    payload = effectivePayload,
                     restoreSettings = selection.includeSettings,
                     restoreStats = true,
                     mergeMode = true,
@@ -312,7 +376,7 @@ internal class MonitorBackupHelper(
 
         if (!alreadyAppliedSettingsAndStats) {
             settingsStore.applyRestoredSettings(
-                payload = payload,
+                payload = effectivePayload,
                 restoreSettings = selection.includeSettings,
                 restoreStats = selection.includeSnapshotsAndStats,
                 mergeMode = isMerge,
@@ -390,7 +454,12 @@ internal class MonitorBackupHelper(
             settingsStore.setNeedsAlertToneSelection(resolvedTone.needsSelection)
         }
         if (selection.includeSettings) {
-            notificationHelper.createChannels(resolvedTone?.uri ?: payload.alertToneUri)
+            notificationHelper.createChannels(resolvedTone?.uri ?: effectivePayload.alertToneUri)
+            effectivePayload.counterConfigs.values.forEach { cfg ->
+                if (!cfg.alertToneUri.isNullOrBlank()) {
+                    notificationHelper.createChannels(cfg.alertToneUri)
+                }
+            }
         }
         onStateChanged()
         return payload.summarize()
@@ -423,7 +492,12 @@ internal class MonitorBackupHelper(
 
         val mergedCounterConfigs = LinkedHashMap<String, CounterConfig>()
         sorted.forEach { p -> p.counterConfigs.forEach { (k, cfg) -> mergedCounterConfigs[k] = cfg } }
-        val latestWithMergedConfigs = latest.copy(counterConfigs = mergedCounterConfigs)
+        val resolvedBatchConfigs = if (selection.includeSettings && sorted.any { it.isFullBackup }) {
+            resolveRestoredCounterConfigsWithTones(sorted, mergedCounterConfigs)
+        } else {
+            mergedCounterConfigs
+        }
+        val latestWithMergedConfigs = latest.copy(counterConfigs = resolvedBatchConfigs)
 
         val resolvedTone = if (selection.includeSettings && sorted.any { it.isFullBackup }) {
             resolveRestoredAlertTone(sorted, isMerge = isMerge)
@@ -597,6 +671,11 @@ internal class MonitorBackupHelper(
         }
         if (selection.includeSettings) {
             notificationHelper.createChannels(resolvedTone?.uri ?: latest.alertToneUri)
+            resolvedBatchConfigs.values.forEach { cfg ->
+                if (!cfg.alertToneUri.isNullOrBlank()) {
+                    notificationHelper.createChannels(cfg.alertToneUri)
+                }
+            }
         }
         onStateChanged()
 

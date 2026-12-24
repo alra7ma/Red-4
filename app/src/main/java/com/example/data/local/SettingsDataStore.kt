@@ -514,6 +514,26 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setCounterAlertTone(counterKey: String, uri: String, title: String) {
+        if (!isSupportedCounterKey(counterKey)) return
+        val cleanUri = uri.trim()
+        val cleanTitle = if (cleanUri.isBlank()) {
+            "النغمة الافتراضية"
+        } else {
+            title.trim().ifEmpty { "نغمة مخصصة" }
+        }
+        context.monitorDataStore.edit { prefs ->
+            val updated = readCounterConfigs(prefs).toMutableMap()
+            val current = updated[counterKey] ?: CounterConfig()
+            updated[counterKey] = current.copy(
+                alertToneUri = cleanUri,
+                alertToneTitle = cleanTitle,
+            )
+            prefs[Keys.COUNTER_CONFIGS_JSON] = serializeCounterConfigs(updated)
+            prefs[Keys.NEEDS_ALERT_TONE_SELECTION] = false
+        }
+    }
+
     suspend fun setMonitorPreset(preset: MonitorPreset) {
         context.monitorDataStore.edit { prefs ->
             migrateLegacyMonitoringIfNeeded(prefs)

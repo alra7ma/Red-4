@@ -64,12 +64,20 @@ internal object SettingsJsonCodec {
                     } else null
                     val cooldown = c.optInt("alertCooldownSeconds", 0).coerceAtLeast(0)
                     val accent = if (c.has("accentColorArgb")) c.optLong("accentColorArgb") else null
+                    val toneUri = if (c.has("alertToneUri") && !c.isNull("alertToneUri")) {
+                        c.optString("alertToneUri")
+                    } else null
+                    val toneTitle = if (c.has("alertToneTitle") && !c.isNull("alertToneTitle")) {
+                        c.optString("alertToneTitle")
+                    } else null
                     put(
                         key,
                         CounterConfig(
                             intervalSecondsOverride = intervalOverride,
                             alertCooldownSeconds = cooldown,
                             accentColorArgb = accent,
+                            alertToneUri = toneUri,
+                            alertToneTitle = toneTitle,
                         ),
                     )
                 }
@@ -90,6 +98,12 @@ internal object SettingsJsonCodec {
                     put("alertCooldownSeconds", cfg.alertCooldownSeconds)
                     if (cfg.accentColorArgb != null) {
                         put("accentColorArgb", cfg.accentColorArgb)
+                    }
+                    if (cfg.alertToneUri != null) {
+                        put("alertToneUri", cfg.alertToneUri)
+                    }
+                    if (cfg.alertToneTitle != null) {
+                        put("alertToneTitle", cfg.alertToneTitle)
                     }
                 },
             )

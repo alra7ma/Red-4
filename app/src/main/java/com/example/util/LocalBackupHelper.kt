@@ -109,6 +109,7 @@ data class LocalBackupPayload(
     val monitoredCounterKeys: Set<String> = emptySet(),
     val rawMonitorPreferences: Map<String, RawPreferenceValue> = emptyMap(),
     val alertToneData: BackupAlertToneData? = null,
+    val counterAlertToneData: Map<String, BackupAlertToneData> = emptyMap(),
     val reserveUsers: List<ReserveUserProfile>? = null,
     val reserveUsersPin: ReserveUsersPinBackup? = null,
 ) {
@@ -148,6 +149,7 @@ object LocalBackupHelper {
         appVersionName: String = "",
         appVersionCode: Int = 0,
         alertToneData: BackupAlertToneData? = null,
+        counterAlertToneData: Map<String, BackupAlertToneData> = emptyMap(),
         reserveUsers: List<ReserveUserProfile>? = null,
         reserveUsersPin: ReserveUsersPinBackup? = null,
     ): String {
@@ -193,6 +195,24 @@ object LocalBackupHelper {
                         put("base64Data", alertToneData.base64Data)
                     },
                 )
+            }
+            if (counterAlertToneData.isNotEmpty()) {
+                val tonesObj = JSONObject()
+                counterAlertToneData.forEach { (key, data) ->
+                    if (isSupportedCounterKey(key) && data.base64Data.isNotBlank()) {
+                        tonesObj.put(
+                            key,
+                            JSONObject().apply {
+                                put("fileName", data.fileName)
+                                put("mimeType", data.mimeType)
+                                put("base64Data", data.base64Data)
+                            },
+                        )
+                    }
+                }
+                if (tonesObj.length() > 0) {
+                    put("counterAlertToneData", tonesObj)
+                }
             }
             put("showPersistentNotification", prefs.showPersistentNotification)
             put("hasCompletedOnboarding", prefs.hasCompletedOnboarding)
@@ -245,6 +265,12 @@ object LocalBackupHelper {
                             put("alertCooldownSeconds", cfg.alertCooldownSeconds)
                             if (cfg.accentColorArgb != null) {
                                 put("accentColorArgb", cfg.accentColorArgb)
+                            }
+                            if (cfg.alertToneUri != null) {
+                                put("alertToneUri", cfg.alertToneUri)
+                            }
+                            if (cfg.alertToneTitle != null) {
+                                put("alertToneTitle", cfg.alertToneTitle)
                             }
                         },
                     )
@@ -425,10 +451,18 @@ object LocalBackupHelper {
                     val accent = if (c.has("accentColorArgb") && !c.isNull("accentColorArgb")) {
                         c.optLong("accentColorArgb")
                     } else null
+                    val toneUri = if (c.has("alertToneUri") && !c.isNull("alertToneUri")) {
+                        c.optString("alertToneUri")
+                    } else null
+                    val toneTitle = if (c.has("alertToneTitle") && !c.isNull("alertToneTitle")) {
+                        c.optString("alertToneTitle")
+                    } else null
                     configsMap[key] = CounterConfig(
                         intervalSecondsOverride = intervalOverride,
                         alertCooldownSeconds = cooldown,
                         accentColorArgb = accent,
+                        alertToneUri = toneUri,
+                        alertToneTitle = toneTitle,
                     )
                 }
             }
@@ -712,6 +746,28 @@ object LocalBackupHelper {
                         mimeType = obj.optString("mimeType", "audio/mpeg"),
                         base64Data = b64,
                     )
+                },
+                counterAlertToneData = buildMap {
+                    val tonesObj = root.optJSONObject("counterAlertToneData")
+                    if (tonesObj != null) {
+                        val keys = tonesObj.keys()
+                        while (keys.hasNext()) {
+                            val key = keys.next()
+                            if (!isSupportedCounterKey(key)) continue
+                            val obj = tonesObj.optJSONObject(key) ?: continue
+                            val b64 = obj.optString("base64Data", "")
+                            if (b64.isNotBlank()) {
+                                put(
+                                    key,
+                                    BackupAlertToneData(
+                                        fileName = obj.optString("fileName", "alert_tone.mp3"),
+                                        mimeType = obj.optString("mimeType", "audio/mpeg"),
+                                        base64Data = b64,
+                                    ),
+                                )
+                            }
+                        }
+                    }
                 },
                 reserveUsers = reserveUsers,
                 reserveUsersPin = reserveUsersPin,

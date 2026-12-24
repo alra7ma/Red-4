@@ -10,12 +10,16 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import com.example.data.web.VodafoneReserveScript
 import com.example.ui.theme.RedCounterTheme
 import com.example.ui.vip.FamiliesTabScreen
+import com.example.ui.vip.RegistrySearchMode
 import com.example.ui.vip.RegistryTabScreen
 import com.example.ui.vip.StatsTabScreen
 import com.example.ui.vip.VaultTabScreen
+import com.example.ui.vip.matchesRegistrySearch
+import com.example.ui.vip.normalizeRegistrySearchDigits
 import com.example.vip.SpecAnalyzer
 import com.example.vip.VipVaultEntry
 import org.junit.Assert.assertEquals
@@ -82,37 +86,104 @@ class VipReserveAndFamiliesTest {
             }
         }
         composeRule.waitForIdle()
+        // Normal run: only 2 buttons inside the unified box
+        composeRule.onNodeWithTag("registry_first_run_scope_row").assertIsDisplayed()
         composeRule.onNodeWithTag("registry_show_all_added_after_surge_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("registry_first_run_scope_row").assertDoesNotExist()
+        composeRule.onNodeWithTag("registry_filter_all_numbers").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_filter_all_accepted").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_filter_all_new_numbers").assertDoesNotExist()
+        composeRule.onNodeWithTag("registry_filter_new_only").assertDoesNotExist()
+        composeRule.onNode(hasText("كل الأرقام")).assertIsDisplayed()
+        composeRule.onNode(hasText("الأرقام المقبولة فقط")).assertIsDisplayed()
 
+        // Switch to all numbers -> both accepted and rejected cards visible with badges
+        composeRule.onNodeWithTag("registry_filter_all_numbers").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("registry_card_01000007777").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_card_01012345678").assertIsDisplayed()
+        composeRule.onNode(hasText("مرفوض")).assertIsDisplayed()
+
+        // First run after increase: 4 buttons inside ONE unified box
         showFlag.value = true
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("registry_show_all_added_after_surge_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("registry_filter_all_numbers").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_filter_all_new_numbers").assertIsDisplayed()
         composeRule.onNodeWithTag("registry_filter_all_accepted").assertIsDisplayed()
         composeRule.onNodeWithTag("registry_filter_new_only").assertIsDisplayed()
-        composeRule.onNodeWithTag("registry_show_all_added_after_surge_button").assertIsDisplayed()
-        composeRule.onNode(hasText("الأرقام الزائدة عن الجولة السابقة (2)")).assertIsDisplayed()
+        composeRule.onNode(hasText("كل الأرقام")).assertIsDisplayed()
+        composeRule.onNode(hasText("كل الأرقام الجديدة")).assertIsDisplayed()
+        composeRule.onNode(hasText("كل الأرقام المقبولة")).assertIsDisplayed()
+        composeRule.onNode(hasText("الأرقام الجديدة المقبولة")).assertIsDisplayed()
+
+        // All new numbers shows both accepted and rejected with status badges inline
+        composeRule.onNodeWithTag("registry_filter_all_new_numbers").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("registry_card_01000007777").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_card_01012345678").performScrollTo().assertIsDisplayed()
+        composeRule.onNode(hasText("مرفوض")).performScrollTo().assertIsDisplayed()
+
+        // New accepted only -> empty because newlyArrivedNumbers wasn't supplied
         composeRule.onNodeWithTag("registry_filter_new_only").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("registry_new_only_empty").assertIsDisplayed()
+
+        // All accepted -> shows only accepted card
         composeRule.onNodeWithTag("registry_filter_all_accepted").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("registry_card_01000007777").assertIsDisplayed()
-        composeRule.onNodeWithTag("registry_show_all_added_after_surge_button").performClick()
+        composeRule.onNodeWithTag("registry_card_01012345678").assertDoesNotExist()
+    }
+
+    @Test
+    fun `registry vodafone search bar filters by contains starts with and ends with`() {
+        assertEquals("0103999", normalizeRegistrySearchDigits("٠١٠-٣٩٩٩ abc"))
+        assertTrue(matchesRegistrySearch("01039991255", "999", RegistrySearchMode.CONTAINS))
+        assertTrue(!matchesRegistrySearch("01039991255", "0104", RegistrySearchMode.STARTS_WITH))
+        assertTrue(matchesRegistrySearch("01039991255", "0103", RegistrySearchMode.STARTS_WITH))
+        assertTrue(matchesRegistrySearch("01039991255", "55", RegistrySearchMode.ENDS_WITH))
+        assertTrue(!matchesRegistrySearch("01039991255", "12", RegistrySearchMode.ENDS_WITH))
+
+        val base = SpecAnalyzer.analyzeHtml(
+            """
+            <p>01000007777</p>
+            <p>01039991255</p>
+            """.trimIndent()
+        )
+        composeRule.setContent {
+            RedCounterTheme {
+                RegistryTabScreen(analysisResult = base)
+            }
+        }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("added_after_surge_dialog").assertIsDisplayed()
-        composeRule.onNodeWithTag("added_diff_card_01000007777").assertIsDisplayed()
-        composeRule.onNodeWithTag("added_diff_card_01012345678").assertIsDisplayed()
-
-        composeRule.onNodeWithTag("added_after_surge_filter_rejected").performClick()
+        composeRule.onNodeWithTag("registry_filter_all_numbers").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("added_diff_card_01000007777").assertDoesNotExist()
-        composeRule.onNodeWithTag("added_diff_card_01012345678").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_search_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_search_mode_button").assertIsDisplayed()
+        composeRule.onNode(hasText("اكتب رقم")).assertIsDisplayed()
 
-        composeRule.onNodeWithTag("added_after_surge_filter_accepted").performClick()
+        // Default CONTAINS mode
+        composeRule.onNodeWithTag("registry_search_input").performTextInput("777")
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("added_diff_card_01000007777").assertIsDisplayed()
-        composeRule.onNodeWithTag("added_diff_card_01012345678").assertDoesNotExist()
+        composeRule.onNodeWithTag("registry_card_01000007777").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_card_01039991255").assertDoesNotExist()
+
+        // Clear button restores both
+        composeRule.onNodeWithTag("registry_search_clear").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("registry_card_01000007777").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_card_01039991255").assertIsDisplayed()
+
+        // Switch mode to ENDS_WITH
+        composeRule.onNodeWithTag("registry_search_mode_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("registry_search_mode_ENDS_WITH").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("registry_search_input").performTextInput("55")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("registry_card_01039991255").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_card_01000007777").assertDoesNotExist()
     }
 
     @Test

@@ -62,12 +62,28 @@ data class CounterConfig(
     val intervalSecondsOverride: Int? = null,
     val alertCooldownSeconds: Int = 0,
     val accentColorArgb: Long? = null,
+    val alertToneUri: String? = null,
+    val alertToneTitle: String? = null,
 ) {
     val isDefault: Boolean
-        get() = intervalSecondsOverride == null
+        get() = intervalSecondsOverride == null && alertToneUri == null
 
     val hasAnyCustomValue: Boolean
-        get() = intervalSecondsOverride != null || alertCooldownSeconds != 0 || accentColorArgb != null
+        get() = intervalSecondsOverride != null ||
+            alertCooldownSeconds != 0 ||
+            accentColorArgb != null ||
+            alertToneUri != null
+
+    fun effectiveAlertToneUri(globalFallbackUri: String): String =
+        alertToneUri ?: globalFallbackUri
+
+    fun effectiveAlertToneTitle(globalFallbackTitle: String): String {
+        if (alertToneUri != null) {
+            if (alertToneUri.isBlank()) return "النغمة الافتراضية"
+            return alertToneTitle?.takeIf { it.isNotBlank() } ?: "نغمة مخصصة"
+        }
+        return if (globalFallbackTitle.isNotBlank()) globalFallbackTitle else "النغمة الافتراضية"
+    }
 }
 
 data class CounterReading(

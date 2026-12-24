@@ -445,7 +445,7 @@ class ChartAndLifecycleFeaturesTest {
 
         composeRule.setContent {
             RedCounterTheme {
-                Column {
+                Column(modifier = Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                     SettingsMonitoringContent(
                         prefs = MonitorPreferences(
                             activeCounterKey = MonitorTarget.KEY_FLEX,
@@ -470,13 +470,13 @@ class ChartAndLifecycleFeaturesTest {
         composeRule.onNodeWithTag("counter_config_button_${MonitorTarget.KEY_RED}").assertDoesNotExist()
         composeRule.onNodeWithTag("counter_config_button_${MonitorTarget.KEY_FLEX}").assertDoesNotExist()
 
-        composeRule.onNodeWithTag("preset_flex_option").performClick()
+        composeRule.onNodeWithTag("preset_flex_option").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(null, selectedCounterKey)
 
-        composeRule.onNodeWithTag("preset_red_option").performClick()
+        composeRule.onNodeWithTag("preset_red_option").performScrollTo().performClick()
         composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_FLEX}_900").assertDoesNotExist()
-        composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_FLEX}_21600").performClick()
+        composeRule.onNodeWithTag("counter_interval_${MonitorTarget.KEY_FLEX}_21600").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         assertEquals(null, selectedCounterKey)
@@ -917,11 +917,16 @@ class ChartAndLifecycleFeaturesTest {
             return top to (top + node.size.height)
         }
 
-        // Persistent notification and floating counter toggles now live inside the Vodafone Red card at the top,
-        // with floating counter placed at the very bottom below persistent notification.
+        // Persistent notification, floating counter, and per-counter tone picker live inside the Vodafone Red card,
+        // and Vodafone Flex has its own independent per-counter tone picker.
         val (redTop, redBottom) = unclippedRange("preset_red_option")
         val (persistentTop, persistentBottom) = unclippedRange("switch_persistent_notification")
         val (floatingSwitchTop, floatingSwitchBottom) = unclippedRange("switch_floating_overlay")
+        val (redToneTop, redToneBottom) = unclippedRange("counter_pick_tone_${MonitorTarget.KEY_RED}")
+        assertTrue(
+            "Expected counter_pick_tone_${MonitorTarget.KEY_RED} ($redToneTop..$redToneBottom) inside preset_red_option ($redTop..$redBottom)",
+            redToneTop >= redTop && redToneBottom <= redBottom,
+        )
         assertTrue(
             "Expected switch_persistent_notification ($persistentTop..$persistentBottom) inside preset_red_option ($redTop..$redBottom)",
             persistentTop >= redTop && persistentBottom <= redBottom,
@@ -937,13 +942,17 @@ class ChartAndLifecycleFeaturesTest {
         composeRule.onNodeWithTag("switch_floating_overlay").performClick()
         composeRule.waitForIdle()
         assertEquals(1, overlayPermissionRequests)
+        composeRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasTestTag("counter_pick_tone_${MonitorTarget.KEY_FLEX}"))
+        composeRule.onNodeWithTag("counter_pick_tone_${MonitorTarget.KEY_FLEX}").assertExists()
 
-        // Reordered items between Flex and Floating Counter:
-        // auto VIP -> quiet hours -> thin divider -> flash drop -> vibration -> tone -> test alert.
+        // Reordered items between Flex and Floating Counter (global tone picker moved per-counter):
+        // auto VIP -> quiet hours -> thin divider -> flash drop -> vibration -> test alert.
         composeRule.onNodeWithTag("settings_list")
             .performScrollToNode(hasTestTag("switch_auto_vip_snapshot"))
         composeRule.onNodeWithTag("switch_quiet_hours").assertExists()
         composeRule.onNodeWithText("وضع النوم الصامت").assertDoesNotExist()
+        composeRule.onNodeWithTag("pick_audio_file_button").assertDoesNotExist()
 
         val orderedTags = listOf(
             "switch_auto_vip_snapshot",
@@ -951,7 +960,6 @@ class ChartAndLifecycleFeaturesTest {
             "alerts_group_divider",
             "switch_flash_drop",
             "switch_vibration",
-            "pick_audio_file_button",
             "test_alert_button",
         )
         orderedTags.zipWithNext { upperTag, lowerTag ->
@@ -1755,5 +1763,39 @@ class ChartAndLifecycleFeaturesTest {
         ).assertIsDisplayed()
         composeRule.onNodeWithTag("history_period_surge_badge_${dateKey}_morning", useUnmergedTree = true)
             .assertDoesNotExist()
+    }
+
+    @Test
+    fun `counter alert tone supports three-state inheritance and codec round trip`() {
+        val inherit = com.example.model.CounterConfig(intervalSecondsOverride = 120)
+        assertEquals("file:///global.mp3", inherit.effectiveAlertToneUri("file:///global.mp3"))
+        assertEquals("نغمة عامة", inherit.effectiveAlertToneTitle("نغمة عامة"))
+
+        val explicitDefault = com.example.model.CounterConfig(
+            intervalSecondsOverride = 120,
+            alertToneUri = "",
+            alertToneTitle = "النغمة الافتراضية",
+        )
+        assertEquals("", explicitDefault.effectiveAlertToneUri("file:///global.mp3"))
+        assertEquals("النغمة الافتراضية", explicitDefault.effectiveAlertToneTitle("نغمة عامة"))
+
+        val customRed = com.example.model.CounterConfig(
+            intervalSecondsOverride = 60,
+            alertToneUri = "file:///red.mp3",
+            alertToneTitle = "نغمة ريد",
+        )
+        val encoded = com.example.data.local.SettingsJsonCodec.encodeCounterConfigs(
+            mapOf(
+                MonitorTarget.KEY_RED to customRed,
+                MonitorTarget.KEY_FLEX to explicitDefault,
+            ),
+        )
+        val decoded = com.example.data.local.SettingsJsonCodec.decodeCounterConfigs(encoded)
+        assertEquals(60, decoded[MonitorTarget.KEY_RED]?.intervalSecondsOverride)
+        assertEquals("file:///red.mp3", decoded[MonitorTarget.KEY_RED]?.alertToneUri)
+        assertEquals("نغمة ريد", decoded[MonitorTarget.KEY_RED]?.alertToneTitle)
+        assertEquals(120, decoded[MonitorTarget.KEY_FLEX]?.intervalSecondsOverride)
+        assertEquals("", decoded[MonitorTarget.KEY_FLEX]?.alertToneUri)
+        assertEquals("النغمة الافتراضية", decoded[MonitorTarget.KEY_FLEX]?.alertToneTitle)
     }
 }
