@@ -421,7 +421,6 @@ fun RedCounterMonitorRoot(
                                 viewModel = viewModel,
                                 vipViewModel = vipViewModel,
                                 vipTabLaunch = vipTabLaunch,
-                                tabBeforeVip = tabBeforeVip,
                                 backupState = backupState,
                                 hasNotificationPermission = hasNotificationPermission,
                                 isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,

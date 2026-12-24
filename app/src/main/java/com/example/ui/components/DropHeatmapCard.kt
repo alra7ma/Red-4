@@ -15,10 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -28,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -46,11 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import com.example.data.local.MonitorSnapshotEntity
-import com.example.model.ChangeDirection
-import com.example.model.MonitorTarget
 import com.example.ui.icons.AppIcons
 import com.example.ui.theme.GeminiSapphire
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -59,7 +51,6 @@ import com.example.ui.theme.SignalEmerald
 import com.example.util.CountFormatter
 import com.example.util.DropCadenceAnalyzer
 import com.example.util.TimeFormatter
-import java.time.ZoneId
 
 @Composable
 fun DropHeatmapCard(

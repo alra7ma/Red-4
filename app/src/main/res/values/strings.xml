@@ -55,11 +55,6 @@
     <string name="chart_shrink_size">تصغير حجم المخطط</string>
     <string name="chart_expand_short">توسيع</string>
     <string name="chart_shrink_short">تصغير</string>
-    <string name="chart_hint_default">اسحب للمعاينة • اضغط مرتين أو باعد إصبعين للتكبير</string>
-    <string name="chart_hint_zoomed">اسحب يميناً أو يساراً للتمرير • اضغط على نقطة للمعاينة</string>
-
-    <!-- Live Page -->
-    <string name="btn_reload_page">إعادة التحميل</string>
 
     <!-- History -->
     <string name="history_clear_confirm_title">مسح السجل</string>
@@ -102,8 +97,6 @@
     <string name="dashboard_overlay_permission_chip">الزر العائم</string>
     <string name="dashboard_unrestricted_data_chip">الاستخدام غير المقيد للبيانات</string>
     <string name="settings_import_all_backups_in_folder">استيراد كل النسخ في المجلد</string>
-    <string name="dashboard_backup_folder_permissions_title">صلاحيات الوصول إلى مجلد النسخ الاحتياطي</string>
-    <string name="dashboard_backup_folder_permission_chip">ربط مجلد «عداد الأرقام»</string>
     <string name="dashboard_pick_alert_tone_button">اختيار نغمة تنبيه الزيادة</string>
 
     <!-- Settings Details -->

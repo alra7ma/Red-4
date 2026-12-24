@@ -184,11 +184,4 @@ object DropCadenceAnalyzer {
             else -> "${secs}ث"
         }
     }
-
-    fun formatMinutesList(clusters: List<MinuteCluster>): String {
-        if (clusters.isEmpty()) return "—"
-        return clusters.joinToString(" • ") {
-            String.format(java.util.Locale.US, ":%02d (%d×)", it.minuteOfHour, it.count)
-        }
-    }
 }

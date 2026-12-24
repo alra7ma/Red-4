@@ -5,33 +5,27 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,6 +90,9 @@ fun CounterSwitcherBar(
                         }
                         Text(
                             text = "${counter.shortTitle}$countText",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFeatureSettings = "tnum",
+                            ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -193,6 +190,13 @@ fun TelemetryStatsGrid(
     } ?: "—"
     val surgeAmountText = lastSuddenIncreaseDelta?.let { CountFormatter.formatCount(it) } ?: "—"
     val decreasedText = decreasedSinceLastSuddenIncrease?.let { CountFormatter.formatCount(it) } ?: "—"
+    val monoLargeStyle = MaterialTheme.typography.titleLarge.copy(
+        fontFamily = JetBrainsMonoFamily,
+        fontWeight = FontWeight.Bold,
+        fontFeatureSettings = "tnum",
+        platformStyle = PlatformTextStyle(includeFontPadding = false),
+        lineHeight = 24.sp,
+    )
 
     Row(
         modifier = Modifier
@@ -200,137 +204,83 @@ fun TelemetryStatsGrid(
             .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Card(
+        DashboardMetricCard(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
                 .testTag("last_sudden_increase_stopwatch_card"),
-            shape = MaterialTheme.shapes.medium,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = dashboardStatCardBorder(),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Filled.Bolt,
-                        contentDescription = null,
-                        tint = SignalEmerald,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.stat_last_increase),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            platformStyle = PlatformTextStyle(includeFontPadding = false),
-                            lineHeight = 16.sp,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(
-                    text = increaseLabel,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                        lineHeight = 20.sp,
-                    ),
-                    color = if (lastSuddenIncreaseTimestampMs != null) {
-                        SignalEmerald
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("last_sudden_increase_elapsed_text"),
+                Icon(
+                    imageVector = AppIcons.Filled.Bolt,
+                    contentDescription = null,
+                    tint = SignalEmerald,
+                    modifier = Modifier.size(14.dp),
                 )
+                StatLabelText(stringResource(R.string.stat_last_increase))
             }
+            Text(
+                text = increaseLabel,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    lineHeight = 20.sp,
+                ),
+                color = if (lastSuddenIncreaseTimestampMs != null) {
+                    SignalEmerald
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("last_sudden_increase_elapsed_text"),
+            )
         }
-        Card(
+        DashboardMetricCard(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
                 .testTag("stat_decreased_since_sudden_tile"),
-            shape = MaterialTheme.shapes.medium,
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surface,
-            ),
-            border = dashboardStatCardBorder(),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-            ) {
-                Text(
-                    text = stringResource(R.string.stat_decreased_since_sudden),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                        lineHeight = 16.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Start,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = surgeAmountText,
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontFamily = JetBrainsMonoFamily,
-                                fontWeight = FontWeight.Bold,
-                                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                lineHeight = 24.sp,
-                            ),
-                            color = if (lastSuddenIncreaseDelta != null) {
-                                SignalEmerald
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            modifier = Modifier.testTag("stat_last_surge_amount_text"),
-                        )
-                        Text(
-                            text = " / ",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontFamily = JetBrainsMonoFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                lineHeight = 24.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = decreasedText,
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontFamily = JetBrainsMonoFamily,
-                                fontWeight = FontWeight.Bold,
-                                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                lineHeight = 24.sp,
-                            ),
-                            color = if (decreasedSinceLastSuddenIncrease != null) {
-                                SignalAmber
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            modifier = Modifier.testTag("stat_decreased_since_surge_text"),
-                        )
-                    }
+            StatLabelText(stringResource(R.string.stat_decreased_since_sudden))
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Start,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = surgeAmountText,
+                        style = monoLargeStyle,
+                        color = if (lastSuddenIncreaseDelta != null) {
+                            SignalEmerald
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        modifier = Modifier.testTag("stat_last_surge_amount_text"),
+                    )
+                    Text(
+                        text = " / ",
+                        style = monoLargeStyle.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = decreasedText,
+                        style = monoLargeStyle,
+                        color = if (decreasedSinceLastSuddenIncrease != null) {
+                            SignalAmber
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        modifier = Modifier.testTag("stat_decreased_since_surge_text"),
+                    )
                 }
             }
         }
@@ -338,10 +288,45 @@ fun TelemetryStatsGrid(
 }
 
 @Composable
-private fun dashboardStatCardBorder(): BorderStroke = BorderStroke(
-    width = 1.dp,
-    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
-)
+private fun rememberDashboardStatCardBorder(): BorderStroke {
+    val borderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f)
+    return remember(borderColor) { BorderStroke(width = 1.dp, color = borderColor) }
+}
+
+@Composable
+private fun DashboardMetricCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = rememberDashboardStatCardBorder(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun StatLabelText(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium.copy(
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            lineHeight = 16.sp,
+        ),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
 
 @Composable
 private fun StatTile(
@@ -350,41 +335,19 @@ private fun StatTile(
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-        ),
-        border = dashboardStatCardBorder(),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxHeight()
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    lineHeight = 16.sp,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    lineHeight = 20.sp,
-                ),
-                color = accent,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+    DashboardMetricCard(modifier = modifier) {
+        StatLabelText(title)
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum",
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                lineHeight = 20.sp,
+            ),
+            color = accent,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

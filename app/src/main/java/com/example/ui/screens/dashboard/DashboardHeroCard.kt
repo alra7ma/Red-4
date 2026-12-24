@@ -1,10 +1,6 @@
 package com.example.ui.screens.dashboard
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,63 +8,36 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import com.example.ui.theme.LocalIsDarkTheme
-import com.example.ui.theme.LocalOledProMode
-import com.example.ui.theme.OledPureBlack
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,11 +48,18 @@ import com.example.ui.theme.GeminiCosmicDark
 import com.example.ui.theme.GeminiSapphire
 import com.example.ui.theme.GeminiViolet
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalOledProMode
+import com.example.ui.theme.OledPureBlack
 import com.example.ui.theme.SignalAmber
 import com.example.ui.theme.SignalEmerald
-import com.example.ui.theme.SignalSteady
 import com.example.util.CountFormatter
 import com.example.util.IntervalDurationHelper
+
+private val HeroLightContainer = Color(0xFF161E31)
+private val HeroLightTail = Color(0xFF1E2942)
+private val HeroErrorSurface = Color(0x33FF5252)
+private val HeroErrorText = Color(0xFFFFB4AB)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -107,47 +83,17 @@ fun HeroCounterCard(
     selectedIntervalSeconds: Int? = null,
     onSelectInterval: ((Int) -> Unit)? = null,
 ) {
-    val shouldPulse = isMonitoringActive && !isPausedNoInternet
-    val pulseScale: Float
-    val pulseAlpha: Float
-    if (shouldPulse) {
-        val pulseTransition = rememberInfiniteTransition(label = "radarPulse")
-        val animatedScale by pulseTransition.animateFloat(
-            initialValue = 1f,
-            targetValue = 1.45f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1100),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "pulseScale",
-        )
-        val animatedAlpha by pulseTransition.animateFloat(
-            initialValue = 0.7f,
-            targetValue = 0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1100),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "pulseAlpha",
-        )
-        pulseScale = animatedScale
-        pulseAlpha = animatedAlpha
-    } else {
-        pulseScale = 1f
-        pulseAlpha = 0f
-    }
-
     val isDarkTheme = LocalIsDarkTheme.current
     val isOledMode = LocalOledProMode.current
     val heroContainerColor = when {
         isOledMode -> OledPureBlack
         isDarkTheme -> GeminiCosmicDark
-        else -> Color(0xFF161E31)
+        else -> HeroLightContainer
     }
     val heroTailColor = when {
         isOledMode -> OledPureBlack.copy(alpha = 0.96f)
         isDarkTheme -> GeminiCosmicDark.copy(alpha = 0.94f)
-        else -> Color(0xFF1E2942).copy(alpha = 0.96f)
+        else -> HeroLightTail.copy(alpha = 0.96f)
     }
     val heroGradientBoost = when {
         isOledMode -> 0.85f
@@ -161,15 +107,27 @@ fun HeroCounterCard(
                 colors = listOf(
                     SignalEmerald.copy(alpha = if (isOledMode) 0.78f else if (isDarkTheme) 0.70f else 0.58f),
                     GeminiSapphire.copy(alpha = if (isOledMode) 0.68f else if (isDarkTheme) 0.60f else 0.48f),
-                )
+                ),
             )
         } else {
             Brush.linearGradient(
                 colors = listOf(
                     GeminiSapphire.copy(alpha = if (isOledMode) 0.56f else if (isDarkTheme) 0.42f else 0.34f),
                     GeminiViolet.copy(alpha = if (isOledMode) 0.48f else if (isDarkTheme) 0.36f else 0.28f),
-                )
+                ),
             )
+        }
+    }
+    val cardBorder = remember(cardBorderBrush) { BorderStroke(width = 1.dp, brush = cardBorderBrush) }
+    val formattedHeroValue = remember(totalCount) { totalCount?.let { CountFormatter.formatCount(it) } }
+        ?: stringResource(R.string.no_reading_yet)
+    val baseDisplayStyle = MaterialTheme.typography.displayLarge
+    val adaptiveHeroStyle = remember(formattedHeroValue.length, baseDisplayStyle) {
+        when {
+            formattedHeroValue.length >= 13 -> baseDisplayStyle.copy(fontSize = 27.sp, lineHeight = 32.sp)
+            formattedHeroValue.length >= 10 -> baseDisplayStyle.copy(fontSize = 32.sp, lineHeight = 37.sp)
+            formattedHeroValue.length >= 7 -> baseDisplayStyle.copy(fontSize = 39.sp, lineHeight = 44.sp)
+            else -> baseDisplayStyle
         }
     }
 
@@ -177,7 +135,7 @@ fun HeroCounterCard(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = heroContainerColor),
-        border = BorderStroke(width = 1.dp, brush = cardBorderBrush),
+        border = cardBorder,
     ) {
         Box(
             modifier = Modifier
@@ -204,19 +162,11 @@ fun HeroCounterCard(
                     )
                     val primaryWave = Path().apply {
                         moveTo(0f, h * 0.64f)
-                        cubicTo(
-                            w * 0.28f, h * 0.42f,
-                            w * 0.62f, h * 0.80f,
-                            w, h * 0.46f,
-                        )
+                        cubicTo(w * 0.28f, h * 0.42f, w * 0.62f, h * 0.80f, w, h * 0.46f)
                     }
                     val secondaryWave = Path().apply {
                         moveTo(0f, h * 0.76f)
-                        cubicTo(
-                            w * 0.34f, h * 0.90f,
-                            w * 0.66f, h * 0.50f,
-                            w, h * 0.68f,
-                        )
+                        cubicTo(w * 0.34f, h * 0.90f, w * 0.66f, h * 0.50f, w, h * 0.68f)
                     }
                     val primaryStroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
                     val secondaryStroke = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
@@ -246,8 +196,6 @@ fun HeroCounterCard(
                         isCheckingNow = isCheckingNow,
                         isPausedNoInternet = isPausedNoInternet,
                         monitoringIntervalLabel = monitoringIntervalLabel,
-                        pulseScale = pulseScale,
-                        pulseAlpha = pulseAlpha,
                         availableIntervals = availableIntervals,
                         selectedIntervalSeconds = selectedIntervalSeconds,
                         onSelectInterval = onSelectInterval,
@@ -294,8 +242,9 @@ fun HeroCounterCard(
                                         .testTag("hero_next_check_chip"),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = JetBrainsMonoFamily,
+                                        fontFeatureSettings = "tnum",
                                     ),
-                                    color = Color.White.copy(alpha = 0.84f),
+                                    color = Color.White.copy(alpha = 0.86f),
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
@@ -311,23 +260,6 @@ fun HeroCounterCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val formattedHeroValue = totalCount?.let { CountFormatter.formatCount(it) }
-                        ?: stringResource(R.string.no_reading_yet)
-                    val adaptiveHeroStyle = when {
-                        formattedHeroValue.length >= 13 -> MaterialTheme.typography.displayLarge.copy(
-                            fontSize = 27.sp,
-                            lineHeight = 32.sp,
-                        )
-                        formattedHeroValue.length >= 10 -> MaterialTheme.typography.displayLarge.copy(
-                            fontSize = 32.sp,
-                            lineHeight = 37.sp,
-                        )
-                        formattedHeroValue.length >= 7 -> MaterialTheme.typography.displayLarge.copy(
-                            fontSize = 39.sp,
-                            lineHeight = 44.sp,
-                        )
-                        else -> MaterialTheme.typography.displayLarge
-                    }
                     AnimatedContent(
                         targetState = formattedHeroValue,
                         transitionSpec = {
@@ -369,13 +301,13 @@ fun HeroCounterCard(
                     Spacer(modifier = Modifier.height(10.dp))
                     Surface(
                         shape = MaterialTheme.shapes.small,
-                        color = Color(0x33FF5252),
+                        color = HeroErrorSurface,
                     ) {
                         Text(
                             text = lastError,
                             modifier = Modifier.padding(10.dp),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFFFFB4AB),
+                            color = HeroErrorText,
                         )
                     }
                 }

@@ -1,6 +1,5 @@
 package com.example.ui
 
-import android.Manifest
 import android.content.Context
 import android.os.Build
 import androidx.compose.runtime.Composable
@@ -24,7 +23,6 @@ internal fun AppShellTabContent(
     viewModel: MonitorViewModel,
     vipViewModel: VipNumbersViewModel,
     vipTabLaunch: VipNumbersLaunch,
-    tabBeforeVip: AppTab,
     backupState: AppShellBackupState,
     hasNotificationPermission: Boolean,
     isIgnoringBatteryOptimizations: Boolean,

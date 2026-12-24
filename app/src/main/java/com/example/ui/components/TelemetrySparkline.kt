@@ -35,8 +35,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.MonitorSnapshotEntity
-import com.example.data.local.isZeroBaselineAnchor
-import com.example.model.ChangeDirection
 import com.example.model.MonitorTarget
 import com.example.ui.icons.AppIcons
 import com.example.ui.theme.GeminiSapphire
@@ -46,7 +44,6 @@ import com.example.ui.theme.SignalEmerald
 import com.example.ui.theme.SignalEmeraldContainer
 import com.example.ui.theme.SignalEmeraldDark
 import com.example.ui.theme.VodafoneCrimson
-import com.example.util.CountFormatter
 
 
 @Composable

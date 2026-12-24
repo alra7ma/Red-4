@@ -10,7 +10,6 @@ import android.os.IBinder
 import com.example.RedCounterApp
 import com.example.data.MonitorRepository
 import com.example.model.CounterProfile
-import com.example.model.MonitorTarget
 import com.example.notifications.NotificationHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope

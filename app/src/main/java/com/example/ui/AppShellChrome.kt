@@ -1,5 +1,7 @@
 package com.example.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +58,15 @@ internal fun AppShellTopBar(
         MonitorPreset.VODAFONE_RED -> "عداد أرقام ريد"
         MonitorPreset.VODAFONE_FLEX -> "عداد أرقام فليكس"
     }
+    val indicatorColor by animateColorAsState(
+        targetValue = when {
+            isPausedNoInternet -> SignalAmber
+            isLive -> SignalEmerald
+            else -> activeAccent
+        },
+        animationSpec = tween(220),
+        label = "topBarIndicatorColor",
+    )
     Column {
         Surface(
             color = MaterialTheme.colorScheme.background,
@@ -64,8 +76,7 @@ internal fun AppShellTopBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(TopAppBarDefaults.windowInsets)
-                    .padding(horizontal = 16.dp, vertical = 2.dp)
-                    .padding(bottom = 2.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Row(
@@ -76,13 +87,7 @@ internal fun AppShellTopBar(
                         modifier = Modifier
                             .size(9.dp)
                             .clip(CircleShape)
-                            .background(
-                                when {
-                                    isPausedNoInternet -> SignalAmber
-                                    isLive -> SignalEmerald
-                                    else -> activeAccent
-                                }
-                            ),
+                            .background(indicatorColor),
                     )
                     Text(
                         text = topBarTitle,
@@ -98,9 +103,28 @@ internal fun AppShellTopBar(
             }
         }
         HorizontalDivider(
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f),
         )
     }
+}
+
+@Composable
+private fun AppTabIcon(tab: AppTab, selected: Boolean) {
+    Icon(
+        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+        contentDescription = stringResource(tab.titleRes),
+    )
+}
+
+@Composable
+private fun AppTabLabel(tab: AppTab, selected: Boolean) {
+    Text(
+        text = stringResource(tab.titleRes),
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
@@ -114,21 +138,8 @@ internal fun AppShellBottomBar(
             NavigationBarItem(
                 selected = selected,
                 onClick = { onSelectTab(tab) },
-                icon = {
-                    Icon(
-                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                        contentDescription = stringResource(tab.titleRes),
-                    )
-                },
-                label = {
-                    Text(
-                        text = stringResource(tab.titleRes),
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
+                icon = { AppTabIcon(tab, selected) },
+                label = { AppTabLabel(tab, selected) },
                 modifier = Modifier.testTag(tab.testTag),
             )
         }
@@ -146,21 +157,8 @@ internal fun AppShellNavigationRail(
             NavigationRailItem(
                 selected = selected,
                 onClick = { onSelectTab(tab) },
-                icon = {
-                    Icon(
-                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                        contentDescription = stringResource(tab.titleRes),
-                    )
-                },
-                label = {
-                    Text(
-                        text = stringResource(tab.titleRes),
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
+                icon = { AppTabIcon(tab, selected) },
+                label = { AppTabLabel(tab, selected) },
                 modifier = Modifier.testTag(tab.testTag),
             )
         }

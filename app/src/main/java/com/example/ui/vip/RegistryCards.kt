@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -45,7 +43,6 @@ import com.example.ui.theme.SignalEmerald
 import com.example.vip.AcceptanceStatus
 import com.example.vip.AnalyzedNumber
 import com.example.vip.ClassificationGroup
-import com.example.vip.ClassificationRule
 
 @Composable
 internal fun EmptyRegistryNotice() {
@@ -60,90 +57,6 @@ internal fun EmptyRegistryNotice() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(16.dp),
         )
-    }
-}
-
-@Composable
-internal fun RuleBucketHeader(
-    rule: ClassificationRule,
-    count: Int,
-    expanded: Boolean = true,
-    onToggle: (() -> Unit)? = null,
-) {
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(
-                if (onToggle != null) {
-                    Modifier.clickable(onClick = onToggle)
-                } else {
-                    Modifier
-                },
-            ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "${rule.title} ($count)",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.weight(1f),
-            )
-            if (onToggle != null) {
-                IconButton(
-                    onClick = onToggle,
-                    modifier = Modifier.testTag("registry_rule_toggle_${rule.name}"),
-                ) {
-                    Icon(
-                        imageVector = if (expanded) AppIcons.Filled.ExpandLess else AppIcons.Filled.ExpandMore,
-                        contentDescription = if (expanded) "طي أرقام بند ${rule.code}" else "فتح أرقام بند ${rule.code}",
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun CollapsibleGroupHeader(
-    title: String,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onToggle),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                imageVector = if (expanded) AppIcons.Filled.ExpandLess else AppIcons.Filled.ExpandMore,
-                contentDescription = if (expanded) "طي المجموعة" else "توسيع المجموعة",
-            )
-        }
     }
 }
 

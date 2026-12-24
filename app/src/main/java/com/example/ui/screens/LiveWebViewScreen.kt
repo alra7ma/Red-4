@@ -20,7 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -92,8 +91,6 @@ fun LiveWebViewScreen(
     val expectedHost = remember(targetUrl) {
         runCatching { Uri.parse(targetUrl).host?.lowercase() }.getOrNull()
     }
-
-    fun isTrustedTargetPageUrl(url: String?): Boolean = isTrustedLivePageUrl(url, expectedHost)
 
     LaunchedEffect(monitorPreset, targetUrl) {
         isLoading = true

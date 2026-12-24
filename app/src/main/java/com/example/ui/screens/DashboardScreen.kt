@@ -164,17 +164,52 @@ fun DashboardScreen(
         }
     }
 
+    val activeKey = activeProfile?.key ?: prefs.activeCounterKey
+    val activeTitle = activeProfile?.title ?: prefs.activeCounterName
+    val availableIntervals = remember(prefs.activeCounterKey) {
+        MonitorTarget.availableIntervalsFor(prefs.activeCounterKey)
+    }
+    val inQuietNow = remember(prefs.quietHoursEnabled, prefs.quietStartMinutes, prefs.quietEndMinutes, nowMs / 60_000L) {
+        prefs.quietHoursEnabled && QuietHoursHelper.isWithinQuietHours(
+            nowMs = nowMs,
+            startMinutes = prefs.quietStartMinutes,
+            endMinutes = prefs.quietEndMinutes,
+        )
+    }
+    val morningTimeLabel = remember(prefs.quietHoursEnabled, prefs.morningSummaryEnabled, prefs.quietEndMinutes) {
+        if (prefs.quietHoursEnabled && prefs.morningSummaryEnabled) {
+            QuietHoursHelper.formatMinutes12h(prefs.quietEndMinutes)
+        } else {
+            null
+        }
+    }
+    val onSelectIntervalForActive: ((Int) -> Unit)? = remember(onSelectInterval, prefs.activeCounterKey) {
+        onSelectInterval?.let { callback ->
+            { sec: Int -> callback(prefs.activeCounterKey, sec) }
+        }
+    }
+    val onSelectChartWindow = remember { { window: ChartTimeWindow -> selectedChartWindowName = window.name } }
+    val onUpdateCustomChartFilter = remember {
+        { updated: CustomChartFilter ->
+            val clamped = updated.clamped()
+            customFilterUnitName = clamped.unit.name
+            customFilterValue = clamped.value
+        }
+    }
+    val onToggleHideChartDots = remember { { hide: Boolean -> hideChartDots = hide } }
+    val onToggleShowDayDividers = remember { { show: Boolean -> showChartDayDividers = show } }
+    val needsUnifiedPermissions = !isIgnoringBatteryOptimizations ||
+        isBackgroundRestricted ||
+        !isBackgroundDataUnrestricted ||
+        (isUnusedAppRestrictionsSupported && !isUnusedAppRestrictionsDisabled) ||
+        !hasNotificationPermission ||
+        !hasOverlayPermission
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 16.dp),
+        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        val needsUnifiedPermissions = !isIgnoringBatteryOptimizations ||
-            isBackgroundRestricted ||
-            !isBackgroundDataUnrestricted ||
-            (isUnusedAppRestrictionsSupported && !isUnusedAppRestrictionsDisabled) ||
-            !hasNotificationPermission ||
-            !hasOverlayPermission
         if (needsUnifiedPermissions) {
             item(key = "dashboard_unified_permissions", contentType = "permissions_strip") {
                 UnifiedPermissionsStrip(
@@ -214,11 +249,6 @@ fun DashboardScreen(
         }
 
         item(key = "dashboard_hero_counter", contentType = "hero_card") {
-            val inQuietNow = prefs.quietHoursEnabled && QuietHoursHelper.isWithinQuietHours(
-                nowMs = nowMs,
-                startMinutes = prefs.quietStartMinutes,
-                endMinutes = prefs.quietEndMinutes,
-            )
             HeroCounterCard(
                 accentColor = activeAccentColor,
                 totalCount = prefs.lastKnownCount,
@@ -231,21 +261,13 @@ fun DashboardScreen(
                 isPausedNoInternet = runtime.isPausedNoInternet,
                 remainingSeconds = remainingSeconds,
                 isQuietMutedNow = inQuietNow,
-                morningTimeLabel = if (prefs.quietHoursEnabled && prefs.morningSummaryEnabled) {
-                    QuietHoursHelper.formatMinutes12h(prefs.quietEndMinutes)
-                } else {
-                    null
-                },
+                morningTimeLabel = morningTimeLabel,
                 onStartMonitoring = onStartMonitoring,
                 onStopMonitoring = onStopMonitoring,
                 onCheckNow = onCheckNow,
-                availableIntervals = remember(prefs.activeCounterKey) {
-                    MonitorTarget.availableIntervalsFor(prefs.activeCounterKey)
-                },
+                availableIntervals = availableIntervals,
                 selectedIntervalSeconds = activeIntervalSeconds,
-                onSelectInterval = onSelectInterval?.let { callback ->
-                    { sec -> callback(prefs.activeCounterKey, sec) }
-                },
+                onSelectInterval = onSelectIntervalForActive,
             )
         }
 
@@ -273,21 +295,15 @@ fun DashboardScreen(
                 accentColor = activeAccentColor,
                 minAlertDelta = minAlertDelta,
                 selectedWindow = selectedChartWindow,
-                onSelectWindow = { selectedChartWindowName = it.name },
+                onSelectWindow = onSelectChartWindow,
                 customFilter = customChartFilter,
-                onUpdateCustomFilter = { updated ->
-                    val clamped = updated.clamped()
-                    customFilterUnitName = clamped.unit.name
-                    customFilterValue = clamped.value
-                },
+                onUpdateCustomFilter = onUpdateCustomChartFilter,
                 hideDots = hideChartDots,
-                onToggleHideDots = { hideChartDots = it },
+                onToggleHideDots = onToggleHideChartDots,
                 showDayDividers = showChartDayDividers,
-                onToggleShowDayDividers = { showChartDayDividers = it },
+                onToggleShowDayDividers = onToggleShowDayDividers,
                 excludedSurgeTimestampsMs = excludedSurgeTimestampsMs,
                 bottomContent = {
-                    val activeKey = activeProfile?.key ?: prefs.activeCounterKey
-                    val activeTitle = activeProfile?.title ?: prefs.activeCounterName
                     SnapshotCleanupButtonsRow(
                         counterKey = activeKey,
                         counterLabel = activeTitle,

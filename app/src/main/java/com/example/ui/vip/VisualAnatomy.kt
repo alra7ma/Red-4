@@ -48,8 +48,6 @@ import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalOledProMode
 import com.example.vip.AnalyzedNumber
-import com.example.vip.PatternId
-import com.example.vip.ReferenceUnitCategory
 
 private const val COMPACT_MIN_FONT_SP = 11f
 private const val COMPACT_MAX_FONT_SP = 26f

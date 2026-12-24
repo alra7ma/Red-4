@@ -1,5 +1,11 @@
 package com.example.ui.screens.dashboard
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,8 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -55,30 +62,100 @@ import com.example.ui.theme.SignalSteady
 import com.example.util.CountFormatter
 import com.example.util.IntervalDurationHelper
 
+private val StopButtonContainerColor = Color(0xFF2D313D)
+
+/**
+ * Isolated draw-phase pulse indicator so the infinite 60 FPS animation never triggers
+ * recomposition of [HeroCounterCard] or surrounding dashboard content.
+ */
+@Composable
+private fun LivePulseDot(
+    isPulsing: Boolean,
+    dotColor: Color,
+) {
+    Box(
+        modifier = Modifier.size(14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isPulsing) {
+            val transition = rememberInfiniteTransition(label = "radarPulse")
+            val pulseScale by transition.animateFloat(
+                initialValue = 0.85f,
+                targetValue = 1.65f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(1200),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "pulseScale",
+            )
+            val pulseAlpha by transition.animateFloat(
+                initialValue = 0.65f,
+                targetValue = 0f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(1200),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "pulseAlpha",
+            )
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .graphicsLayer {
+                        scaleX = pulseScale
+                        scaleY = pulseScale
+                        alpha = pulseAlpha
+                    }
+                    .clip(CircleShape)
+                    .background(dotColor),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(dotColor),
+        )
+    }
+}
+
 @Composable
 internal fun HeroIntervalPill(
     isMonitoringActive: Boolean,
     isCheckingNow: Boolean,
     isPausedNoInternet: Boolean,
     monitoringIntervalLabel: String,
-    pulseScale: Float,
-    pulseAlpha: Float,
     availableIntervals: List<Int>,
     selectedIntervalSeconds: Int?,
     onSelectInterval: ((Int) -> Unit)?,
 ) {
     val canPickInterval = onSelectInterval != null && availableIntervals.isNotEmpty()
     var showIntervalMenu by remember { mutableStateOf(false) }
+    val targetPillColor = when {
+        isPausedNoInternet -> SignalAmber.copy(alpha = 0.22f)
+        isMonitoringActive -> SignalEmerald.copy(alpha = 0.16f)
+        else -> Color.White.copy(alpha = 0.10f)
+    }
+    val pillColor by animateColorAsState(
+        targetValue = targetPillColor,
+        animationSpec = tween(220),
+        label = "heroPillColor",
+    )
+    val dotColor by animateColorAsState(
+        targetValue = when {
+            isPausedNoInternet -> SignalAmber
+            isMonitoringActive -> SignalEmerald
+            else -> Color.Gray
+        },
+        animationSpec = tween(220),
+        label = "heroDotColor",
+    )
+
     Box {
         Surface(
             onClick = { if (canPickInterval) showIntervalMenu = true },
             enabled = canPickInterval,
             shape = CircleShape,
-            color = when {
-                isPausedNoInternet -> SignalAmber.copy(alpha = 0.22f)
-                isMonitoringActive -> SignalEmerald.copy(alpha = 0.16f)
-                else -> Color.White.copy(alpha = 0.10f)
-            },
+            color = pillColor,
             modifier = Modifier
                 .minimumInteractiveComponentSize()
                 .testTag("hero_interval_pill"),
@@ -88,29 +165,10 @@ internal fun HeroIntervalPill(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (isMonitoringActive && !isPausedNoInternet) {
-                        Box(
-                            modifier = Modifier
-                                .size(12.dp)
-                                .scale(pulseScale)
-                                .clip(CircleShape)
-                                .background(SignalEmerald.copy(alpha = pulseAlpha)),
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when {
-                                    isPausedNoInternet -> SignalAmber
-                                    isMonitoringActive -> SignalEmerald
-                                    else -> Color.Gray
-                                }
-                            ),
-                    )
-                }
+                LivePulseDot(
+                    isPulsing = isMonitoringActive && !isPausedNoInternet,
+                    dotColor = dotColor,
+                )
                 Text(
                     text = when {
                         isPausedNoInternet -> stringResource(R.string.status_paused_no_internet)
@@ -118,8 +176,12 @@ internal fun HeroIntervalPill(
                         isMonitoringActive -> monitoringIntervalLabel
                         else -> stringResource(R.string.status_monitoring_idle)
                     },
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFeatureSettings = "tnum",
+                    ),
                     color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (canPickInterval) {
                     Icon(
@@ -176,6 +238,44 @@ internal fun HeroIntervalPill(
 }
 
 @Composable
+private fun HeroBadgePill(
+    text: String,
+    icon: ImageVector,
+    tint: Color,
+    useMonospace: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = tint.copy(alpha = 0.20f),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontFamily = if (useMonospace) JetBrainsMonoFamily else MaterialTheme.typography.labelLarge.fontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = tint,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
 internal fun HeroDeltaBadge(
     lastDelta: Long,
     lastDirection: ChangeDirection,
@@ -183,60 +283,22 @@ internal fun HeroDeltaBadge(
 ) {
     if (lastDelta != 0L) {
         val isUp = lastDelta > 0L
-        val badgeColor = if (isUp) SignalEmerald else SignalAmber
-        Surface(
-            shape = MaterialTheme.shapes.small,
-            color = badgeColor.copy(alpha = 0.20f),
+        HeroBadgePill(
+            text = CountFormatter.formatDelta(lastDelta),
+            icon = if (isUp) AppIcons.AutoMirrored.Filled.TrendingUp
+            else AppIcons.AutoMirrored.Filled.TrendingDown,
+            tint = if (isUp) SignalEmerald else SignalAmber,
+            useMonospace = true,
             modifier = modifier.testTag("hero_delta_badge"),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    imageVector = if (isUp) AppIcons.AutoMirrored.Filled.TrendingUp
-                    else AppIcons.AutoMirrored.Filled.TrendingDown,
-                    contentDescription = null,
-                    tint = badgeColor,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = CountFormatter.formatDelta(lastDelta),
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = badgeColor,
-                )
-            }
-        }
+        )
     } else if (lastDirection == ChangeDirection.UNCHANGED) {
-        Surface(
-            shape = MaterialTheme.shapes.small,
-            color = SignalSteady.copy(alpha = 0.20f),
+        HeroBadgePill(
+            text = stringResource(R.string.dir_unchanged),
+            icon = AppIcons.AutoMirrored.Filled.TrendingFlat,
+            tint = SignalSteady,
+            useMonospace = false,
             modifier = modifier.testTag("hero_unchanged_badge"),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    imageVector = AppIcons.AutoMirrored.Filled.TrendingFlat,
-                    contentDescription = null,
-                    tint = SignalSteady,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = stringResource(R.string.dir_unchanged),
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = SignalSteady,
-                )
-            }
-        }
+        )
     }
 }
 
@@ -250,6 +312,11 @@ internal fun HeroActionRow(
     onCheckNow: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
+    val primaryContainerColor by animateColorAsState(
+        targetValue = if (isMonitoringActive) StopButtonContainerColor else accentColor,
+        animationSpec = tween(200),
+        label = "heroPrimaryBtnColor",
+    )
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -267,7 +334,7 @@ internal fun HeroActionRow(
             shape = MaterialTheme.shapes.medium,
             contentPadding = PaddingValues(horizontal = 10.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = if (isMonitoringActive) Color(0xFF2D313D) else accentColor,
+                containerColor = primaryContainerColor,
                 contentColor = Color.White,
             ),
         ) {

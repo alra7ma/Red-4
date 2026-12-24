@@ -317,23 +317,6 @@ object VipRunArchiveSerializer {
         return candidates.maxByOrNull { it.timestampMs }
     }
 
-    fun findComparisonBaselineRun(
-        runs: List<VipArchivedRun>,
-        currentRunId: String?,
-        sourceUrl: String? = null,
-    ): VipArchivedRun? {
-        val candidates = if (!sourceUrl.isNullOrBlank()) {
-            val normalizedTarget = normalizeVipSourceUrl(sourceUrl)
-            runs.filter {
-                it.id != currentRunId &&
-                    normalizeVipSourceUrl(it.sourceUrl) == normalizedTarget
-            }
-        } else {
-            runs.filter { it.id != currentRunId }
-        }
-        return candidates.firstOrNull { it.acceptedNumbers.isNotEmpty() }
-    }
-
     fun findFirstRunIdsAfterIncrease(
         runs: List<VipArchivedRun>,
         surgeTimestampsMs: List<Long>,

@@ -4,11 +4,9 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
-import com.example.MainActivity
 import com.example.R
 import com.example.RedCounterApp
 import com.example.data.local.MonitorSnapshotEntity
@@ -17,7 +15,6 @@ import com.example.model.CounterProfile
 import com.example.model.MonitorPreferences
 import com.example.model.MonitorPreset
 import com.example.util.CountFormatter
-import com.example.util.InternalLaunchGuard.attachInternalToken
 import com.example.util.TimeFormatter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
