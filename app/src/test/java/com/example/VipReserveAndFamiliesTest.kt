@@ -581,4 +581,14 @@ class VipReserveAndFamiliesTest {
             ),
         )
     }
+
+    @Test
+    fun `reserve script resumes directly after card click when selected area has number`() {
+        val resumeJs = VodafoneReserveScript.buildReserveNumberJs(
+            phoneNumber = "01039992334",
+            resumeStage = VodafoneReserveScript.STAGE_AFTER_CARD_CLICKED,
+        )
+        assertTrue(resumeJs.contains("AFTER_CARD_CLICKED"))
+        assertTrue(resumeJs.contains("state.cardClicked = true"))
+    }
 }

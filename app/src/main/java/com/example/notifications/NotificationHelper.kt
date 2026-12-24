@@ -454,64 +454,6 @@ class NotificationHelper(private val context: Context) {
         NotificationManagerCompat.from(context).notify(3800, builder.build())
     }
 
-    fun showGroup1VipAlert(
-        sourceTitle: String,
-        resolvedPreset: MonitorPreset,
-        newGroup1Numbers: List<String>,
-        vibrationEnabled: Boolean,
-        alertToneUriString: String,
-    ) {
-        if (newGroup1Numbers.isEmpty() || !hasNotificationPermission()) return
-
-        val count = newGroup1Numbers.size
-        val preview = newGroup1Numbers.take(6).joinToString(" • ")
-        val extraSuffix = if (count > 6) "\n+${count - 6} أرقام أخرى من المجموعة 1" else ""
-        val title = when (count) {
-            1 -> "رصد رقم جديد من المجموعة 1 ($sourceTitle)"
-            2 -> "رصد رقمين جديدين من المجموعة 1 ($sourceTitle)"
-            else -> "رصد $count أرقام جديدة من المجموعة 1 ($sourceTitle)"
-        }
-        val shortText = preview
-        val bigText = "تم رصد أرقام جديدة ضمن المجموعة 1 بعد الزيادة:\n$preview$extraSuffix"
-
-        val openVipIntent = PendingIntent.getActivity(
-            context,
-            stableRequestCode(45, resolvedPreset.name),
-            Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP
-                attachInternalToken()
-                putExtra(MainActivity.EXTRA_OPEN_VIP_PRESET, resolvedPreset.name)
-                putExtra(MainActivity.EXTRA_AUTO_START_VIP, false)
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val channelId = ensureSoundAlertChannel(alertToneUriString, vibrationEnabled)
-        val notifId = ALERT_NOTIFICATION_BASE_ID + 1500 + (resolvedPreset.ordinal * 10)
-
-        val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.stat_notify_more)
-            .setContentTitle(title)
-            .setContentText(shortText)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_EVENT)
-            .setColor(0xFFD97706.toInt())
-            .setAutoCancel(true)
-            .setContentIntent(openVipIntent)
-
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            if (vibrationEnabled) {
-                builder.setVibrate(longArrayOf(0, 300, 120, 350))
-            }
-            builder.setSound(resolveToneUri(alertToneUriString))
-        }
-
-        NotificationManagerCompat.from(context).notify(notifId, builder.build())
-    }
-
     private fun stableRequestCode(namespace: Int, key: String): Int =
         ((namespace and 0xFFF) shl 20) or (key.hashCode() and 0xFFFFF)
 }

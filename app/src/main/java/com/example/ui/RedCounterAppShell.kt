@@ -981,7 +981,6 @@ fun RedCounterMonitorRoot(
                                 onVibrationChange = viewModel::setVibrationEnabled,
                                 onSelectAlertTone = viewModel::setAlertTone,
                                 onThemeModeChange = viewModel::setThemeMode,
-                                onGroup1AlertChange = viewModel::setAlertOnGroup1NewNumbers,
                                 onRequestIgnoreBatteryOptimizations = {
                                     SystemSettingsHelper.requestBatteryOptimizationExemption(context)
                                 },

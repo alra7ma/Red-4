@@ -79,32 +79,34 @@ object VipBatchScrollScript {
             var pendingAddedParagraphs = [];
             var cachedLoaderVal = false;
             var cachedLoaderAt = 0;
-            var rollingLatencyMs = 18;
-            var lastSpeedLabel = isLiteMode ? 'صاروخي خفيف' : 'صاروخي';
+            var rollingLatencyMs = 120;
+            var lastSpeedLabel = isLiteMode ? 'توربو خفيف' : 'توربو';
 
             function computeAdaptiveThrottleMs() {
                 if (isLiteMode) {
-                    if (rollingLatencyMs <= 45) return 1;
-                    return 2;
+                    if (rollingLatencyMs <= 120) return 16;
+                    if (rollingLatencyMs <= 280) return 28;
+                    return 45;
                 }
-                if (rollingLatencyMs <= 32) return 2;
-                if (rollingLatencyMs <= 95) return 4;
-                return 6;
+                if (rollingLatencyMs <= 100) return 20;
+                if (rollingLatencyMs <= 260) return 35;
+                return 55;
             }
 
             function updateSpeedMetrics(sampleMs, gainedCount) {
-                var clamped = Math.max(4, Math.min(450, sampleMs));
+                var clamped = Math.max(25, Math.min(1800, sampleMs));
                 if (gainedCount > 0) {
                     rollingLatencyMs = Math.round(rollingLatencyMs * 0.65 + clamped * 0.35);
                 } else {
-                    rollingLatencyMs = Math.round(rollingLatencyMs * 0.78 + Math.min(clamped, 180) * 0.22);
+                    rollingLatencyMs = Math.round(rollingLatencyMs * 0.78 + Math.min(clamped, 1200) * 0.22);
                 }
+                rollingLatencyMs = Math.max(25, Math.min(1200, rollingLatencyMs));
                 if (hasActiveNetworkOrLoader()) {
                     lastSpeedLabel = 'انتظار الشبكة';
-                } else if (rollingLatencyMs <= 35) {
-                    lastSpeedLabel = 'توربو فائق';
-                } else if (rollingLatencyMs <= 105) {
-                    lastSpeedLabel = 'تكيّفي سريع';
+                } else if (rollingLatencyMs <= 140) {
+                    lastSpeedLabel = 'توربو سريع';
+                } else if (rollingLatencyMs <= 360) {
+                    lastSpeedLabel = 'تكيّفي متوازن';
                 } else {
                     lastSpeedLabel = 'تكيّفي دقيق';
                 }
@@ -316,14 +318,20 @@ object VipBatchScrollScript {
                     return 0;
                 }
                 var raw = readFastParagraphText(p);
-                if (!forceAll && p.__vipScannedLen === raw.length) {
-                    if (scannedNodes) scannedNodes.add(p);
+                if (!forceAll && p.__vipScannedText === raw) {
+                    if (scannedNodes && raw.length > 0 && raw.indexOf('010') === -1 && raw.indexOf('01') === -1) {
+                        scannedNodes.add(p);
+                    }
                     return 0;
                 }
-                p.__vipScannedLen = raw.length;
-                if (scannedNodes && raw.length > 0) scannedNodes.add(p);
+                p.__vipScannedText = raw;
                 var nums = extractNumbersFromText(raw);
-                if (nums.length === 0) return 0;
+                if (nums.length === 0) {
+                    if (scannedNodes && raw.length > 0 && !isVirtualizedList) {
+                        scannedNodes.add(p);
+                    }
+                    return 0;
+                }
                 var added = 0;
                 if (watchedParagraphs.length < 16 && !p.__vipWatched) {
                     p.__vipWatched = true;
@@ -348,6 +356,7 @@ object VipBatchScrollScript {
                 var prevCount = lastParagraphCount;
                 if (prevCount > 0 && ps.length + 8 < prevCount) {
                     isVirtualizedList = true;
+                    if (typeof WeakSet === 'function') scannedNodes = new WeakSet();
                 }
                 lastParagraphCount = ps.length;
 
@@ -356,16 +365,16 @@ object VipBatchScrollScript {
                     var q = pendingAddedParagraphs;
                     pendingAddedParagraphs = [];
                     for (var qi = 0; qi < q.length; qi++) {
-                        addedUnique += processParagraph(q[qi], false);
+                        addedUnique += processParagraph(q[qi], true);
                     }
                 }
 
-                // Full sweep only when forced, first pass, or virtualized list recycles nodes
-                var startIdx = (forceAll || prevCount === 0 || isVirtualizedList)
+                // Full sweep when forced, first pass, virtualized list, or list stalled
+                var startIdx = (forceAll || prevCount === 0 || isVirtualizedList || stagnant >= 1)
                     ? 0
                     : Math.max(0, prevCount - 28);
                 for (var i = startIdx; i < ps.length; i++) {
-                    addedUnique += processParagraph(ps[i], forceAll);
+                    addedUnique += processParagraph(ps[i], forceAll || stagnant >= 2);
                 }
                 if (addedUnique > 0) {
                     wakeWaiter();
@@ -376,7 +385,15 @@ object VipBatchScrollScript {
             function scheduleMutationCollect(mutations) {
                 if (mutations && mutations.length) {
                     for (var m = 0; m < mutations.length; m++) {
-                        var added = mutations[m].addedNodes;
+                        var mut = mutations[m];
+                        if (mut.type === 'characterData' && mut.target && mut.target.parentElement) {
+                            var parentP = mut.target.parentElement.closest ? mut.target.parentElement.closest('p') : null;
+                            if (parentP) {
+                                pendingAddedParagraphs.push(parentP);
+                            }
+                            continue;
+                        }
+                        var added = mut.addedNodes;
                         if (!added) continue;
                         for (var n = 0; n < added.length; n++) {
                             var node = added[n];
@@ -402,6 +419,9 @@ object VipBatchScrollScript {
             function findScrollableTargets() {
                 var targets = [];
                 var seen = new Set();
+                if (stagnant >= 2) {
+                    cachedScrollTarget = null;
+                }
                 if (cachedScrollTarget && document.contains(cachedScrollTarget) &&
                     cachedScrollTarget.scrollHeight > cachedScrollTarget.clientHeight + 16) {
                     targets.push(cachedScrollTarget);
@@ -458,11 +478,36 @@ object VipBatchScrollScript {
                 return (el.scrollTop + el.clientHeight) >= (el.scrollHeight - 64);
             }
 
+            function isElementDisplayed(el) {
+                if (!el) return false;
+                if (el.offsetParent === null) {
+                    try {
+                        var pcs = window.getComputedStyle(el);
+                        if (!pcs || pcs.position !== 'fixed' || pcs.display === 'none') return false;
+                    } catch (e) {
+                        return false;
+                    }
+                }
+                try {
+                    var cs = window.getComputedStyle(el);
+                    if (!cs || cs.display === 'none' || cs.opacity === '0') return false;
+                } catch (e) {}
+                return true;
+            }
+
             function hasActiveLoader() {
                 var now = Date.now();
-                if (now - cachedLoaderAt < 45) return cachedLoaderVal;
+                if (now - cachedLoaderAt < 65) return cachedLoaderVal;
                 cachedLoaderAt = now;
-                cachedLoaderVal = document.querySelector('.spinner, .loader, [class*="spinner"], [class*="loader"], [role="progressbar"], [aria-busy="true"]') !== null;
+                var nodes = document.querySelectorAll('.spinner, .loader, [class*="spinner"], [class*="loader"], [role="progressbar"], [aria-busy="true"]');
+                var visible = false;
+                for (var i = 0; i < nodes.length; i++) {
+                    if (isElementDisplayed(nodes[i])) {
+                        visible = true;
+                        break;
+                    }
+                }
+                cachedLoaderVal = visible;
                 return cachedLoaderVal;
             }
 
@@ -472,13 +517,17 @@ object VipBatchScrollScript {
 
             function clickLoadMoreIfPresent() {
                 if (hasActiveNetworkOrLoader()) return false;
-                var btns = document.querySelectorAll('vf-lines-pool button, vf-lines-pool a[role="button"], main button, main a[role="button"], [class*="list"] button, [class*="list"] a[role="button"]');
+                var selector = stagnant >= 2
+                    ? 'button, a[role="button"], [role="button"]'
+                    : 'vf-lines-pool button, vf-lines-pool a[role="button"], main button, main a[role="button"], [class*="list"] button, [class*="list"] a[role="button"]';
+                var btns = document.querySelectorAll(selector);
                 for (var i = 0; i < btns.length; i++) {
                     var b = btns[i];
                     if (b.disabled || b.offsetParent === null) continue;
+                    if (b.closest && b.closest('header, nav, footer')) continue;
                     var t = (b.textContent || '').trim().toLowerCase();
                     if (t === 'load more' || t === 'show more' || t.indexOf('عرض المزيد') !== -1 || t.indexOf('المزيد') !== -1) {
-                        if (t.length <= 24) {
+                        if (t.length <= 28) {
                             b.click();
                             return true;
                         }
@@ -487,12 +536,24 @@ object VipBatchScrollScript {
                 return false;
             }
 
-            function __scrollOverNumbersUpward() {
+            function dispatchScrollSignals(el, deltaY) {
+                try {
+                    if (el) {
+                        el.dispatchEvent(new Event('scroll', { bubbles: true }));
+                        if (typeof WheelEvent === 'function' && deltaY > 0) {
+                            el.dispatchEvent(new WheelEvent('wheel', { deltaY: deltaY, bubbles: true, cancelable: true }));
+                        }
+                    }
+                } catch (e) {}
+            }
+
+            async function __scrollOverNumbersUpward() {
                 var targets = findScrollableTargets();
                 var vh = Math.max(window.innerHeight || 640, 480);
-                var stepPx = Math.max(Math.round(vh * 1.45), 900);
-                var allowDirectJump = !detectVirtualized();
+                var stepPx = Math.max(Math.round(vh * 1.15), 760);
+                var allowDirectJump = !detectVirtualized() && stagnant < 2;
                 var moved = false;
+                var bouncedTargets = [];
 
                 for (var i = 0; i < targets.length; i++) {
                     var el = targets[i];
@@ -500,28 +561,56 @@ object VipBatchScrollScript {
                     var maxTop = Math.max(0, el.scrollHeight - el.clientHeight);
                     if (maxTop > 0) {
                         if (prevTop >= maxTop - 12) {
-                            el.scrollTop = Math.max(0, maxTop - 96);
-                            el.scrollTop = maxTop;
+                            // Commit a real upward step before returning to bottom on the next async tick
+                            el.scrollTop = Math.max(0, maxTop - 220);
+                            dispatchScrollSignals(el, 0);
+                            bouncedTargets.push({ el: el, maxTop: maxTop });
                         } else if (allowDirectJump) {
                             el.scrollTop = maxTop;
+                            if (Math.abs(el.scrollTop - prevTop) > 2) moved = true;
+                            dispatchScrollSignals(el, maxTop - prevTop);
                         } else {
                             el.scrollTop = Math.min(maxTop, prevTop + stepPx);
+                            if (Math.abs(el.scrollTop - prevTop) > 2) moved = true;
+                            dispatchScrollSignals(el, stepPx);
                         }
-                        if (Math.abs(el.scrollTop - prevTop) > 2) moved = true;
-                        try { el.dispatchEvent(new Event('scroll', { bubbles: true })); } catch (e) {}
                     }
                 }
 
                 var winPrevY = window.scrollY || window.pageYOffset || 0;
-                if (allowDirectJump) {
-                    var docMax = Math.max(
-                        document.body ? document.body.scrollHeight : 0,
-                        document.documentElement ? document.documentElement.scrollHeight : 0
-                    );
+                var docMax = Math.max(
+                    document.body ? document.body.scrollHeight : 0,
+                    document.documentElement ? document.documentElement.scrollHeight : 0
+                );
+                var winMaxTop = Math.max(0, docMax - vh);
+                var shouldBounceWindow = (winMaxTop > 0 && winPrevY >= winMaxTop - 12);
+                if (shouldBounceWindow) {
+                    window.scrollTo(0, Math.max(0, winMaxTop - 220));
+                } else if (allowDirectJump) {
                     window.scrollTo(0, docMax);
                 } else {
                     window.scrollBy(0, stepPx);
                 }
+
+                if (bouncedTargets.length > 0 || shouldBounceWindow) {
+                    await sleepOrWake(80);
+                    for (var bi = 0; bi < bouncedTargets.length; bi++) {
+                        var bt = bouncedTargets[bi];
+                        var curMax = Math.max(bt.maxTop, Math.max(0, bt.el.scrollHeight - bt.el.clientHeight));
+                        bt.el.scrollTop = curMax;
+                        dispatchScrollSignals(bt.el, 220);
+                        moved = true;
+                    }
+                    if (shouldBounceWindow) {
+                        var newDocMax = Math.max(
+                            document.body ? document.body.scrollHeight : 0,
+                            document.documentElement ? document.documentElement.scrollHeight : 0
+                        );
+                        window.scrollTo(0, newDocMax);
+                        moved = true;
+                    }
+                }
+
                 var winNewY = window.scrollY || window.pageYOffset || 0;
                 if (Math.abs(winNewY - winPrevY) > 2) moved = true;
 
@@ -575,15 +664,15 @@ object VipBatchScrollScript {
             }
 
             async function waitForInitialNumbers() {
-                for (var attempt = 0; attempt < 300; attempt++) {
+                for (var attempt = 0; attempt < 200; attempt++) {
                     if (window.__vipStopRequested || hasReachedTarget()) return;
                     injectFastStyle();
                     collectParagraphs(false);
                     if (uniqueNumbers.size > 0 || hasReachedTarget()) return;
-                    if (attempt === 0 || attempt === 3 || attempt === 10 || attempt === 22 || attempt === 40) {
-                        __scrollOverNumbersUpward();
+                    if (attempt === 0 || attempt === 4 || attempt === 12 || attempt === 28 || attempt === 50) {
+                        await __scrollOverNumbersUpward();
                     }
-                    if (attempt % 15 === 0 && bridge && bridge.onProgress) {
+                    if (attempt % 12 === 0 && bridge && bridge.onProgress) {
                         bridge.onProgress(
                             1,
                             0,
@@ -593,15 +682,15 @@ object VipBatchScrollScript {
                             'جاري التمرير وتهيئة القائمة…'
                         );
                     }
-                    await sleepOrWake(12);
+                    await sleepOrWake(60);
                 }
             }
 
             async function waitBatchSettle(prevUniqueCount, scrollInfo) {
                 var startedAt = Date.now();
                 var atBottom = scrollInfo.targets.some(isNearBottom);
-                if (!atBottom && scrollInfo.moved && !hasActiveNetworkOrLoader()) {
-                    var fastGapMs = rollingLatencyMs <= 35 ? 1 : 2;
+                if (!atBottom && scrollInfo.moved && !hasActiveNetworkOrLoader() && stagnant === 0) {
+                    var fastGapMs = isLiteMode ? 35 : 50;
                     await sleepOrWake(fastGapMs);
                     collectParagraphs(false);
                     updateSpeedMetrics(Date.now() - startedAt, uniqueNumbers.size - prevUniqueCount);
@@ -610,16 +699,16 @@ object VipBatchScrollScript {
 
                 var hasGoal = Number(window.__vipTargetCount || 0) > 0;
                 var nearTarget = hasNearTargetTolerance();
-                var adaptiveCeiling = Math.max(24, Math.min(180, Math.round(rollingLatencyMs * 1.6) + stagnant * 10));
+                var adaptiveCeiling = Math.max(450, Math.min(1800, Math.round(rollingLatencyMs * 2.2) + stagnant * 220));
                 var maxWaitMs = hasActiveNetworkOrLoader()
-                    ? 640
+                    ? 2400
                     : (nearTarget && stagnant >= 1
-                        ? 24
+                        ? 220
                         : (hasGoal
                             ? adaptiveCeiling
-                            : (stagnant >= 2 ? 18 : Math.min(80, adaptiveCeiling))));
-                var gainIdleWindowMs = rollingLatencyMs <= 40 ? 4 : 8;
-                var pollStepMs = rollingLatencyMs <= 40 ? 4 : 8;
+                            : (stagnant >= 3 ? Math.max(450, adaptiveCeiling) : Math.min(1100, adaptiveCeiling))));
+                var gainIdleWindowMs = rollingLatencyMs <= 150 ? 60 : 120;
+                var pollStepMs = rollingLatencyMs <= 150 ? 40 : 65;
                 var deadline = Date.now() + maxWaitMs;
                 var lastGainSeenAt = 0;
 
@@ -645,8 +734,8 @@ object VipBatchScrollScript {
                             updateSpeedMetrics(Date.now() - startedAt, gained);
                             return;
                         }
-                    } else if (hasActiveNetworkOrLoader() && remaining < 80) {
-                        deadline = Math.min(deadline + 300, Date.now() + 720);
+                    } else if (hasActiveNetworkOrLoader() && remaining < 250) {
+                        deadline = Math.min(deadline + 600, Date.now() + 3600);
                     }
                 }
                 updateSpeedMetrics(Date.now() - startedAt, uniqueNumbers.size - prevUniqueCount);
@@ -748,7 +837,7 @@ object VipBatchScrollScript {
                     injectFastStyle();
                     if (typeof MutationObserver !== 'undefined' && document.body) {
                         observer = new MutationObserver(scheduleMutationCollect);
-                        observer.observe(document.body, { childList: true, subtree: true });
+                        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
                     }
 
                     await waitBeforeScrollDelay(preScrollDelayMs);
@@ -756,7 +845,7 @@ object VipBatchScrollScript {
                         finishOnce(buildSuccessOrStopReason(true));
                         return;
                     }
-                    __scrollOverNumbersUpward();
+                    await __scrollOverNumbersUpward();
                     await waitForInitialNumbers();
                     if (window.__vipStopRequested) {
                         finishOnce(buildSuccessOrStopReason(true));
@@ -769,7 +858,7 @@ object VipBatchScrollScript {
                     while (!window.__vipStopRequested && !hasReachedTarget() && (hasTargetGoal() || stagnant < stagnantLimit)) {
                         scrollCount++;
                         var before = uniqueNumbers.size;
-                        var scrollInfo = __scrollOverNumbersUpward();
+                        var scrollInfo = await __scrollOverNumbersUpward();
                         await waitBatchSettle(before, scrollInfo);
                         if (window.__vipStopRequested) break;
                         collectParagraphs(false);
@@ -785,6 +874,9 @@ object VipBatchScrollScript {
                             batch = Math.max(1, Math.floor(uniqueNumbers.size / batchSize) + 1);
                         } else {
                             stagnant++;
+                            if (stagnant >= 2 && typeof WeakSet === 'function') {
+                                scannedNodes = new WeakSet();
+                            }
                         }
                         if (stagnant > 0 || scrollCount % 4 === 1 || uniqueNumbers.size - before >= batchSize) {
                             reportProgress(batch);

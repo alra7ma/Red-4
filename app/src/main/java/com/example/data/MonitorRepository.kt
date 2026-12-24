@@ -786,9 +786,6 @@ class MonitorRepository(
     suspend fun setAutoVipSnapshotOnDropEnabled(enabled: Boolean) =
         settingsStore.setAutoVipSnapshotOnDropEnabled(enabled)
 
-    suspend fun setAlertOnGroup1NewNumbers(enabled: Boolean) =
-        settingsStore.setAlertOnGroup1NewNumbers(enabled)
-
     suspend fun setShowPersistentNotification(enabled: Boolean) {
         settingsStore.setShowPersistentNotification(enabled)
         onStateChanged()

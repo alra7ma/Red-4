@@ -27,12 +27,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Person
@@ -157,6 +155,8 @@ fun LiveWebViewScreen(
     var lastHandledManualReserveNonce by remember { mutableLongStateOf(0L) }
     var lastProgrammaticReserveDigits by remember { mutableStateOf<String?>(null) }
     var lastTriggeredManualDigits by remember { mutableStateOf<String?>(null) }
+    var lastTriggeredSelectedDigits by remember { mutableStateOf<String?>(null) }
+    var manualResumeStage by remember { mutableStateOf(VodafoneReserveScript.STAGE_START) }
     var isReserveRunnerActive by remember { mutableStateOf(false) }
     var showChooseMyselfPrompt by remember { mutableStateOf(false) }
     var showNoUsersBanner by remember { mutableStateOf(false) }
@@ -167,7 +167,6 @@ fun LiveWebViewScreen(
     var pendingAutoFillUser by remember { mutableStateOf<ReserveUserProfile?>(null) }
     var lastMyselfDiagnosticReport by remember { mutableStateOf("") }
     var fillDetailsJob by remember { mutableStateOf<Job?>(null) }
-    var keepScreenOn by remember { mutableStateOf(false) }
     val hostView = LocalView.current
 
     val expectedHost = remember(targetUrl) {
@@ -194,7 +193,9 @@ fun LiveWebViewScreen(
         lastSyncAtMs = 0L
         manualReserveNumber = null
         manualReserveNonce = 0L
+        manualResumeStage = VodafoneReserveScript.STAGE_START
         lastTriggeredManualDigits = null
+        lastTriggeredSelectedDigits = null
     }
 
     val containerLayout = remember(context) {
@@ -250,7 +251,7 @@ fun LiveWebViewScreen(
         }
     }
 
-    val effectiveKeepScreenOn = keepScreenOn || isReserveRunnerActive || showChooseMyselfPrompt
+    val effectiveKeepScreenOn = isReserveRunnerActive || showChooseMyselfPrompt
     DisposableEffect(hostView, webView, webViewAlive, effectiveKeepScreenOn) {
         hostView.keepScreenOn = effectiveKeepScreenOn
         if (webViewAlive) {
@@ -342,9 +343,12 @@ fun LiveWebViewScreen(
         if (isExternal) {
             lastProgrammaticReserveDigits = numberToReserve
             lastTriggeredManualDigits = numberToReserve
+            lastTriggeredSelectedDigits = numberToReserve
             manualReserveNumber = null
             manualReserveNonce = 0L
+            manualResumeStage = VodafoneReserveScript.STAGE_START
         }
+        val startingStage = if (isExternal) VodafoneReserveScript.STAGE_START else manualResumeStage
         // Do not display any status badge until the matching line is confirmed to exist on the page.
         reserveStatusText = null
         if (!webViewAlive || !currentPageTrusted || isLoading) {
@@ -362,12 +366,23 @@ fun LiveWebViewScreen(
         var lineNotFoundAborted = false
         var buyerPromptAttempted = false
         var notFoundConsecutive = 0
-        var cardEverClicked = false
+        var cardEverClicked = startingStage == VodafoneReserveScript.STAGE_AFTER_CARD_CLICKED
         var lineButtonClicked = false
         var planEverClicked = false
         var whoDropdownOpened = false
         var lastRealTapAtMs = 0L
-        var resumeStage = VodafoneReserveScript.STAGE_START
+        var resumeStage = startingStage
+        if (startingStage == VodafoneReserveScript.STAGE_AFTER_CARD_CLICKED) {
+            buyerPromptAttempted = true
+            val users = loadReserveUsers?.invoke() ?: usersStore.loadUsers()
+            when {
+                users.size == 1 -> selectedReserveUser = users.first()
+                users.size > 1 && pickerDismissedForNonce != activeNonce -> pickerUsers = users
+            }
+            reserveStatusText = selectedReserveUser?.let {
+                "تم رصد الرقم المختار $numberToReserve لـ ${it.fullName} • جاري المتابعة…"
+            } ?: "تم رصد الرقم المختار $numberToReserve • جاري الضغط على «إختر هذا الخط»…"
+        }
         val pinnedMyselfStrategy = strategyStore.getPinnedStrategy()
         var attempt = 0
         try {
@@ -547,6 +562,7 @@ fun LiveWebViewScreen(
         } else {
             lastHandledManualReserveNonce = activeNonce
             manualReserveNumber = null
+            manualResumeStage = VodafoneReserveScript.STAGE_START
         }
         if (lineNotFoundAborted && !cardEverClicked) {
             if (isManual) {
@@ -605,6 +621,8 @@ fun LiveWebViewScreen(
         val detectJs = VodafoneReserveScript.buildDetectSearchInputPhoneJs()
         var pendingDigits: String? = null
         var pendingSinceMs = 0L
+        var pendingSelectedDigits: String? = null
+        var pendingSelectedSinceMs = 0L
 
         while (webViewAlive && currentPageTrusted && !isLoading) {
             delay(250L)
@@ -620,12 +638,47 @@ fun LiveWebViewScreen(
             if (rawResult == null || rawResult == "null") {
                 pendingDigits = null
                 pendingSinceMs = 0L
+                pendingSelectedDigits = null
+                pendingSelectedSinceMs = 0L
                 continue
             }
             val parsed = runCatching {
                 val unquoted = JSONObject("{\"v\":$rawResult}").getString("v")
                 JSONObject(unquoted)
             }.getOrNull() ?: continue
+            val hasSelectedNumber = parsed.optBoolean("hasSelectedNumber", false)
+            val selectedDigits = normalizeManualReserveDigits(parsed.optString("selectedNumberDigits"))
+            if (shouldResumeFromSelectedArea(hasSelectedNumber, selectedDigits)) {
+                pendingDigits = null
+                pendingSinceMs = 0L
+                if (isSameManualOrProgrammaticNumber(selectedDigits, lastTriggeredSelectedDigits) ||
+                    isSameManualOrProgrammaticNumber(selectedDigits, lastProgrammaticReserveDigits)
+                ) {
+                    pendingSelectedDigits = null
+                    pendingSelectedSinceMs = 0L
+                    continue
+                }
+                val nowMs = System.currentTimeMillis()
+                if (pendingSelectedDigits != selectedDigits) {
+                    pendingSelectedDigits = selectedDigits
+                    pendingSelectedSinceMs = nowMs
+                } else if (nowMs - pendingSelectedSinceMs >= 250L) {
+                    lastTriggeredSelectedDigits = selectedDigits
+                    lastTriggeredManualDigits = selectedDigits
+                    manualResumeStage = VodafoneReserveScript.STAGE_AFTER_CARD_CLICKED
+                    manualReserveNumber = selectedDigits
+                    manualReserveNonce = nowMs
+                    break
+                }
+                continue
+            } else {
+                pendingSelectedDigits = null
+                pendingSelectedSinceMs = 0L
+                if (!hasSelectedNumber) {
+                    lastTriggeredSelectedDigits = null
+                }
+            }
+
             val found = parsed.optBoolean("found", false)
             if (!found) {
                 pendingDigits = null
@@ -665,6 +718,7 @@ fun LiveWebViewScreen(
                 pendingSinceMs = nowMs
             } else if (nowMs - pendingSinceMs >= debounceMs) {
                 lastTriggeredManualDigits = digits
+                manualResumeStage = VodafoneReserveScript.STAGE_START
                 manualReserveNumber = digits
                 manualReserveNonce = nowMs
                 break
@@ -1289,62 +1343,6 @@ fun LiveWebViewScreen(
                 }
             }
         }
-
-        Surface(
-            onClick = { keepScreenOn = !keepScreenOn },
-            shape = CircleShape,
-            color = if (effectiveKeepScreenOn) {
-                colorScheme.primaryContainer.copy(alpha = 0.94f)
-            } else {
-                colorScheme.surface.copy(alpha = 0.90f)
-            },
-            border = BorderStroke(
-                width = 1.dp,
-                color = if (effectiveKeepScreenOn) {
-                    colorScheme.primary.copy(alpha = 0.65f)
-                } else {
-                    colorScheme.outline.copy(alpha = 0.35f)
-                },
-            ),
-            shadowElevation = 4.dp,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .navigationBarsPadding()
-                .padding(12.dp)
-                .heightIn(min = 48.dp)
-                .testTag("live_keep_screen_on_toggle"),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = AppIcons.Filled.LightMode,
-                    contentDescription = if (effectiveKeepScreenOn) {
-                        "الشاشة مضاءة تلقائياً"
-                    } else {
-                        "إبقاء الشاشة مضاءة"
-                    },
-                    tint = if (effectiveKeepScreenOn) {
-                        colorScheme.onPrimaryContainer
-                    } else {
-                        colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = if (effectiveKeepScreenOn) "الشاشة نشطة" else "إبقاء الشاشة",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (effectiveKeepScreenOn) {
-                        colorScheme.onPrimaryContainer
-                    } else {
-                        colorScheme.onSurface
-                    },
-                )
-            }
-        }
     }
 }
 
@@ -1398,6 +1396,11 @@ internal fun shouldStartManualReserve(
     noNumbers: Boolean,
     counterValue: Int,
 ): Boolean = hasMatchingLine && !noNumbers && counterValue != 0
+
+internal fun shouldResumeFromSelectedArea(
+    hasSelectedNumber: Boolean,
+    selectedDigits: String,
+): Boolean = hasSelectedNumber && selectedDigits.length >= 10
 
 private fun dispatchRealWebViewTap(
     webView: WebView,

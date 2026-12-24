@@ -58,7 +58,6 @@ class SettingsDataStore(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val THEME_PALETTE = stringPreferencesKey("theme_palette")
         val AUTO_VIP_SNAPSHOT_ON_DROP = booleanPreferencesKey("auto_vip_snapshot_on_drop")
-        val ALERT_ON_GROUP1_NEW_NUMBERS = booleanPreferencesKey("alert_on_group1_new_numbers")
         val SHOW_PERSISTENT_NOTIFICATION = booleanPreferencesKey("show_persistent_notification")
         val MONITORING_ENABLED = booleanPreferencesKey("monitoring_enabled")
     }
@@ -182,7 +181,6 @@ class SettingsDataStore(private val context: Context) {
             } ?: AppThemeMode.SYSTEM,
             themePalette = AppThemePalette.CARBON_DARK,
             autoVipSnapshotOnDropEnabled = prefs[Keys.AUTO_VIP_SNAPSHOT_ON_DROP] ?: true,
-            alertOnGroup1NewNumbers = prefs[Keys.ALERT_ON_GROUP1_NEW_NUMBERS] ?: true,
             showPersistentNotification = prefs[Keys.SHOW_PERSISTENT_NOTIFICATION] ?: true,
             isMonitoringEnabled = activeMonitoring,
             lastKnownCount = stats.lastKnownCount,
@@ -375,7 +373,6 @@ class SettingsDataStore(private val context: Context) {
                 prefs[Keys.THEME_MODE] = payload.themeMode.name
                 prefs[Keys.THEME_PALETTE] = AppThemePalette.CARBON_DARK.name
                 prefs[Keys.AUTO_VIP_SNAPSHOT_ON_DROP] = payload.autoVipSnapshotOnDropEnabled
-                prefs[Keys.ALERT_ON_GROUP1_NEW_NUMBERS] = payload.alertOnGroup1NewNumbers
                 prefs[Keys.FLOATING_OVERLAY_CONFIG_JSON] =
                     serializeFloatingOverlayConfig(payload.floatingOverlayConfig)
 
@@ -536,10 +533,6 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setAutoVipSnapshotOnDropEnabled(enabled: Boolean) {
         context.monitorDataStore.edit { it[Keys.AUTO_VIP_SNAPSHOT_ON_DROP] = enabled }
-    }
-
-    suspend fun setAlertOnGroup1NewNumbers(enabled: Boolean) {
-        context.monitorDataStore.edit { it[Keys.ALERT_ON_GROUP1_NEW_NUMBERS] = enabled }
     }
 
     suspend fun setShowPersistentNotification(enabled: Boolean) {

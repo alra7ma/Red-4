@@ -27,6 +27,7 @@ object VodafoneReserveScript {
     const val PRE_NEXT_CLICK_DELAY_MS = 250L
 
     const val STAGE_START = "START"
+    const val STAGE_AFTER_CARD_CLICKED = "AFTER_CARD_CLICKED"
     const val STAGE_AFTER_LINE_CHOSEN = "AFTER_LINE_CHOSEN"
     const val STAGE_AFTER_PLAN_CHOSEN = "AFTER_PLAN_CHOSEN"
 
@@ -78,9 +79,88 @@ object VodafoneReserveScript {
                 var rect = el.getBoundingClientRect();
                 return rect.width > 0 && rect.height > 0;
             }
+            function normArBase(t) {
+                return norm(t).toLowerCase()
+                    .replace(/[\u064B-\u065F\u0670]/g, "")
+                    .replace(/[إأآٱ]/g, "ا")
+                    .replace(/ى/g, "ي")
+                    .replace(/ة/g, "ه");
+            }
+            function findSelectedNumberInBox() {
+                var headerNodes = queryAllDeep("h1, h2, h3, h4, h5, h6, p, span, div, label, strong");
+                var bestHeader = null;
+                var bestHeaderArea = Infinity;
+                for (var h = 0; h < headerNodes.length; h++) {
+                    var hn = headerNodes[h];
+                    if (hn.children.length > 3 || !isVisible(hn)) continue;
+                    var ht = normArBase(hn.textContent || "");
+                    if (!ht || ht.length > 60) continue;
+                    if (ht.indexOf("الارقام المختاره") !== -1 ||
+                        ht.indexOf("الرقم المختار") !== -1 ||
+                        ht.indexOf("selected numbers") !== -1 ||
+                        ht.indexOf("selected number") !== -1) {
+                        var hr = hn.getBoundingClientRect();
+                        var ha = hr.width * hr.height;
+                        if (ha > 0 && ha < bestHeaderArea) {
+                            bestHeaderArea = ha;
+                            bestHeader = hn;
+                        }
+                    }
+                }
+                if (!bestHeader) return "";
+                var headerTextAscii = norm(bestHeader.textContent || "")
+                    .replace(/[٠-٩]/g, function(d) { return String(d.charCodeAt(0) - 1632); })
+                    .replace(/[۰-۹]/g, function(d) { return String(d.charCodeAt(0) - 1776); });
+                if (/(?:^|\s)0\s*\/\s*\d+/.test(headerTextAscii)) {
+                    return "";
+                }
+                var cur = bestHeader.parentElement;
+                for (var depth = 0; cur && cur !== document.body && depth < 4; depth++) {
+                    var curText = norm(cur.textContent || "");
+                    if (curText.indexOf("عدد الخطوط") !== -1) break;
+                    var curAscii = curText
+                        .replace(/[٠-٩]/g, function(d) { return String(d.charCodeAt(0) - 1632); })
+                        .replace(/[۰-۹]/g, function(d) { return String(d.charCodeAt(0) - 1776); });
+                    var matches = curAscii.match(/01\d{9}/g) || [];
+                    var unique = [];
+                    for (var m = 0; m < matches.length; m++) {
+                        if (unique.indexOf(matches[m]) === -1) unique.push(matches[m]);
+                    }
+                    if (unique.length >= 1 && unique.length <= 4) {
+                        return unique[0];
+                    }
+                    if (unique.length > 4) break;
+                    cur = cur.parentElement;
+                }
+                return "";
+            }
             var bodyText = document.body ? (document.body.innerText || document.body.textContent || "") : "";
             if (/بتشتري\s*لم[ي]?ن|who are you buying for/i.test(bodyText)) {
-                return JSON.stringify({ found: false, digits: "", maxLength: -1, isFocused: false });
+                return JSON.stringify({
+                    found: false,
+                    digits: "",
+                    maxLength: -1,
+                    isFocused: false,
+                    hasMatchingLine: false,
+                    noNumbers: false,
+                    counterValue: -1,
+                    hasSelectedNumber: false,
+                    selectedNumberDigits: ""
+                });
+            }
+            var selectedNumberDigits = findSelectedNumberInBox();
+            if (selectedNumberDigits) {
+                return JSON.stringify({
+                    found: true,
+                    digits: "",
+                    maxLength: -1,
+                    isFocused: false,
+                    hasMatchingLine: true,
+                    noNumbers: false,
+                    counterValue: -1,
+                    hasSelectedNumber: true,
+                    selectedNumberDigits: selectedNumberDigits
+                });
             }
             var inputs = queryAllDeep("input");
             var best = null;
@@ -125,7 +205,9 @@ object VodafoneReserveScript {
                     isFocused: false,
                     hasMatchingLine: false,
                     noNumbers: false,
-                    counterValue: -1
+                    counterValue: -1,
+                    hasSelectedNumber: false,
+                    selectedNumberDigits: ""
                 });
             }
             var inputDigits = toAsciiDigits(best.value || "");
@@ -224,7 +306,9 @@ object VodafoneReserveScript {
                 isFocused: document.activeElement === best,
                 hasMatchingLine: hasMatchingLine,
                 noNumbers: noNumbers,
-                counterValue: counterValue
+                counterValue: counterValue,
+                hasSelectedNumber: false,
+                selectedNumberDigits: ""
             });
         })();
         """.trimIndent()
@@ -305,6 +389,11 @@ object VodafoneReserveScript {
             }
             var state = window.__vfReserveStates[attemptKey];
 
+            if (resumeStage === "AFTER_CARD_CLICKED") {
+                state.inputFilled = true;
+                state.cardClicked = true;
+                state.cardClickedAt = Date.now() - requiredDelayMs;
+            }
             if (resumeStage === "AFTER_LINE_CHOSEN" || resumeStage === "AFTER_PLAN_CHOSEN") {
                 state.inputFilled = true;
                 state.cardClicked = true;

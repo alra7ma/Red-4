@@ -559,12 +559,6 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun setAlertOnGroup1NewNumbers(enabled: Boolean) {
-        viewModelScope.launch {
-            repository.setAlertOnGroup1NewNumbers(enabled)
-        }
-    }
-
     fun setShowPersistentNotification(enabled: Boolean) {
         viewModelScope.launch {
             repository.setShowPersistentNotification(enabled)

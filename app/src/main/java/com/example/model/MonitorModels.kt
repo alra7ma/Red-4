@@ -225,7 +225,6 @@ data class MonitorPreferences(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val themePalette: AppThemePalette = AppThemePalette.CARBON_DARK,
     val autoVipSnapshotOnDropEnabled: Boolean = true,
-    val alertOnGroup1NewNumbers: Boolean = true,
     val showPersistentNotification: Boolean = true,
     val isMonitoringEnabled: Boolean = false,
     val lastKnownCount: Long? = null,

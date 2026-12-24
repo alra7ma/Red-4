@@ -18,6 +18,7 @@ import com.example.ui.screens.groupSnapshotsByDayAndPeriod
 import com.example.ui.screens.isSameManualOrProgrammaticNumber
 import com.example.ui.screens.normalizeManualReserveDigits
 import com.example.ui.screens.resolveManualReserveDebounceMs
+import com.example.ui.screens.shouldResumeFromSelectedArea
 import com.example.ui.screens.shouldStartManualReserve
 import com.example.util.HourlyBackupScheduler
 import java.util.Calendar
@@ -678,6 +679,13 @@ class ExampleUnitTest {
     assertFalse(shouldStartManualReserve(hasMatchingLine = true, noNumbers = false, counterValue = 0))
     assertTrue(shouldStartManualReserve(hasMatchingLine = true, noNumbers = false, counterValue = 1))
     assertTrue(shouldStartManualReserve(hasMatchingLine = true, noNumbers = false, counterValue = -1))
+
+    assertTrue(js.contains("الارقام المختاره"))
+    assertTrue(js.contains("hasSelectedNumber"))
+    assertTrue(js.contains("selectedNumberDigits"))
+    assertFalse(shouldResumeFromSelectedArea(hasSelectedNumber = false, selectedDigits = "01039992334"))
+    assertFalse(shouldResumeFromSelectedArea(hasSelectedNumber = true, selectedDigits = "0103999"))
+    assertTrue(shouldResumeFromSelectedArea(hasSelectedNumber = true, selectedDigits = "01039992334"))
   }
 
   @Test
@@ -696,5 +704,17 @@ class ExampleUnitTest {
     } finally {
       root.deleteRecursively()
     }
+  }
+
+  @Test
+  fun vipBatchScrollScript_usesSafeAdaptiveSettleWindowAndRescansMutatedNodes() {
+    val js = com.example.vip.VipBatchScrollScript.buildBatch28ScrollJs(targetCount = 1000L, liteMode = true)
+    assertTrue(js.contains("var rollingLatencyMs = 120;"))
+    assertTrue(js.contains("Math.max(450, Math.min(1800,"))
+    assertTrue(js.contains("? 2400"))
+    assertTrue(js.contains("characterData: true"))
+    assertTrue(js.contains("isElementDisplayed"))
+    assertTrue(js.contains("p.__vipScannedText === raw"))
+    assertTrue(js.contains("async function __scrollOverNumbersUpward()"))
   }
 }

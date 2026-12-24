@@ -256,9 +256,13 @@ class RedCounterApp : Application() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
             override fun onActivityStarted(activity: Activity) {
+                val wasInBackground = startedActivityCount == 0
                 startedActivityCount += 1
                 if (startedActivityCount > 0) {
                     _isAppInForegroundFlow.value = true
+                }
+                if (wasInBackground) {
+                    scheduleAutoBackup(immediate = true)
                 }
             }
 
@@ -280,6 +284,9 @@ class RedCounterApp : Application() {
         appScope.launch {
             ensureWebViewCacheDirs(this@RedCounterApp)
             attemptAutoRestoreOnLaunch()
+            if (_isAppInForegroundFlow.value) {
+                scheduleAutoBackup(immediate = true)
+            }
             val prefs = container.repository.preferencesFlow.first()
             container.notificationHelper.createChannels(prefs.alertToneUri)
             QuietHoursHelper.syncMorningAlarm(
