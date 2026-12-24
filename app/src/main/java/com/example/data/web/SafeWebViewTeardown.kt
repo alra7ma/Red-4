@@ -6,6 +6,8 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.io.File
+import java.util.Collections
+import java.util.WeakHashMap
 
 private val WEBVIEW_CACHE_SUBPATHS = listOf(
     "WebView/Default/HTTP Cache/Code Cache/js",
@@ -14,6 +16,12 @@ private val WEBVIEW_CACHE_SUBPATHS = listOf(
 )
 
 private val cacheDirLock = Any()
+private val disposedWebViews = Collections.newSetFromMap(WeakHashMap<WebView, Boolean>())
+
+private fun markWebViewDisposed(webView: WebView): Boolean =
+    synchronized(disposedWebViews) {
+        disposedWebViews.add(webView)
+    }
 
 /**
  * Ensures Chromium's nested SimpleCache directories exist under [cacheDir] before
@@ -63,17 +71,22 @@ object SafeTeardownWebViewClient : WebViewClient() {
         view: WebView?,
         detail: RenderProcessGoneDetail?,
     ): Boolean {
-        view?.disposeSafely()
+        runCatching {
+            (view?.parent as? ViewGroup)?.removeView(view)
+        }
         return true
     }
 }
 
 /**
  * Detaches, clears callbacks/JS bridges, installs [SafeTeardownWebViewClient],
- * and destroys a [WebView] without throwing or allowing late renderer crashes
- * to propagate into the host app process.
+ * and destroys a [WebView] at most once without throwing or allowing late
+ * renderer crashes to propagate into the host app process.
  */
 fun WebView.disposeSafely(jsInterfaceNames: List<String> = emptyList()) {
+    if (!markWebViewDisposed(this)) {
+        return
+    }
     runCatching {
         for (name in jsInterfaceNames) {
             removeJavascriptInterface(name)

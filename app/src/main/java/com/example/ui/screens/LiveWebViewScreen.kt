@@ -212,7 +212,7 @@ fun LiveWebViewScreen(
                 FrameLayout.LayoutParams.MATCH_PARENT,
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
             }
             settings.apply {
                 javaScriptEnabled = true
@@ -1114,6 +1114,7 @@ fun LiveWebViewScreen(
                 view: WebView?,
                 detail: RenderProcessGoneDetail?,
             ): Boolean {
+                val wasAlive = webViewAlive
                 webViewAlive = false
                 currentPageTrusted = false
                 pollJob?.cancel()
@@ -1123,6 +1124,7 @@ fun LiveWebViewScreen(
                 isLoading = false
                 containerLayout.removeAllViews()
                 view?.disposeSafely()
+                if (!wasAlive) return true
                 if (webViewGeneration < 3) {
                     webViewGeneration += 1
                 } else {

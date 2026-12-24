@@ -126,7 +126,7 @@ fun VipNumbersOverlay(
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
             }
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false

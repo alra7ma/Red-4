@@ -295,9 +295,12 @@ class WebViewCounterFetcher(private val context: Context) : CounterFetcher {
                             return@withContext FetchCounterResult.Failure("لا يوجد اتصال بالإنترنت حالياً") to null
                         }
                         if (stageIndex > 0) {
-                            parkWebViewIdle(activeWebView)
-                            activeWebView = obtainOrCreateWebView()
-                            rendererGone = false
+                            if (rendererGone || reusableWebView !== activeWebView) {
+                                activeWebView = obtainOrCreateWebView()
+                                rendererGone = false
+                            } else {
+                                runCatching { activeWebView.stopLoading() }
+                            }
                         }
 
                         var stageLastDiagSource = ""
@@ -489,7 +492,7 @@ class WebViewCounterFetcher(private val context: Context) : CounterFetcher {
             webView.webViewClient = idleWebViewClient
             webView.loadUrl("about:blank")
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true)
+                webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
             }
             webView.onPause()
         }
