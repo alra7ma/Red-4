@@ -23,11 +23,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -35,14 +37,19 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,6 +103,9 @@ fun HeroCounterCard(
     onStartMonitoring: () -> Unit,
     onStopMonitoring: () -> Unit,
     onCheckNow: () -> Unit,
+    availableIntervals: List<Int> = emptyList(),
+    selectedIntervalSeconds: Int? = null,
+    onSelectInterval: ((Int) -> Unit)? = null,
 ) {
     val shouldPulse = isMonitoringActive && !isPausedNoInternet
     val pulseScale: Float
@@ -231,52 +241,110 @@ fun HeroCounterCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = when {
-                            isPausedNoInternet -> SignalAmber.copy(alpha = 0.22f)
-                            isMonitoringActive -> SignalEmerald.copy(alpha = 0.16f)
-                            else -> Color.White.copy(alpha = 0.10f)
-                        },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    val canPickInterval = onSelectInterval != null && availableIntervals.isNotEmpty()
+                    var showIntervalMenu by remember { mutableStateOf(false) }
+                    Box {
+                        Surface(
+                            onClick = { if (canPickInterval) showIntervalMenu = true },
+                            enabled = canPickInterval,
+                            shape = CircleShape,
+                            color = when {
+                                isPausedNoInternet -> SignalAmber.copy(alpha = 0.22f)
+                                isMonitoringActive -> SignalEmerald.copy(alpha = 0.16f)
+                                else -> Color.White.copy(alpha = 0.10f)
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("hero_interval_pill"),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                if (isMonitoringActive && !isPausedNoInternet) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    if (isMonitoringActive && !isPausedNoInternet) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .scale(pulseScale)
+                                                .clip(CircleShape)
+                                                .background(SignalEmerald.copy(alpha = pulseAlpha)),
+                                        )
+                                    }
                                     Box(
                                         modifier = Modifier
-                                            .size(12.dp)
-                                            .scale(pulseScale)
+                                            .size(8.dp)
                                             .clip(CircleShape)
-                                            .background(SignalEmerald.copy(alpha = pulseAlpha)),
+                                            .background(
+                                                when {
+                                                    isPausedNoInternet -> SignalAmber
+                                                    isMonitoringActive -> SignalEmerald
+                                                    else -> Color.Gray
+                                                }
+                                            ),
                                     )
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                isPausedNoInternet -> SignalAmber
-                                                isMonitoringActive -> SignalEmerald
-                                                else -> Color.Gray
-                                            }
-                                        ),
+                                Text(
+                                    text = when {
+                                        isPausedNoInternet -> stringResource(R.string.status_paused_no_internet)
+                                        isCheckingNow -> stringResource(R.string.status_scanning_now)
+                                        isMonitoringActive -> monitoringIntervalLabel
+                                        else -> stringResource(R.string.status_monitoring_idle)
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
                                 )
+                                if (canPickInterval) {
+                                    Icon(
+                                        imageVector = AppIcons.Filled.ExpandMore,
+                                        contentDescription = stringResource(R.string.counter_config_interval),
+                                        tint = Color.White.copy(alpha = 0.80f),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
-                            Text(
-                                text = when {
-                                    isPausedNoInternet -> stringResource(R.string.status_paused_no_internet)
-                                    isCheckingNow -> stringResource(R.string.status_scanning_now)
-                                    isMonitoringActive -> monitoringIntervalLabel
-                                    else -> stringResource(R.string.status_monitoring_idle)
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White,
-                            )
+                        }
+
+                        if (canPickInterval) {
+                            DropdownMenu(
+                                expanded = showIntervalMenu,
+                                onDismissRequest = { showIntervalMenu = false },
+                                modifier = Modifier.testTag("hero_interval_menu"),
+                            ) {
+                                availableIntervals.forEach { sec ->
+                                    val isSelected = selectedIntervalSeconds == sec
+                                    val label = IntervalDurationHelper.formatEveryArabic(sec)
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isSelected) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            if (isSelected) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Check,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            showIntervalMenu = false
+                                            onSelectInterval(sec)
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("hero_interval_option_$sec"),
+                                    )
+                                }
+                            }
                         }
                     }
 

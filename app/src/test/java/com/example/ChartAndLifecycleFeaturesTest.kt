@@ -73,6 +73,7 @@ import com.example.vip.VipTab
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -320,6 +321,15 @@ class ChartAndLifecycleFeaturesTest {
         repo.setPausedNoInternet(true)
         repo.setServiceRunning(false)
         assertFalse(repo.runtimeState.value.isPausedNoInternet)
+
+        repo.setCounterMonitoringEnabled(MonitorTarget.KEY_RED, true)
+        val afterEnableNext = repo.runtimeState.value.nextCheckFor(MonitorTarget.KEY_RED)
+        assertNotNull("Expected immediate countdown timestamp after enabling counter", afterEnableNext)
+        assertNotNull("Expected active nextCheckTimestampMs after enabling active counter", repo.runtimeState.value.nextCheckTimestampMs)
+        repo.setServiceRunning(true)
+        assertEquals(afterEnableNext, repo.runtimeState.value.nextCheckTimestampMs)
+        repo.setCounterMonitoringEnabled(MonitorTarget.KEY_RED, false)
+        assertNull(repo.runtimeState.value.nextCheckFor(MonitorTarget.KEY_RED))
         db.close()
     }
 

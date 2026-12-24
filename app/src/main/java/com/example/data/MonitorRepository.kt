@@ -180,7 +180,7 @@ class MonitorRepository(
         _runtimeState.update {
             it.copy(
                 isServiceRunning = running,
-                nextCheckTimestampMs = if (running) nextCheckTimestampMs else null,
+                nextCheckTimestampMs = if (running) (nextCheckTimestampMs ?: it.nextCheckTimestampMs) else null,
                 isPausedNoInternet = if (running) it.isPausedNoInternet else false,
                 checkingCounterKeys = if (running) it.checkingCounterKeys else emptySet(),
                 nextCheckTimestampByCounter = if (running) it.nextCheckTimestampByCounter else emptyMap(),
@@ -715,6 +715,26 @@ class MonitorRepository(
 
     suspend fun setCounterMonitoringEnabled(counterKey: String, enabled: Boolean) {
         settingsStore.setCounterMonitoringEnabled(counterKey, enabled)
+        val prefs = preferencesFlow.first()
+        val counter = if (enabled) {
+            countersFlow.first().firstOrNull { it.key == counterKey }
+        } else {
+            null
+        }
+        val computedNextMs = if (enabled && counter != null) {
+            val now = System.currentTimeMillis()
+            val intervalMs = counter.effectiveIntervalSeconds(prefs.intervalSeconds) * 1000L
+            val lastCheck = counter.stats.lastCheckTimestampMs
+            val delayMs = if (lastCheck == null) {
+                1_000L
+            } else {
+                val elapsed = (now - lastCheck).coerceAtLeast(0L)
+                (intervalMs - elapsed).coerceIn(1_000L, intervalMs)
+            }
+            now + delayMs
+        } else {
+            null
+        }
         _runtimeState.update { state ->
             val updatedRunning = if (enabled) {
                 state.runningCounterKeys + counterKey
@@ -722,13 +742,22 @@ class MonitorRepository(
                 state.runningCounterKeys - counterKey
             }
             val updatedNext = if (enabled) {
-                state.nextCheckTimestampByCounter
+                if (computedNextMs != null) {
+                    state.nextCheckTimestampByCounter + (counterKey to computedNextMs)
+                } else {
+                    state.nextCheckTimestampByCounter
+                }
             } else {
                 state.nextCheckTimestampByCounter - counterKey
             }
             state.copy(
                 runningCounterKeys = updatedRunning,
                 nextCheckTimestampByCounter = updatedNext,
+                nextCheckTimestampMs = when {
+                    enabled && counterKey == prefs.activeCounterKey -> computedNextMs ?: state.nextCheckTimestampMs
+                    !enabled && counterKey == prefs.activeCounterKey -> null
+                    else -> state.nextCheckTimestampMs
+                },
             )
         }
         onStateChanged()

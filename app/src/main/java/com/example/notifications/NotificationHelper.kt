@@ -1,6 +1,7 @@
 package com.example.notifications
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -12,6 +13,7 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
@@ -339,6 +341,14 @@ class NotificationHelper(private val context: Context) {
             vibrationEnabled = vibrationEnabled,
         )
 
+        val resolvedPreset = resolveVipPreset(counterKey)
+        if (!isTest) {
+            wakeScreenAndLaunchVipOverLockScreen(
+                resolvedPreset = resolvedPreset,
+                newCount = newCount,
+            )
+        }
+
         if (!hasNotificationPermission()) return
 
         val delta = newCount - previousCount
@@ -346,11 +356,11 @@ class NotificationHelper(private val context: Context) {
         val newFormatted = CountFormatter.formatCount(newCount)
         val deltaFormatted = CountFormatter.formatDelta(delta)
 
-        val resolvedPreset = resolveVipPreset(counterKey)
         val contentIntent = buildVipOrDashboardPendingIntent(
             requestCode = stableRequestCode(40, counterKey),
             resolvedPreset = resolvedPreset,
             newCount = newCount,
+            wakeOverLockScreen = !isTest,
         )
 
         val channelId = ensureAlarmAlertChannel(vibrationEnabled)
@@ -374,10 +384,21 @@ class NotificationHelper(private val context: Context) {
             .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setColor(0xFFFFA000.toInt())
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
             .addAction(0, "⚡ فرز المميز", contentIntent)
+
+        if (!isTest) {
+            val fullScreenIntent = buildVipOrDashboardPendingIntent(
+                requestCode = stableRequestCode(41, counterKey),
+                resolvedPreset = resolvedPreset,
+                newCount = newCount,
+                wakeOverLockScreen = true,
+            )
+            builder.setFullScreenIntent(fullScreenIntent, true)
+        }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             if (vibrationEnabled) {
@@ -389,27 +410,75 @@ class NotificationHelper(private val context: Context) {
         NotificationManagerCompat.from(context).notify(notifId, builder.build())
     }
 
+    private fun wakeScreenAndLaunchVipOverLockScreen(
+        resolvedPreset: MonitorPreset,
+        newCount: Long,
+    ) {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val screenOff = pm?.isInteractive == false
+        val deviceLocked = km?.isKeyguardLocked == true
+
+        if (screenOff) {
+            runCatching {
+                @Suppress("DEPRECATION")
+                val flags = PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
+                    PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                    PowerManager.ON_AFTER_RELEASE
+                pm.newWakeLock(flags, "RedCounter::SurgeScreenWake").apply {
+                    setReferenceCounted(false)
+                    acquire(5_000L)
+                }
+            }
+        }
+
+        if (screenOff || deviceLocked || !com.example.RedCounterApp.isAppInForegroundFlow.value) {
+            runCatching {
+                val launchIntent = buildVipLaunchIntent(
+                    resolvedPreset = resolvedPreset,
+                    newCount = newCount,
+                    wakeOverLockScreen = true,
+                )
+                context.startActivity(launchIntent)
+            }
+        }
+    }
+
     private fun resolveVipPreset(counterKey: String): MonitorPreset = when (counterKey) {
         MonitorTarget.KEY_FLEX -> MonitorPreset.VODAFONE_FLEX
         else -> MonitorPreset.VODAFONE_RED
+    }
+
+    private fun buildVipLaunchIntent(
+        resolvedPreset: MonitorPreset,
+        newCount: Long,
+        wakeOverLockScreen: Boolean = false,
+    ): Intent = Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+            Intent.FLAG_ACTIVITY_CLEAR_TOP
+        attachInternalToken()
+        putExtra(MainActivity.EXTRA_OPEN_VIP_PRESET, resolvedPreset.name)
+        putExtra(MainActivity.EXTRA_AUTO_START_VIP, true)
+        putExtra(MainActivity.EXTRA_VIP_TARGET_COUNT, newCount)
+        if (wakeOverLockScreen) {
+            putExtra(MainActivity.EXTRA_WAKE_OVER_LOCK_SCREEN, true)
+        }
     }
 
     private fun buildVipOrDashboardPendingIntent(
         requestCode: Int,
         resolvedPreset: MonitorPreset,
         newCount: Long,
+        wakeOverLockScreen: Boolean = false,
     ): PendingIntent = PendingIntent.getActivity(
         context,
         requestCode,
-        Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                Intent.FLAG_ACTIVITY_CLEAR_TOP
-            attachInternalToken()
-            putExtra(MainActivity.EXTRA_OPEN_VIP_PRESET, resolvedPreset.name)
-            putExtra(MainActivity.EXTRA_AUTO_START_VIP, true)
-            putExtra(MainActivity.EXTRA_VIP_TARGET_COUNT, newCount)
-        },
+        buildVipLaunchIntent(
+            resolvedPreset = resolvedPreset,
+            newCount = newCount,
+            wakeOverLockScreen = wakeOverLockScreen,
+        ),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 

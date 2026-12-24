@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_VIP_TARGET_COUNT = "extra_vip_target_count"
         const val EXTRA_OPEN_TAB = "extra_open_tab"
         const val EXTRA_SELECT_COUNTER_KEY = "extra_select_counter_key"
+        const val EXTRA_WAKE_OVER_LOCK_SCREEN = "extra_wake_over_lock_screen"
 
         const val ACTION_SHORTCUT_VIP_RED = "com.example.action.SHORTCUT_VIP_RED"
         const val ACTION_SHORTCUT_EXPORT_BACKUP = "com.example.action.SHORTCUT_EXPORT_BACKUP"
@@ -102,10 +103,31 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
     }
 
+    override fun onStop() {
+        applyLockScreenWake(enabled = false)
+        super.onStop()
+    }
+
     private fun allowScreenshots() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             setRecentsScreenshotEnabled(true)
+        }
+    }
+
+    private fun applyLockScreenWake(enabled: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(enabled)
+            setTurnScreenOn(enabled)
+        } else {
+            @Suppress("DEPRECATION")
+            val lockFlags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            if (enabled) {
+                window.addFlags(lockFlags)
+            } else {
+                window.clearFlags(lockFlags)
+            }
         }
     }
 
@@ -121,6 +143,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(incoming: Intent?) {
+        if (incoming?.getBooleanExtra(EXTRA_WAKE_OVER_LOCK_SCREEN, false) == true) {
+            incoming.removeExtra(EXTRA_WAKE_OVER_LOCK_SCREEN)
+            if (InternalLaunchGuard.hasValidInternalToken(incoming)) {
+                applyLockScreenWake(enabled = true)
+            }
+        }
         handleVipLaunchIntent(incoming)
         handleShortcutIntent(incoming)
         handleFloatingOverlayExtras(incoming)

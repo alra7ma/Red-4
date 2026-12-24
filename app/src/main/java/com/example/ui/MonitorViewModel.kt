@@ -245,6 +245,16 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
     fun updateCounterConfig(counterKey: String, config: CounterConfig) {
         viewModelScope.launch {
             repository.setCounterConfig(counterKey, config)
+            val counter = repository.getCountersSnapshot().firstOrNull { it.key == counterKey }
+            val prefs = repository.preferencesFlow.first()
+            repository.computeNextLoopDelayMs()
+            if (counter?.isMonitoringEnabled == true) {
+                RedMonitorService.start(
+                    context = app,
+                    showPersistentNotification = prefs.showPersistentNotification,
+                    counterKey = counterKey,
+                )
+            }
         }
     }
 

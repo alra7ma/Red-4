@@ -190,6 +190,7 @@ rm -f "$TMPKS"
 - `POST_NOTIFICATIONS`
 - `SYSTEM_ALERT_WINDOW`
 - `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`
+- `USE_FULL_SCREEN_INTENT` (لإيقاظ الشاشة وعرض التطبيق فوق شاشة القفل تلقائياً عند زيادة كبيرة دون تجاوز حماية النظام)
 
 إعدادات `<application>` المهمة:
 - `android:allowBackup="true"`
@@ -342,6 +343,18 @@ if [ ! -f debug.keystore ]; then base64 -d debug.keystore.base64 > debug.keystor
 ## 8. سجل التغييرات التفصيلي (Changelog)
 
 ### 2026-12-23
+- **قائمة اختيار مدد الفحص مباشرةً من أعلى يمين البطاقة العلوية في الرئيسية (`DashboardHeroCard.kt`، `DashboardScreen.kt`، `RedCounterAppShell.kt`، `MonitorViewModel.kt`):**
+  - تحويل شارة الحالة/المدة أعلى يمين البطاقة الداكنة (`hero_interval_pill` — مثل «يفحص كل ساعة» أو «مراقبة متوقفة») إلى زر تفاعلي مع أيقونة سهم صغيرة يفتح قائمة `DropdownMenu` (`hero_interval_menu`) تعرض مدد الفحص المتاحة للعداد النشط (`ريد` أو `فليكس`) مع علامة صح بجانب المدة الحالية (`hero_interval_option_<seconds>`).
+  - تحديث `MonitorViewModel.updateCounterConfig(...)` لإعادة حساب موعد الفحص القادم (`computeNextLoopDelayMs()`) وإعادة جدولة خدمة `RedMonitorService` فوراً إذا كان العداد قيد المراقبة، وإزالة الاستدعاء الآمن الزائد على `onSelectInterval`.
+- **إيقاظ الشاشة والعرض فوق شاشة القفل عند الزيادة الكبيرة + إصلاح اختفاء عداد الفحص القادم (`AndroidManifest.xml`، `MainActivity.kt`، `NotificationHelper.kt`، `MonitorRepository.kt`، `RedMonitorService.kt`، `ChartAndLifecycleFeaturesTest.kt`):**
+  - **إيقاظ الشاشة وفتح فرز الأرقام المميزة تلقائياً فوق شاشة القفل (بالواجهات الرسمية لنظام أندرويد):**
+    - إضافة إذن `USE_FULL_SCREEN_INTENT` في `AndroidManifest.xml`.
+    - إضافة `EXTRA_WAKE_OVER_LOCK_SCREEN` في `MainActivity.kt` لتفعيل `setShowWhenLocked(true)` و`setTurnScreenOn(true)` (أو الرايات القديمة قبل API 27) فقط عند الإطلاق من تنبيه زيادة داخلية موثّق بـ `InternalLaunchGuard`، ثم تعطيلهما في `onStop()` لحماية التطبيق عند الفتح العادي.
+    - تحديث `NotificationHelper.showFlashDropAlert(...)` لإرفاق `setFullScreenIntent(..., true)` و`VISIBILITY_PUBLIC` عند التنبيه الحقيقي (`!isTest`) مع إيقاظ مؤقت للشاشة عبر `WakeLock` (`5_000L` مللي ثانية) ومحاولة فتح `MainActivity` مباشرةً على تبويب المميز مع `EXTRA_AUTO_START_VIP = true` لبدء الفحص والاستخراج تلقائياً. *(ملاحظة أمان أندرويد: يمنع نظام أندرويد أي تطبيق من فتح أو تجاوز رمز PIN/النمط/كلمة المرور للجهاز، لذا يُعرض التطبيق فوق شاشة القفل فقط دون إزالة قفل الجهاز.)*
+  - **إصلاح اختفاء عداد «الفحص القادم» في البطاقة العلوية بعد تشغيل المراقبة من الزر:**
+    - **سبب المشكلة:** كان `setServiceRunning(true)` يمسح `nextCheckTimestampMs` إلى `null` عند استدعائه بلا قيمة، كما لم تكن `setCounterMonitoringEnabled(key, true)` تحسب `nextCheckTimestampByCounter` فوراً، وكان `RedMonitorService.ACTION_START` يعود مبكراً عند `monitorLoopJob?.isActive == true` (مثلاً أثناء عمل مراقبة فليكس).
+    - **الحل:** الحفاظ على `nextCheckTimestampMs` داخل `setServiceRunning(true)` عند عدم تمرير قيمة جديدة، وحساب `nextCheckTimestampByCounter[key]` و`nextCheckTimestampMs` فوراً عند تفعيل أي عداد، وإعادة جدولة `monitorLoopJob` فوراً في `ACTION_START` و`ACTION_STOP_COUNTER` مع استدعاء `computeNextLoopDelayMs()` قبل دورة الفحص.
+  - **الاختبارات:** توسيع اختبار دورة الخدمة في `ChartAndLifecycleFeaturesTest.kt` للتحقق من ظهور `nextCheckTimestampMs` فوراً بعد التفعيل وبقائه بعد `setServiceRunning(true)`.
 - **إصلاح توقف الاستخراج عند `28 / 1000` ومؤشر التأخير المصغّر (`178ms`) (`VipBatchScrollScript.kt`، `VipNumbersViewModel.kt`، `CounterFetcher.kt`، `ExampleUnitTest.kt`):**
   - **سبب المشكلة:** خفض مهلات الانتظار التكيّفية في تحسين السرعة السابق إلى `180ms` كحد أقصى (`rollingLatencyMs = 18` وفواصل `1–2ms` و`4–8ms` ومهلة تحميل أولي `12ms` و`preScrollDelayMs = 0L`) مع ارتداد تمرير متزامن في نفس الإطار (`scrollTop = maxTop - 96; scrollTop = maxTop;`) لا يُطلق أحداث التمرير/`IntersectionObserver` في Chromium، واستبعاد `<p>` المُعاد تدويرها أو المعدَّلة نصياً عبر `WeakSet` و`__vipScannedLen`، واعتبار عناصر `.loader`/`.spinner` المخفية نشطة مما يعطل زر «عرض المزيد».
   - **الحل المنفّذ:**

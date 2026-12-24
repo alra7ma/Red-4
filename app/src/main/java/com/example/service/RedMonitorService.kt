@@ -252,6 +252,9 @@ class RedMonitorService : Service() {
                         )
                         val delayMs = repository.computeNextLoopDelayMs()
                         scheduleWatchdog(applicationContext, delayMs + 45_000L)
+                        monitorLoopJob?.cancel()
+                        monitorLoopJob = null
+                        startMonitoringLoop()
                     }
                 }
             }
@@ -334,6 +337,12 @@ class RedMonitorService : Service() {
                 serviceScope.launch {
                     if (targetCounterKey != null) {
                         repository.setCounterMonitoringEnabled(targetCounterKey, true)
+                    }
+                    val nextDelayMs = repository.computeNextLoopDelayMs()
+                    scheduleWatchdog(applicationContext, nextDelayMs + 45_000L)
+                    if (monitorLoopJob?.isActive == true) {
+                        monitorLoopJob?.cancel()
+                        monitorLoopJob = null
                     }
                     startMonitoringLoop()
                 }
@@ -551,6 +560,7 @@ class RedMonitorService : Service() {
                     repository.setPausedNoInternet(false)
                 }
 
+                repository.computeNextLoopDelayMs()
                 runSingleCycleSafely(respectPerCounterIntervals = true)
 
                 val (_, postCounters) = repository.prefsAndCountersFlow.first()

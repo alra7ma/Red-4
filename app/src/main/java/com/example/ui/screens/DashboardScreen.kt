@@ -66,6 +66,7 @@ fun DashboardScreen(
     onDeleteErrorSnapshots: (counterKey: String, label: String) -> Unit,
     onDeleteSmallIncreases: (counterKey: String, label: String) -> Unit,
     onDeleteAllCleanupSnapshots: ((counterKey: String, label: String) -> Unit)? = null,
+    onSelectInterval: ((counterKey: String, intervalSeconds: Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val prefs = state.prefs
@@ -221,6 +222,13 @@ fun DashboardScreen(
                 onStartMonitoring = onStartMonitoring,
                 onStopMonitoring = onStopMonitoring,
                 onCheckNow = onCheckNow,
+                availableIntervals = remember(prefs.activeCounterKey) {
+                    MonitorTarget.availableIntervalsFor(prefs.activeCounterKey)
+                },
+                selectedIntervalSeconds = activeIntervalSeconds,
+                onSelectInterval = onSelectInterval?.let { callback ->
+                    { sec -> callback(prefs.activeCounterKey, sec) }
+                },
             )
         }
 

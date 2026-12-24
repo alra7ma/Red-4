@@ -65,6 +65,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.model.CounterAccentPalette
+import com.example.model.CounterConfig
 import com.example.model.MonitorPreset
 import com.example.model.MonitorTarget
 import com.example.service.FloatingCounterOverlayService
@@ -884,6 +885,16 @@ fun RedCounterMonitorRoot(
                                 onDeleteErrorSnapshots = viewModel::deleteErrorSnapshots,
                                 onDeleteSmallIncreases = viewModel::deleteSmallIncreases,
                                 onDeleteAllCleanupSnapshots = viewModel::deleteAllCleanupSnapshots,
+                                onSelectInterval = { counterKey, seconds ->
+                                    viewModel.updateCounterConfig(
+                                        counterKey = counterKey,
+                                        config = CounterConfig(
+                                            intervalSecondsOverride = seconds,
+                                            alertCooldownSeconds = 0,
+                                            accentColorArgb = null,
+                                        ),
+                                    )
+                                },
                             )
 
                             AppTab.LIVE_PAGE -> LiveWebViewScreen(
