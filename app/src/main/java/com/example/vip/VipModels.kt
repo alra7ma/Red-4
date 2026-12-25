@@ -203,6 +203,9 @@ data class VipAnalysisResult(
 
 data class VipExtractionProgress(
     val isRunning: Boolean = false,
+    val isPaused: Boolean = false,
+    val hasCheckpoint: Boolean = false,
+    val checkpointDetectedCount: Int = 0,
     val batchNumber: Int = 0,
     val scrollIndex: Int = 0,
     val stagnantCount: Int = 0,

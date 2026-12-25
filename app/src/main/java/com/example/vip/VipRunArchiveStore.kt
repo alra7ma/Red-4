@@ -32,6 +32,9 @@ data class VipArchivedRun(
     val isAutoSnapshot: Boolean = false,
     val isFirstAfterIncrease: Boolean = false,
     val uniqueNumbers: List<String> = emptyList(),
+    val isPinned: Boolean = false,
+    val note: String = "",
+    val tag: String = "",
 )
 
 data class MergedRunsSummary(
@@ -89,6 +92,9 @@ object VipRunArchiveSerializer {
                             isAutoSnapshot = obj.optBoolean("isAutoSnapshot", false),
                             isFirstAfterIncrease = obj.optBoolean("isFirstAfterIncrease", false),
                             uniqueNumbers = uniqueList,
+                            isPinned = obj.optBoolean("isPinned", false),
+                            note = obj.optString("note", ""),
+                            tag = obj.optString("tag", ""),
                         )
                     )
                 }
@@ -104,7 +110,11 @@ object VipRunArchiveSerializer {
         val list = if (maxCount != null) {
             runs.groupBy { normalizeVipSourceUrl(it.sourceUrl) }
                 .values
-                .flatMap { group -> group.sortedByDescending { it.timestampMs }.take(maxCount) }
+                .flatMap { group ->
+                    val pinned = group.filter { it.isPinned }
+                    val unpinned = group.filterNot { it.isPinned }.sortedByDescending { it.timestampMs }.take(maxCount)
+                    pinned + unpinned
+                }
                 .sortedByDescending { it.timestampMs }
         } else {
             runs
@@ -123,6 +133,9 @@ object VipRunArchiveSerializer {
                 .put("group3Count", run.group3Count)
                 .put("isAutoSnapshot", run.isAutoSnapshot)
                 .put("isFirstAfterIncrease", run.isFirstAfterIncrease)
+                .put("isPinned", run.isPinned)
+                .put("note", run.note)
+                .put("tag", run.tag)
 
             val acceptedJson = JSONArray()
             for (n in run.acceptedNumbers) acceptedJson.put(n)
@@ -419,12 +432,34 @@ class VipRunArchiveStore(context: Context) {
         }
     }
 
+    suspend fun togglePinRun(runId: String) {
+        dataStore.edit { prefs ->
+            val decrypted = com.example.util.SecurePrefsCrypto.decrypt(prefs[Keys.RUNS_JSON].orEmpty())
+            val current = VipRunArchiveSerializer.decodeList(decrypted)
+            val updated = current.map { if (it.id == runId) it.copy(isPinned = !it.isPinned) else it }
+            prefs[Keys.RUNS_JSON] =
+                com.example.util.SecurePrefsCrypto.encrypt(VipRunArchiveSerializer.encodeList(updated))
+        }
+    }
+
+    suspend fun updateRunNoteAndTag(runId: String, note: String, tag: String) {
+        val cleanNote = note.trim().take(120)
+        val cleanTag = tag.trim().take(24)
+        dataStore.edit { prefs ->
+            val decrypted = com.example.util.SecurePrefsCrypto.decrypt(prefs[Keys.RUNS_JSON].orEmpty())
+            val current = VipRunArchiveSerializer.decodeList(decrypted)
+            val updated = current.map { if (it.id == runId) it.copy(note = cleanNote, tag = cleanTag) else it }
+            prefs[Keys.RUNS_JSON] =
+                com.example.util.SecurePrefsCrypto.encrypt(VipRunArchiveSerializer.encodeList(updated))
+        }
+    }
+
     suspend fun clearAllForSource(sourceUrl: String) {
         val normalizedTarget = normalizeVipSourceUrl(sourceUrl)
         dataStore.edit { prefs ->
             val decrypted = com.example.util.SecurePrefsCrypto.decrypt(prefs[Keys.RUNS_JSON].orEmpty())
             val remaining = VipRunArchiveSerializer.decodeList(decrypted)
-                .filterNot { normalizeVipSourceUrl(it.sourceUrl) == normalizedTarget }
+                .filterNot { normalizeVipSourceUrl(it.sourceUrl) == normalizedTarget && !it.isPinned }
             if (remaining.isEmpty()) {
                 prefs.remove(Keys.RUNS_JSON)
             } else {

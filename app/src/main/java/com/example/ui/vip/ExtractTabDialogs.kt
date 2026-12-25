@@ -1,7 +1,9 @@
 package com.example.ui.vip
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -31,11 +33,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Star
 import com.example.ui.icons.AppIcons
+import com.example.ui.theme.GeminiViolet
+import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.SignalAmber
 import com.example.ui.theme.SignalEmerald
 import com.example.util.TimeFormatter
 import com.example.vip.VipArchivedRun
+import com.example.vip.VipExtractionEnhancements
+import com.example.vip.VipRunDeltaSummary
 import com.example.vip.vipSourceDisplayTitle
 
 @Composable
@@ -121,7 +130,7 @@ internal fun ExtractArchiveConfirmDialogs(
         AlertDialog(
             onDismissRequest = onDismissClearArchive,
             title = { Text("مسح أرشيف $activeSourceTitle (1/2)", fontWeight = FontWeight.Bold) },
-            text = { Text("سيتم مسح جميع جولات الفرز المحفوظة في أرشيف $activeSourceTitle. هل تريد المتابعة؟") },
+            text = { Text("سيتم مسح جميع الجولات غير المثبّتة من أرشيف $activeSourceTitle (تبقى الجولات المثبّتة محفوظة). هل تريد المتابعة؟") },
             confirmButton = {
                 Button(
                     onClick = onAdvanceClearArchiveStep,
@@ -142,7 +151,7 @@ internal fun ExtractArchiveConfirmDialogs(
         AlertDialog(
             onDismissRequest = onDismissClearArchive,
             title = { Text("تأكيد نهائي لمسح الأرشيف (2/2)", fontWeight = FontWeight.Bold) },
-            text = { Text("تنبيه أخير: لا يمكن التراجع بعد حذف أرشيف جولات الفرز لـ $activeSourceTitle نهائياً. هل أنت متأكد؟") },
+            text = { Text("تنبيه أخير: لا يمكن التراجع بعد حذف الجولات غير المثبّتة لـ $activeSourceTitle نهائياً. ستبقى الجولات المثبّتة محمية. هل أنت متأكد؟") },
             confirmButton = {
                 Button(
                     onClick = onConfirmClearArchive,
@@ -166,6 +175,7 @@ internal fun ExtractArchiveConfirmDialogs(
 internal fun ExtractArchiveTotalsCard(
     mergedRun: VipArchivedRun,
     isMergedCurrent: Boolean,
+    sparklineValues: List<Int> = emptyList(),
     onClick: () -> Unit,
 ) {
     val primaryContainer = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
@@ -238,61 +248,68 @@ internal fun ExtractArchiveTotalsCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (sparklineValues.size >= 2) {
+                AcceptedTrendSparkline(
+                    values = sparklineValues,
+                    lineColor = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun ExtractArchiveRunCard(
     run: VipArchivedRun,
     isCurrent: Boolean,
     isFirstAfterIncrease: Boolean,
+    deltaSummary: VipRunDeltaSummary? = null,
+    isSelectedForCompare: Boolean = false,
     onOpen: () -> Unit,
+    onLongPressCompare: () -> Unit = {},
+    onTogglePin: () -> Unit = {},
+    onEditNoteAndTag: () -> Unit = {},
     onRequestDelete: () -> Unit,
 ) {
     val hasGroup1 = run.group1Count > 0
-    val group1Start = VipColors.GeminiSapphire.copy(alpha = 0.16f)
-    val group1End = VipColors.GeminiViolet.copy(alpha = 0.18f)
-    val group1GradientBrush = remember(group1Start, group1End) {
+    val quality = remember(run.uniqueCount, run.acceptedCount) {
+        VipExtractionEnhancements.computeRunQuality(run)
+    }
+    val group1GradientBrush = remember {
         Brush.horizontalGradient(
-            colors = listOf(group1Start, group1End),
+            colors = listOf(VipColors.GeminiSapphire.copy(alpha = 0.16f), VipColors.GeminiViolet.copy(alpha = 0.18f)),
         )
     }
-    val cardTitleColor = MaterialTheme.colorScheme.onSurface
-    val cardMetaColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val autoBadgeBg = SignalAmber.copy(alpha = 0.16f)
-    val autoBadgeFg = SignalAmber
-    val firstAfterIncreaseBadgeBg = VipColors.GeminiSapphire.copy(alpha = 0.16f)
-    val firstAfterIncreaseBadgeFg = VipColors.GeminiSapphire
-    val currentBadgeBg = SignalEmerald.copy(alpha = 0.16f)
-    val currentBadgeFg = SignalEmerald
-    val deleteTint = MaterialTheme.colorScheme.error
+    val cardBorderColor = when {
+        isSelectedForCompare -> GeminiViolet
+        isCurrent -> MaterialTheme.colorScheme.primary
+        run.isPinned -> SignalAmber.copy(alpha = 0.72f)
+        hasGroup1 -> VipColors.GeminiSapphire.copy(alpha = 0.55f)
+        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+    }
     Card(
-        onClick = onOpen,
         modifier = Modifier
             .fillMaxWidth()
+            .combinedClickable(
+                onClick = onOpen,
+                onLongClick = onLongPressCompare,
+            )
             .testTag("vip_archive_card_${run.id}"),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
             containerColor = if (hasGroup1) Color.Transparent else MaterialTheme.colorScheme.surface,
         ),
         border = BorderStroke(
-            width = if (isCurrent) 2.dp else 1.dp,
-            color = when {
-                isCurrent -> MaterialTheme.colorScheme.primary
-                hasGroup1 -> VipColors.GeminiSapphire.copy(alpha = 0.55f)
-                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-            },
+            width = if (isCurrent || isSelectedForCompare || run.isPinned) 2.dp else 1.dp,
+            color = cardBorderColor,
         ),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(
-                    if (hasGroup1) Modifier.background(brush = group1GradientBrush) else Modifier,
-                )
-                .padding(12.dp),
+                .then(if (hasGroup1) Modifier.background(brush = group1GradientBrush) else Modifier)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
@@ -309,67 +326,127 @@ internal fun ExtractArchiveRunCard(
                         text = "${TimeFormatter.formatArabicDayLabelOrMonth(run.timestampMs)} • ${TimeFormatter.formatTime12h(run.timestampMs)}",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = cardTitleColor,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
+                    if (run.isPinned) {
+                        Surface(shape = RoundedCornerShape(6.dp), color = SignalAmber.copy(alpha = 0.18f)) {
+                            Text(
+                                text = "مثبّتة",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = SignalAmber,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    if (isSelectedForCompare) {
+                        Surface(shape = RoundedCornerShape(6.dp), color = GeminiViolet.copy(alpha = 0.18f)) {
+                            Text(
+                                text = "محدّدة للمقارنة",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = GeminiViolet,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    if (quality != null && quality.isHighQuality) {
+                        Surface(shape = RoundedCornerShape(6.dp), color = SignalEmerald.copy(alpha = 0.14f)) {
+                            Text(
+                                text = "${quality.label} • ${quality.acceptancePercent}%",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = SignalEmerald,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
                     if (isFirstAfterIncrease) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = firstAfterIncreaseBadgeBg,
+                            color = VipColors.GeminiSapphire.copy(alpha = 0.16f),
                             modifier = Modifier.testTag("vip_archive_first_after_increase_${run.id}"),
                         ) {
                             Text(
                                 text = "أول فرز بعد الزيادة",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = firstAfterIncreaseBadgeFg,
+                                color = VipColors.GeminiSapphire,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
                     }
                     if (run.isAutoSnapshot) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = autoBadgeBg,
-                        ) {
+                        Surface(shape = RoundedCornerShape(6.dp), color = SignalAmber.copy(alpha = 0.16f)) {
                             Text(
                                 text = "تلقائي عند القفزة",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = autoBadgeFg,
+                                color = SignalAmber,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
                     }
                     if (isCurrent) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = currentBadgeBg,
-                        ) {
+                        Surface(shape = RoundedCornerShape(6.dp), color = SignalEmerald.copy(alpha = 0.16f)) {
                             Text(
                                 text = "معروض الآن",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = currentBadgeFg,
+                                color = SignalEmerald,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    if (run.tag.isNotBlank()) {
+                        Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                            Text(
+                                text = run.tag,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
                     }
                 }
-                IconButton(
-                    onClick = onRequestDelete,
-                    modifier = Modifier.testTag("vip_archive_delete_${run.id}"),
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Filled.DeleteOutline,
-                        contentDescription = "حذف الجولة",
-                        tint = deleteTint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
             }
             Text(
                 text = "الفريد: ${run.uniqueCount} • المقبول: ${run.acceptedCount}",
                 style = MaterialTheme.typography.labelSmall,
-                color = cardMetaColor,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (deltaSummary != null && deltaSummary.hasBaseline && (deltaSummary.addedCount > 0 || deltaSummary.removedCount > 0)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (deltaSummary.addedCount > 0) {
+                        Surface(shape = RoundedCornerShape(6.dp), color = SignalEmerald.copy(alpha = 0.14f)) {
+                            Text(
+                                text = "+${deltaSummary.addedCount} جديدة",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold),
+                                color = SignalEmerald,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    if (deltaSummary.removedCount > 0) {
+                        Surface(shape = RoundedCornerShape(6.dp), color = SignalAmber.copy(alpha = 0.14f)) {
+                            Text(
+                                text = "-${deltaSummary.removedCount} اختفت",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold),
+                                color = SignalAmber,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            if (run.note.isNotBlank()) {
+                Text(
+                    text = run.note,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                )
+            }
             if (hasGroup1) {
                 Text(
                     text = "هذه الجولة تحتوي على ${run.group1Count} رقم من المجموعة 1",
@@ -377,6 +454,46 @@ internal fun ExtractArchiveRunCard(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
                 )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onTogglePin, modifier = Modifier.testTag("vip_archive_pin_${run.id}")) {
+                    Icon(
+                        imageVector = if (run.isPinned) Icons.Filled.Star else AppIcons.Filled.StarBorder,
+                        contentDescription = if (run.isPinned) "إلغاء تثبيت الجولة" else "تثبيت الجولة",
+                        tint = if (run.isPinned) SignalAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                IconButton(onClick = onEditNoteAndTag, modifier = Modifier.testTag("vip_archive_note_${run.id}")) {
+                    Icon(
+                        imageVector = AppIcons.Filled.Flag,
+                        contentDescription = "ملاحظة ووسم الجولة",
+                        tint = if (run.note.isNotBlank() || run.tag.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                IconButton(onClick = onLongPressCompare, modifier = Modifier.testTag("vip_archive_compare_${run.id}")) {
+                    Icon(
+                        imageVector = if (isSelectedForCompare) Icons.Filled.Check else AppIcons.AutoMirrored.Filled.CompareArrows,
+                        contentDescription = "مقارنة مع جولة أخرى",
+                        tint = if (isSelectedForCompare) GeminiViolet else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                if (!run.isPinned) {
+                    IconButton(onClick = onRequestDelete, modifier = Modifier.testTag("vip_archive_delete_${run.id}")) {
+                        Icon(
+                            imageVector = AppIcons.Filled.DeleteOutline,
+                            contentDescription = "حذف الجولة",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             }
         }
     }

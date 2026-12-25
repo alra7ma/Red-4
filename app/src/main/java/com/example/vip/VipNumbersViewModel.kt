@@ -50,6 +50,8 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
     @Volatile private var activeBridgeEpoch: Long = 0L
     @Volatile private var activeExtractionSource: String = MonitorTarget.RED_URL
     @Volatile private var userStoppedManually: Boolean = false
+    @Volatile private var isPausedManually: Boolean = false
+    @Volatile private var lastCheckpointSaveMs: Long = 0L
     @Volatile private var activePageTrusted: Boolean = false
     @Volatile private var expectedHost: String? = null
 
@@ -106,6 +108,7 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
                 )
             }
             autoLoadLatestArchivedRunIfNeeded(normalizeVipSourceUrl(_uiState.value.targetUrl))
+            refreshCheckpointBanner(normalizeVipSourceUrl(_uiState.value.targetUrl))
         }
         viewModelScope.launch {
             vaultStore.entriesFlow.collect { entries ->
@@ -202,6 +205,7 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
             )
         }
         autoLoadLatestArchivedRunIfNeeded(resolvedUrl)
+        refreshCheckpointBanner(resolvedUrl)
         viewModelScope.launch { specPrefsStore.saveTargetAndMode(resolvedUrl, ExtractionMode.BATCH28_UPWARD_SCROLL) }
     }
 
@@ -303,6 +307,18 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
         val activeSource = normalizeVipSourceUrl(_uiState.value.targetUrl)
         viewModelScope.launch { archiveStore.clearAllForSource(activeSource) }
     }
+    fun togglePinRun(runId: String) { viewModelScope.launch { archiveStore.togglePinRun(runId) } }
+    fun updateRunNoteAndTag(runId: String, note: String, tag: String) {
+        viewModelScope.launch { archiveStore.updateRunNoteAndTag(runId, note, tag) }
+    }
+    private fun refreshCheckpointBanner(sourceUrl: String) {
+        viewModelScope.launch {
+            val cp = specPrefsStore.readCheckpoint(sourceUrl)
+            if (normalizeVipSourceUrl(_uiState.value.targetUrl) == normalizeVipSourceUrl(sourceUrl)) {
+                _uiState.update { it.copy(progress = it.progress.copy(hasCheckpoint = cp != null, checkpointDetectedCount = cp?.numbers?.size ?: 0)) }
+            }
+        }
+    }
 
     fun updatePageLoadPercent(percent: Int) { _uiState.update { it.copy(pageLoadPercent = percent.coerceIn(0, 100)) } }
 
@@ -364,7 +380,7 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun startBatchScrollExtraction(allowEarlyDomStart: Boolean = true, isAutoTrigger: Boolean = false) {
+    fun startBatchScrollExtraction(allowEarlyDomStart: Boolean = true, isAutoTrigger: Boolean = false, seedNumbers: List<String> = emptyList()) {
         if (!isAutoTrigger) { autoStartDelayJob?.cancel(); watchdogRetryCount = 0 }
         val wv = activeWebView ?: run {
             _uiState.update { it.copy(progress = it.progress.copy(isRunning = false, errorText = "المحرك غير جاهز بعد، أعد المحاولة بعد لحظة.")) }; return
@@ -374,34 +390,79 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update { it.copy(progress = VipExtractionProgress(isRunning = true, stagnantLimit = VipBatchScrollScript.STAGNANT_SCROLL_LIMIT, targetCount = expectedTargetCount, statusText = "بانتظار جاهزية الصفحة…")) }
             return
         }
-        pendingAutoStartAfterPageLoad = false; userStoppedManually = false
+        pendingAutoStartAfterPageLoad = false; userStoppedManually = false; isPausedManually = false
         extractionEpoch += 1L; activeBridgeEpoch = extractionEpoch
         activeExtractionSource = normalizeVipSourceUrl(_uiState.value.targetUrl)
         val targetSnapshot = expectedTargetCount
         _uiState.update {
-            it.copy(progress = VipExtractionProgress(isRunning = true, batchNumber = 1, stagnantLimit = VipBatchScrollScript.STAGNANT_SCROLL_LIMIT,
-                targetCount = targetSnapshot, statusText = if (targetSnapshot != null) "فرز نحو $targetSnapshot…" else "جاري الفرز…"))
+            it.copy(progress = VipExtractionProgress(isRunning = true, isPaused = false, batchNumber = 1, detectedCount = seedNumbers.size,
+                stagnantLimit = VipBatchScrollScript.STAGNANT_SCROLL_LIMIT, targetCount = targetSnapshot,
+                statusText = if (seedNumbers.isNotEmpty()) "استئناف من ${seedNumbers.size} رقم…" else if (targetSnapshot != null) "فرز نحو $targetSnapshot…" else "جاري الفرز…"))
         }
-        wv.post { wv.evaluateJavascript(VipBatchScrollScript.buildBatch28ScrollJs(targetSnapshot, liteMode = true, preScrollDelayMs = 0L), null) }
+        wv.post { wv.evaluateJavascript(VipBatchScrollScript.buildBatch28ScrollJs(targetSnapshot, liteMode = true, preScrollDelayMs = 0L, seedNumbers = seedNumbers), null) }
         batch2WatchdogJob?.cancel()
         batch2WatchdogJob = viewModelScope.launch {
             delay(12_000L)
             val snap = _uiState.value
-            if (snap.progress.isRunning && !snap.isAnalyzing && snap.progress.batchNumber < 2 && !userStoppedManually && watchdogRetryCount < 10) {
+            if (snap.progress.isRunning && !snap.progress.isPaused && !snap.isAnalyzing && snap.progress.batchNumber < 2 && !userStoppedManually && watchdogRetryCount < 10) {
                 watchdogRetryCount += 1; reloadAndStartExtraction(resetWatchdogRetries = false)
             }
         }
     }
 
+    fun pauseBatchScrollExtraction() {
+        val snap = _uiState.value
+        if (!snap.progress.isRunning || snap.progress.isPaused) return
+        isPausedManually = true; batch2WatchdogJob?.cancel()
+        _uiState.update { it.copy(progress = it.progress.copy(isPaused = true, statusText = "تم إيقاف الفحص مؤقتاً")) }
+        activeWebView?.post { activeWebView?.evaluateJavascript(VipBatchScrollScript.buildPauseJs(), null) }
+        captureCheckpointFromWebView(activeWebView, activeExtractionSource, snap.progress.batchNumber, snap.progress.scrollIndex, expectedTargetCount) { cp ->
+            viewModelScope.launch { specPrefsStore.saveCheckpoint(cp); refreshCheckpointBanner(cp.sourceUrl) }
+        }
+    }
+
+    fun resumeBatchScrollExtraction() {
+        if (!_uiState.value.progress.isPaused) return
+        isPausedManually = false
+        _uiState.update { it.copy(progress = it.progress.copy(isPaused = false, statusText = "جاري استكمال الفرز…")) }
+        activeWebView?.post {
+            activeWebView?.evaluateJavascript(VipBatchScrollScript.buildResumeJs()) { raw ->
+                if (raw?.trim('"') == "idle") resumeFromSavedCheckpoint()
+            }
+        }
+    }
+
+    fun resumeFromSavedCheckpoint() {
+        val source = normalizeVipSourceUrl(_uiState.value.targetUrl)
+        viewModelScope.launch {
+            val cp = specPrefsStore.readCheckpoint(source) ?: run { startBatchScrollExtraction(); return@launch }
+            expectedTargetCount = cp.targetCount ?: expectedTargetCount
+            startBatchScrollExtraction(allowEarlyDomStart = true, isAutoTrigger = false, seedNumbers = cp.numbers)
+        }
+    }
+
+    fun discardSavedCheckpoint() {
+        val source = normalizeVipSourceUrl(_uiState.value.targetUrl)
+        viewModelScope.launch {
+            specPrefsStore.clearCheckpoint(source)
+            _uiState.update { it.copy(progress = it.progress.copy(hasCheckpoint = false, checkpointDetectedCount = 0)) }
+        }
+    }
+
+    fun runExtractionDiagnostics(onResult: (VipDiagnosticReport) -> Unit) {
+        val s = _uiState.value
+        runLiveExtractionDiagnostics(appContext, activeWebView, s.pageLoadPercent, maxOf(s.pageDetectedNumbersCount, s.progress.detectedCount), expectedTargetCount, onResult)
+    }
+
     fun stopBatchScrollExtraction() {
-        autoStartDelayJob?.cancel(); batch2WatchdogJob?.cancel(); pendingAutoStartAfterPageLoad = false; userStoppedManually = true
-        _uiState.update { it.copy(progress = it.progress.copy(isRunning = false, statusText = "تم إيقاف الاستخراج")) }
+        autoStartDelayJob?.cancel(); batch2WatchdogJob?.cancel(); pendingAutoStartAfterPageLoad = false; userStoppedManually = true; isPausedManually = false
+        _uiState.update { it.copy(progress = it.progress.copy(isRunning = false, isPaused = false, statusText = "تم إيقاف الاستخراج")) }
         val wv = activeWebView ?: return
         wv.post {
             wv.evaluateJavascript(VipBatchScrollScript.buildStopJs()) { rawResult ->
                 if (rawResult?.trim('"') == "stopped_idle") {
                     _uiState.update { s ->
-                        s.copy(isAnalyzing = false, progress = s.progress.copy(isRunning = false,
+                        s.copy(isAnalyzing = false, progress = s.progress.copy(isRunning = false, isPaused = false,
                             completionNotice = s.progress.completionNotice ?: if (s.analysisResult == null) "تم إيقاف الاستخراج" else null))
                     }
                 }
@@ -451,12 +512,19 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
     inner class WebExtractorJsBridge {
         @JavascriptInterface
         fun onProgress(batch: Int, scrollIndex: Int, stagnant: Int, detectedCount: Int, paragraphCount: Int, message: String) {
-            if (!activePageTrusted || userStoppedManually || activeBridgeEpoch != extractionEpoch || normalizeVipSourceUrl(_uiState.value.targetUrl) != activeExtractionSource) return
+            if (!activePageTrusted || userStoppedManually || isPausedManually || activeBridgeEpoch != extractionEpoch || normalizeVipSourceUrl(_uiState.value.targetUrl) != activeExtractionSource) return
             if (batch >= 2) { batch2WatchdogJob?.cancel(); watchdogRetryCount = 0 }
             _uiState.update { s ->
                 s.copy(pageParagraphCount = maxOf(s.pageParagraphCount, paragraphCount), pageDetectedNumbersCount = detectedCount,
-                    progress = s.progress.copy(isRunning = true, batchNumber = batch, scrollIndex = scrollIndex, stagnantCount = stagnant,
+                    progress = s.progress.copy(isRunning = true, isPaused = false, batchNumber = batch, scrollIndex = scrollIndex, stagnantCount = stagnant,
                         stagnantLimit = VipBatchScrollScript.STAGNANT_SCROLL_LIMIT, detectedCount = detectedCount, targetCount = expectedTargetCount, statusText = message, errorText = null))
+            }
+            val nowMs = System.currentTimeMillis()
+            if (detectedCount > 0 && nowMs - lastCheckpointSaveMs >= 2_500L) {
+                lastCheckpointSaveMs = nowMs
+                captureCheckpointFromWebView(activeWebView, activeExtractionSource, batch, scrollIndex, expectedTargetCount) { cp ->
+                    viewModelScope.launch { specPrefsStore.saveCheckpoint(cp) }
+                }
             }
         }
         @JavascriptInterface
@@ -464,16 +532,18 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
             if (!activePageTrusted || activeBridgeEpoch != extractionEpoch) return
             val runSource = activeExtractionSource
             if (normalizeVipSourceUrl(_uiState.value.targetUrl) != runSource) return
-            batch2WatchdogJob?.cancel()
+            batch2WatchdogJob?.cancel(); isPausedManually = false
             val wasManualStop = userStoppedManually
-            _uiState.update { it.copy(progress = it.progress.copy(isRunning = false, detectedCount = detectedCount, statusText = reason)) }
+            _uiState.update { it.copy(progress = it.progress.copy(isRunning = false, isPaused = false, hasCheckpoint = false, checkpointDetectedCount = 0, detectedCount = detectedCount, statusText = reason)) }
+            viewModelScope.launch { specPrefsStore.clearCheckpoint(runSource) }
             runHtmlAnalysis(runSource, htmlChunks, reason, wasManualStop)
         }
         @JavascriptInterface
         fun onError(errorMessage: String) {
             if (!activePageTrusted || activeBridgeEpoch != extractionEpoch || normalizeVipSourceUrl(_uiState.value.targetUrl) != activeExtractionSource) return
-            batch2WatchdogJob?.cancel()
-            _uiState.update { it.copy(progress = it.progress.copy(isRunning = false, errorText = "تعذر السحب التلقائي: $errorMessage")) }
+            batch2WatchdogJob?.cancel(); isPausedManually = false
+            _uiState.update { it.copy(progress = it.progress.copy(isRunning = false, isPaused = false, errorText = "تعذر السحب التلقائي: $errorMessage")) }
+            refreshCheckpointBanner(activeExtractionSource)
         }
     }
 }

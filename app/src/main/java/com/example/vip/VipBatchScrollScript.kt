@@ -45,15 +45,19 @@ object VipBatchScrollScript {
         targetCount: Long? = null,
         liteMode: Boolean = false,
         preScrollDelayMs: Long = PRE_SCROLL_DELAY_MS,
+        seedNumbers: List<String> = emptyList(),
     ): String {
         val normalizedTarget = targetCount?.takeIf { it > 0L } ?: 0L
         val normalizedPreDelay = preScrollDelayMs.coerceAtLeast(0L)
         val liteFlag = if (liteMode) "true" else "false"
+        val cleanSeed = seedNumbers.filter { it.length == 11 && it.startsWith("010") }.distinct()
+        val seedJson = if (cleanSeed.isEmpty()) "[]" else cleanSeed.joinToString(prefix = "[\"", separator = "\",\"", postfix = "\"]")
         return """
         (function() {
             if (window.__vipBatchRunning) return;
             window.__vipBatchRunning = true;
             window.__vipStopRequested = false;
+            window.__vipPaused = false;
             window.__vipTargetCount = $normalizedTarget;
             var preScrollDelayMs = $normalizedPreDelay;
             var isLiteMode = $liteFlag;
@@ -64,6 +68,14 @@ object VipBatchScrollScript {
             var bridge = window.VipExtractorBridge;
             var collectedChunks = new Map();
             var uniqueNumbers = new Set();
+            var seedList = $seedJson;
+            for (var si = 0; si < seedList.length; si++) {
+                var sn = seedList[si];
+                if (!uniqueNumbers.has(sn)) {
+                    uniqueNumbers.add(sn);
+                    collectedChunks.set(sn, '<p>' + sn + '</p>');
+                }
+            }
             var stagnantLimit = $STAGNANT_SCROLL_LIMIT;
             var batchSize = $BATCH_SIZE;
             var stagnant = 0;
@@ -713,6 +725,11 @@ object VipBatchScrollScript {
                 var lastGainSeenAt = 0;
 
                 while (!window.__vipStopRequested && !hasReachedTarget()) {
+                    if (window.__vipPaused) {
+                        await sleepOrWake(250);
+                        deadline += 250;
+                        continue;
+                    }
                     var remaining = deadline - Date.now();
                     if (remaining <= 0) break;
                     await sleepOrWake(Math.min(pollStepMs, remaining));
@@ -770,6 +787,10 @@ object VipBatchScrollScript {
                 }
                 window.__vipSetTargetCount = null;
                 window.__vipForceStopNow = null;
+                window.__vipPauseNow = null;
+                window.__vipResumeNow = null;
+                window.__vipGetCollectedNumbers = null;
+                window.__vipPaused = false;
                 window.__vipBatchRunning = false;
                 if (typeof window.__vipUnhookNetwork === 'function') {
                     window.__vipUnhookNetwork();
@@ -812,8 +833,20 @@ object VipBatchScrollScript {
 
             window.__vipForceStopNow = function() {
                 window.__vipStopRequested = true;
+                window.__vipPaused = false;
                 wakeWaiter();
                 finishOnce(buildSuccessOrStopReason(true));
+            };
+            window.__vipPauseNow = function() {
+                window.__vipPaused = true;
+                wakeWaiter();
+            };
+            window.__vipResumeNow = function() {
+                window.__vipPaused = false;
+                wakeWaiter();
+            };
+            window.__vipGetCollectedNumbers = function() {
+                try { return JSON.stringify(Array.from(uniqueNumbers)); } catch (e) { return '[]'; }
             };
 
             function hasTargetGoal() {
@@ -856,11 +889,16 @@ object VipBatchScrollScript {
                     reportProgress(batch);
 
                     while (!window.__vipStopRequested && !hasReachedTarget() && (hasTargetGoal() || stagnant < stagnantLimit)) {
+                        if (window.__vipPaused) {
+                            await sleepOrWake(250);
+                            continue;
+                        }
                         scrollCount++;
                         var before = uniqueNumbers.size;
                         var scrollInfo = await __scrollOverNumbersUpward();
                         await waitBatchSettle(before, scrollInfo);
                         if (window.__vipStopRequested) break;
+                        if (window.__vipPaused) continue;
                         collectParagraphs(false);
 
                         if (hasReachedTarget()) {
@@ -914,6 +952,7 @@ object VipBatchScrollScript {
     fun buildStopJs(): String = """
         (function() {
             window.__vipStopRequested = true;
+            window.__vipPaused = false;
             var res = "stopped_idle";
             if (typeof window.__vipForceStopNow === 'function') {
                 window.__vipForceStopNow();
@@ -923,6 +962,37 @@ object VipBatchScrollScript {
                 window.__vipUnhookNetwork();
             }
             return res;
+        })();
+    """.trimIndent()
+
+    fun buildPauseJs(): String = """
+        (function() {
+            window.__vipPaused = true;
+            if (typeof window.__vipPauseNow === 'function') {
+                window.__vipPauseNow();
+                return "paused";
+            }
+            return "idle";
+        })();
+    """.trimIndent()
+
+    fun buildResumeJs(): String = """
+        (function() {
+            window.__vipPaused = false;
+            if (typeof window.__vipResumeNow === 'function') {
+                window.__vipResumeNow();
+                return "resumed";
+            }
+            return "idle";
+        })();
+    """.trimIndent()
+
+    fun buildGetCollectedNumbersJs(): String = """
+        (function() {
+            if (typeof window.__vipGetCollectedNumbers === 'function') {
+                return window.__vipGetCollectedNumbers();
+            }
+            return '[]';
         })();
     """.trimIndent()
 }

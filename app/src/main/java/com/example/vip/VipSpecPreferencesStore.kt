@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.MonitorTarget
 import kotlinx.coroutines.flow.first
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Context.specPreferencesDataStore: DataStore<Preferences> by
     preferencesDataStore(name = "spec_preferences")
@@ -61,5 +63,45 @@ class VipSpecPreferencesStore(private val context: Context) {
             prefs[Keys.EXTRACTION_MODE] = specPrefs.extractionMode.name
             prefs[Keys.LITE_EXTRACTION_MODE] = true
         }
+    }
+
+    private fun checkpointKeyFor(sourceUrl: String) =
+        stringPreferencesKey("extract_checkpoint_${normalizeVipSourceUrl(sourceUrl).hashCode()}")
+
+    suspend fun saveCheckpoint(checkpoint: VipExtractionCheckpoint) {
+        val nums = JSONArray().apply { checkpoint.numbers.forEach { put(it) } }
+        val json = JSONObject()
+            .put("sourceUrl", checkpoint.sourceUrl)
+            .put("numbers", nums)
+            .put("batchNumber", checkpoint.batchNumber)
+            .put("scrollIndex", checkpoint.scrollIndex)
+            .put("targetCount", checkpoint.targetCount ?: 0L)
+            .put("savedAtMs", checkpoint.savedAtMs)
+            .toString()
+        dataStore.edit { prefs -> prefs[checkpointKeyFor(checkpoint.sourceUrl)] = json }
+    }
+
+    suspend fun readCheckpoint(sourceUrl: String): VipExtractionCheckpoint? {
+        val raw = dataStore.data.first()[checkpointKeyFor(sourceUrl)] ?: return null
+        return runCatching {
+            val obj = JSONObject(raw)
+            val arr = obj.optJSONArray("numbers") ?: JSONArray()
+            val list = List(arr.length()) { idx -> arr.optString(idx) }
+                .filter { it.length == 11 && it.startsWith("010") }
+            if (list.isEmpty()) return null
+            val target = obj.optLong("targetCount", 0L).takeIf { it > 0L }
+            VipExtractionCheckpoint(
+                sourceUrl = obj.optString("sourceUrl", sourceUrl),
+                numbers = list,
+                batchNumber = obj.optInt("batchNumber", 1),
+                scrollIndex = obj.optInt("scrollIndex", 0),
+                targetCount = target,
+                savedAtMs = obj.optLong("savedAtMs", 0L),
+            )
+        }.getOrNull()
+    }
+
+    suspend fun clearCheckpoint(sourceUrl: String) {
+        dataStore.edit { prefs -> prefs.remove(checkpointKeyFor(sourceUrl)) }
     }
 }
