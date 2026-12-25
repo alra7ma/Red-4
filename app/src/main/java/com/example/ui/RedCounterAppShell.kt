@@ -114,7 +114,11 @@ fun RedCounterMonitorRoot(
             incomingVip?.let { req ->
                 val targetKey = if (req.url == MonitorTarget.FLEX_URL) MonitorTarget.KEY_FLEX else MonitorTarget.KEY_RED
                 if (state.prefs.activeCounterKey != targetKey) viewModel.selectCounter(targetKey)
-                vipTabLaunch = req
+                vipTabLaunch = if (req.autoStartOnOpen && !state.prefs.autoVipSnapshotOnDropEnabled) {
+                    req.copy(autoStartOnOpen = false)
+                } else {
+                    req
+                }
                 if (currentTab != AppTab.VIP) tabBeforeVip = currentTab
                 currentTab = AppTab.VIP
                 onClearPendingVipLaunch()

@@ -173,6 +173,34 @@ fun VaultTabScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (vaultEntries.isNotEmpty()) {
+                item(key = "vault_clear_all_button") {
+                    OutlinedButton(
+                        onClick = { showConfirmClearAll = true },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("vault_clear_all_btn"),
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Filled.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "حذف كل الأرقام من الخزنة",
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+
             item(key = "vault_header_card") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -231,56 +259,28 @@ fun VaultTabScreen(
                 }
             }
 
-            if (vaultEntries.isNotEmpty()) {
-                if (hasLivePool) {
-                    item(key = "vault_availability_filter") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            VaultAvailabilityFilter.entries.forEach { filter ->
-                                FilterChip(
-                                    selected = availabilityFilter == filter,
-                                    onClick = { availabilityFilter = filter },
-                                    label = {
-                                        Text(
-                                            text = filter.label,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("vault_filter_${filter.name}"),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                item(key = "vault_clear_all_button") {
-                    OutlinedButton(
-                        onClick = { showConfirmClearAll = true },
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error,
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("vault_clear_all_btn"),
+            if (vaultEntries.isNotEmpty() && hasLivePool) {
+                item(key = "vault_availability_filter") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(
-                            imageVector = AppIcons.Filled.DeleteOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "حذف كل الأرقام من الخزنة",
-                            fontWeight = FontWeight.Bold,
-                        )
+                        VaultAvailabilityFilter.entries.forEach { filter ->
+                            FilterChip(
+                                selected = availabilityFilter == filter,
+                                onClick = { availabilityFilter = filter },
+                                label = {
+                                    Text(
+                                        text = filter.label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("vault_filter_${filter.name}"),
+                            )
+                        }
                     }
                 }
             }

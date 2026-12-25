@@ -75,6 +75,7 @@ internal fun AppShellTabContent(
             onDeleteErrorSnapshots = viewModel::deleteErrorSnapshots,
             onDeleteSmallIncreases = viewModel::deleteSmallIncreases,
             onDeleteAllCleanupSnapshots = viewModel::deleteAllCleanupSnapshots,
+            onDeleteSnapshot = viewModel::deleteSnapshot,
             onSelectInterval = { counterKey, seconds ->
                 val existingCfg = state.counters.firstOrNull { it.key == counterKey }?.config ?: CounterConfig()
                 viewModel.updateCounterConfig(

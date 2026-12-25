@@ -243,6 +243,7 @@ class NotificationHelper(private val context: Context) {
         vibrationEnabled: Boolean,
         alertToneUriString: String,
         isTest: Boolean = false,
+        autoStartVip: Boolean = false,
     ) {
         // Always emit alert sound on the ALARM stream (even under Silent / Vibrate / DND),
         // and directly drive alarm-usage vibration when enabled in Settings.
@@ -254,10 +255,12 @@ class NotificationHelper(private val context: Context) {
         )
 
         val resolvedPreset = resolveVipPreset(counterKey)
+        val shouldAutoStartVip = !isTest && autoStartVip
         if (!isTest) {
             wakeScreenAndLaunchVipOverLockScreen(
                 resolvedPreset = resolvedPreset,
                 newCount = newCount,
+                autoStartVip = shouldAutoStartVip,
             )
         }
 
@@ -273,6 +276,7 @@ class NotificationHelper(private val context: Context) {
             resolvedPreset = resolvedPreset,
             newCount = newCount,
             wakeOverLockScreen = !isTest,
+            autoStartVip = shouldAutoStartVip,
         )
 
         val channelId = ensureAlarmAlertChannel(vibrationEnabled)
@@ -300,7 +304,11 @@ class NotificationHelper(private val context: Context) {
             .setColor(0xFFFFA000.toInt())
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
-            .addAction(0, "⚡ فرز المميز", contentIntent)
+            .addAction(
+                0,
+                if (shouldAutoStartVip) "⚡ فرز المميز" else "عرض الأرقام المميزة",
+                contentIntent,
+            )
 
         if (!isTest) {
             val fullScreenIntent = buildVipOrDashboardPendingIntent(
@@ -308,6 +316,7 @@ class NotificationHelper(private val context: Context) {
                 resolvedPreset = resolvedPreset,
                 newCount = newCount,
                 wakeOverLockScreen = true,
+                autoStartVip = shouldAutoStartVip,
             )
             builder.setFullScreenIntent(fullScreenIntent, true)
         }
@@ -325,6 +334,7 @@ class NotificationHelper(private val context: Context) {
     private fun wakeScreenAndLaunchVipOverLockScreen(
         resolvedPreset: MonitorPreset,
         newCount: Long,
+        autoStartVip: Boolean,
     ) {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
@@ -350,6 +360,7 @@ class NotificationHelper(private val context: Context) {
                     resolvedPreset = resolvedPreset,
                     newCount = newCount,
                     wakeOverLockScreen = true,
+                    autoStartVip = autoStartVip,
                 )
                 context.startActivity(launchIntent)
             }
@@ -365,13 +376,14 @@ class NotificationHelper(private val context: Context) {
         resolvedPreset: MonitorPreset,
         newCount: Long,
         wakeOverLockScreen: Boolean = false,
+        autoStartVip: Boolean = false,
     ): Intent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or
             Intent.FLAG_ACTIVITY_SINGLE_TOP or
             Intent.FLAG_ACTIVITY_CLEAR_TOP
         attachInternalToken()
         putExtra(MainActivity.EXTRA_OPEN_VIP_PRESET, resolvedPreset.name)
-        putExtra(MainActivity.EXTRA_AUTO_START_VIP, true)
+        putExtra(MainActivity.EXTRA_AUTO_START_VIP, autoStartVip)
         putExtra(MainActivity.EXTRA_VIP_TARGET_COUNT, newCount)
         if (wakeOverLockScreen) {
             putExtra(MainActivity.EXTRA_WAKE_OVER_LOCK_SCREEN, true)
@@ -383,6 +395,7 @@ class NotificationHelper(private val context: Context) {
         resolvedPreset: MonitorPreset,
         newCount: Long,
         wakeOverLockScreen: Boolean = false,
+        autoStartVip: Boolean = false,
     ): PendingIntent = PendingIntent.getActivity(
         context,
         requestCode,
@@ -390,6 +403,7 @@ class NotificationHelper(private val context: Context) {
             resolvedPreset = resolvedPreset,
             newCount = newCount,
             wakeOverLockScreen = wakeOverLockScreen,
+            autoStartVip = autoStartVip,
         ),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )

@@ -19,7 +19,9 @@ internal fun DrawScope.drawChartGridAndSpines(
     tickLayouts: List<Pair<Long, TextLayoutResult>>,
     xTickFractions: List<Float>,
     midnightTimestamps: List<Long>,
-    showDayDividers: Boolean,
+    weekBoundaryTimestamps: List<Long>,
+    peakIntervals: List<Pair<Long, Long>>,
+    dividerMode: ChartDividerMode,
     showMinorGrid: Boolean,
     visStartMs: Long,
     visSpanMs: Long,
@@ -35,6 +37,24 @@ internal fun DrawScope.drawChartGridAndSpines(
     midnightColor: Color,
     yForValue: (Double) -> Float,
 ) {
+    if (visSpanMs > 0L && peakIntervals.isNotEmpty()) {
+        val peakFillColor = SignalAmber.copy(alpha = if (isDarkSurface) 0.11f else 0.085f)
+        val spanF = visSpanMs.toFloat()
+        peakIntervals.forEach { (bandStartMs, bandEndMs) ->
+            val fStart = ((bandStartMs - visStartMs).toFloat() / spanF).coerceIn(0f, 1f)
+            val fEnd = ((bandEndMs - visStartMs).toFloat() / spanF).coerceIn(0f, 1f)
+            if (fEnd > fStart) {
+                val xStart = leftPad + fStart * usableW
+                val w = (fEnd - fStart) * usableW
+                drawRect(
+                    color = peakFillColor,
+                    topLeft = Offset(xStart, topPad),
+                    size = Size(w, usableH),
+                )
+            }
+        }
+    }
+
     tickLayouts.forEachIndexed { idx, (tick, layout) ->
         val y = yForValue(tick.toDouble())
         val lineColor = yAxisHorizontalLineColor(idx, isDarkSurface)
@@ -87,19 +107,40 @@ internal fun DrawScope.drawChartGridAndSpines(
         )
     }
 
-    if (showDayDividers && visSpanMs > 0L && midnightTimestamps.size <= 120) {
-        val midnightStrokePx = 1.5.dp.toPx()
-        midnightTimestamps.forEach { midnightMs ->
-            val frac = (midnightMs - visStartMs).toFloat() / visSpanMs.toFloat()
-            if (frac in 0f..1f) {
-                val mx = leftPad + frac * usableW
-                drawLine(
-                    color = midnightColor,
-                    start = Offset(mx, topPad),
-                    end = Offset(mx, topPad + usableH),
-                    strokeWidth = midnightStrokePx,
-                )
+    if (visSpanMs > 0L) {
+        when (dividerMode) {
+            ChartDividerMode.DAYS -> if (midnightTimestamps.size <= 120) {
+                val strokePx = 1.5.dp.toPx()
+                midnightTimestamps.forEach { midnightMs ->
+                    val frac = (midnightMs - visStartMs).toFloat() / visSpanMs.toFloat()
+                    if (frac in 0f..1f) {
+                        val mx = leftPad + frac * usableW
+                        drawLine(
+                            color = midnightColor,
+                            start = Offset(mx, topPad),
+                            end = Offset(mx, topPad + usableH),
+                            strokeWidth = strokePx,
+                        )
+                    }
+                }
             }
+            ChartDividerMode.WEEKS -> if (weekBoundaryTimestamps.size <= 120) {
+                val strokePx = 2.0.dp.toPx()
+                val weekColor = GeminiSapphire.copy(alpha = 0.88f)
+                weekBoundaryTimestamps.forEach { boundaryMs ->
+                    val frac = (boundaryMs - visStartMs).toFloat() / visSpanMs.toFloat()
+                    if (frac in 0f..1f) {
+                        val wx = leftPad + frac * usableW
+                        drawLine(
+                            color = weekColor,
+                            start = Offset(wx, topPad),
+                            end = Offset(wx, topPad + usableH),
+                            strokeWidth = strokePx,
+                        )
+                    }
+                }
+            }
+            ChartDividerMode.OFF -> Unit
         }
     }
 

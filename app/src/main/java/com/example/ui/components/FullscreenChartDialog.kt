@@ -43,13 +43,15 @@ internal data class FullscreenChartState(
     val bounds: ChartAxisBounds,
     val plotStyle: ChartPlotStyle,
     val hideDots: Boolean,
-    val showDayDividers: Boolean = true,
+    val dividerMode: ChartDividerMode = ChartDividerMode.DAYS,
+    val surgeHours: BooleanArray = BooleanArray(0),
     val accentColor: Color,
     val minAlertDelta: Long,
     val selectedIndex: Int?,
     val viewport: ChartZoomViewport,
     val onSelectIndex: (Int?) -> Unit,
     val onViewportChange: (ChartZoomViewport) -> Unit,
+    val onDeleteSnapshot: ((snapshotId: Long) -> Unit)? = null,
     val onDismiss: () -> Unit,
 )
 
@@ -75,13 +77,15 @@ internal fun FullscreenTelemetryChartDialog(
     bounds: ChartAxisBounds,
     plotStyle: ChartPlotStyle,
     hideDots: Boolean,
-    showDayDividers: Boolean = true,
+    dividerMode: ChartDividerMode = ChartDividerMode.DAYS,
+    surgeHours: BooleanArray = BooleanArray(0),
     accentColor: Color,
     minAlertDelta: Long,
     selectedIndex: Int?,
     viewport: ChartZoomViewport,
     onSelectIndex: (Int?) -> Unit,
     onViewportChange: (ChartZoomViewport) -> Unit,
+    onDeleteSnapshot: ((snapshotId: Long) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -118,13 +122,15 @@ internal fun FullscreenTelemetryChartDialog(
         bounds = bounds,
         plotStyle = plotStyle,
         hideDots = hideDots,
-        showDayDividers = showDayDividers,
+        dividerMode = dividerMode,
+        surgeHours = surgeHours,
         accentColor = accentColor,
         minAlertDelta = minAlertDelta,
         selectedIndex = selectedIndex,
         viewport = viewport,
         onSelectIndex = onSelectIndex,
         onViewportChange = onViewportChange,
+        onDeleteSnapshot = onDeleteSnapshot,
         onDismiss = onDismiss,
     )
 
@@ -181,31 +187,45 @@ private fun FullscreenTelemetryChartSurface(state: FullscreenChartState) {
             .testTag("telemetry_chart_fullscreen_dialog"),
         color = MaterialTheme.colorScheme.surface,
     ) {
-        Box(
+        androidx.compose.foundation.layout.Column(
             modifier = Modifier
                 .fillMaxSize()
                 .displayCutoutPadding()
                 .padding(horizontal = 8.dp, vertical = 6.dp),
         ) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                PrecisionTelemetryCanvas(
-                    points = state.points,
-                    bounds = state.bounds,
-                    plotStyle = state.plotStyle,
-                    hideDots = state.hideDots,
-                    showDayDividers = state.showDayDividers,
+            val selectedPoint = state.selectedIndex?.takeIf { it in state.points.indices }?.let { state.points[it] }
+            if (selectedPoint != null) {
+                ChartSelectedPointBar(
+                    point = selectedPoint,
                     accentColor = state.accentColor,
                     minAlertDelta = state.minAlertDelta,
-                    selectedIndex = state.selectedIndex,
-                    viewport = state.viewport,
-                    canvasHeight = null,
-                    xTickCount = FULLSCREEN_X_AXIS_COLUMNS,
-                    showMinorGrid = false,
-                    canvasTestTag = "telemetry_fullscreen_precision_canvas",
-                    modifier = Modifier.fillMaxSize(),
-                    onSelectIndex = state.onSelectIndex,
-                    onViewportChange = state.onViewportChange,
+                    onDeleteSnapshot = state.onDeleteSnapshot,
+                    onClearSelection = { state.onSelectIndex(null) },
+                    modifier = Modifier.padding(bottom = 4.dp),
                 )
+            }
+            Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    PrecisionTelemetryCanvas(
+                        points = state.points,
+                        bounds = state.bounds,
+                        plotStyle = state.plotStyle,
+                        hideDots = state.hideDots,
+                        dividerMode = state.dividerMode,
+                        surgeHours = state.surgeHours,
+                        accentColor = state.accentColor,
+                        minAlertDelta = state.minAlertDelta,
+                        selectedIndex = state.selectedIndex,
+                        viewport = state.viewport,
+                        canvasHeight = null,
+                        xTickCount = FULLSCREEN_X_AXIS_COLUMNS,
+                        showMinorGrid = false,
+                        canvasTestTag = "telemetry_fullscreen_precision_canvas",
+                        modifier = Modifier.fillMaxSize(),
+                        onSelectIndex = state.onSelectIndex,
+                        onViewportChange = state.onViewportChange,
+                    )
+                }
             }
         }
     }

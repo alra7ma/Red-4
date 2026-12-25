@@ -59,8 +59,10 @@ fun TelemetrySparklineCard(
     onUpdateCustomFilter: ((CustomChartFilter) -> Unit)? = null,
     hideDots: Boolean? = null,
     onToggleHideDots: ((Boolean) -> Unit)? = null,
-    showDayDividers: Boolean? = null,
-    onToggleShowDayDividers: ((Boolean) -> Unit)? = null,
+    dividerMode: ChartDividerMode? = null,
+    onChangeDividerMode: ((ChartDividerMode) -> Unit)? = null,
+    peakSurgeHours: BooleanArray = BooleanArray(0),
+    onDeleteSnapshot: ((snapshotId: Long) -> Unit)? = null,
     excludedSurgeTimestampsMs: Set<Long> = emptySet(),
     bottomContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -71,8 +73,8 @@ fun TelemetrySparklineCard(
     val activeCustomFilter = (customFilter ?: internalCustomFilter).clamped()
     var internalHideDots by remember { mutableStateOf(true) }
     val activeHideDots = hideDots ?: internalHideDots
-    var internalShowDayDividers by remember { mutableStateOf(true) }
-    val activeShowDayDividers = showDayDividers ?: internalShowDayDividers
+    var internalDividerMode by remember { mutableStateOf(ChartDividerMode.DAYS) }
+    val activeDividerMode = dividerMode ?: internalDividerMode
     var showCustomFilterDialog by remember { mutableStateOf(false) }
 
     var selectedIndex by remember { mutableStateOf<Int?>(null) }
@@ -135,6 +137,9 @@ fun TelemetrySparklineCard(
     }
 
     val safeSelectedIndex = selectedIndex?.takeIf { it in chartPoints.indices }
+    val fullSpanMs = if (chartPoints.size >= 2) (chartPoints.last().timestampMs - chartPoints.first().timestampMs).coerceAtLeast(0L) else 0L
+    val currentVisSpanMs = (fullSpanMs * zoomViewport.visibleSpanFraction).toLong().coerceAtLeast(0L)
+    val effectiveDividerMode = activeDividerMode.effectiveFor(currentVisSpanMs)
 
     Card(
         modifier = modifier
@@ -282,21 +287,15 @@ fun TelemetrySparklineCard(
                                 .testTag("chart_toggle_hide_dots"),
                         )
                         CenteredChartChip(
-                            selected = activeShowDayDividers,
+                            selected = effectiveDividerMode != ChartDividerMode.OFF,
                             onClick = {
-                                val next = !activeShowDayDividers
-                                if (onToggleShowDayDividers != null) {
-                                    onToggleShowDayDividers(next)
-                                } else {
-                                    internalShowDayDividers = next
-                                }
+                                val next = activeDividerMode.next(currentVisSpanMs)
+                                if (onChangeDividerMode != null) onChangeDividerMode(next) else internalDividerMode = next
                             },
-                            label = stringResource(R.string.chart_day_dividers),
-                            selectedContainerColor = dayDividerContainerColor,
-                            selectedContentColor = dayDividerContentColor,
-                            modifier = Modifier
-                                .weight(if (isCustomActive) 0.82f else 1.12f)
-                                .testTag("chart_toggle_day_dividers"),
+                            label = stringResource(if (effectiveDividerMode == ChartDividerMode.WEEKS) R.string.chart_week_dividers else R.string.chart_day_dividers),
+                            selectedContainerColor = if (effectiveDividerMode == ChartDividerMode.WEEKS) GeminiSapphire.copy(alpha = if (isDarkSurface) 0.24f else 0.16f) else dayDividerContainerColor,
+                            selectedContentColor = if (effectiveDividerMode == ChartDividerMode.WEEKS) GeminiSapphire else dayDividerContentColor,
+                            modifier = Modifier.weight(if (isCustomActive) 0.82f else 1.12f).testTag("chart_toggle_day_dividers"),
                         )
                     }
                 }
@@ -391,61 +390,53 @@ fun TelemetrySparklineCard(
 
                 if (isChartExpanded) {
                     FullscreenTelemetryChartDialog(
-                        points = chartPoints,
-                        bounds = fullscreenBounds,
-                        plotStyle = ChartPlotStyle.LINEAR,
-                        hideDots = activeHideDots,
-                        showDayDividers = activeShowDayDividers,
-                        accentColor = accentColor,
-                        minAlertDelta = minAlertDelta,
-                        selectedIndex = safeSelectedIndex,
-                        viewport = zoomViewport,
-                        onSelectIndex = { selectedIndex = it },
-                        onViewportChange = { zoomViewport = it },
+                        points = chartPoints, bounds = fullscreenBounds, plotStyle = ChartPlotStyle.LINEAR,
+                        hideDots = activeHideDots, dividerMode = effectiveDividerMode, surgeHours = peakSurgeHours,
+                        accentColor = accentColor, minAlertDelta = minAlertDelta, selectedIndex = safeSelectedIndex,
+                        viewport = zoomViewport, onSelectIndex = { selectedIndex = it },
+                        onViewportChange = { zoomViewport = it }, onDeleteSnapshot = onDeleteSnapshot,
                         onDismiss = { isChartExpanded = false },
                     )
                 }
 
                 val visSpanMs = (timeSpanMs * zoomViewport.visibleSpanFraction).toLong().coerceAtLeast(0L)
-                val adaptiveXTickCount = remember(visSpanMs) {
-                    computeAdaptiveXAxisColumnCount(visSpanMs)
-                }
+                val adaptiveXTickCount = remember(visSpanMs) { computeAdaptiveXAxisColumnCount(visSpanMs) }
 
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     PrecisionTelemetryCanvas(
-                        points = chartPoints,
-                        bounds = bounds,
-                        plotStyle = ChartPlotStyle.LINEAR,
-                        hideDots = activeHideDots,
-                        showDayDividers = activeShowDayDividers,
-                        accentColor = accentColor,
-                        minAlertDelta = minAlertDelta,
-                        selectedIndex = safeSelectedIndex,
-                        viewport = zoomViewport,
-                        canvasHeight = animatedCanvasHeight,
-                        xTickCount = adaptiveXTickCount,
+                        points = chartPoints, bounds = bounds, plotStyle = ChartPlotStyle.LINEAR,
+                        hideDots = activeHideDots, dividerMode = effectiveDividerMode, surgeHours = peakSurgeHours,
+                        accentColor = accentColor, minAlertDelta = minAlertDelta, selectedIndex = safeSelectedIndex,
+                        viewport = zoomViewport, canvasHeight = animatedCanvasHeight, xTickCount = adaptiveXTickCount,
                         modifier = Modifier.padding(horizontal = 2.dp),
-                        onSelectIndex = { selectedIndex = it },
-                        onViewportChange = { zoomViewport = it },
+                        onSelectIndex = { selectedIndex = it }, onViewportChange = { zoomViewport = it },
+                    )
+                }
+
+                if (safeSelectedIndex != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ChartSelectedPointBar(
+                        point = chartPoints[safeSelectedIndex], accentColor = accentColor,
+                        minAlertDelta = minAlertDelta, onDeleteSnapshot = onDeleteSnapshot,
+                        onClearSelection = { selectedIndex = null },
+                        modifier = Modifier.padding(horizontal = 10.dp),
                     )
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     LegendDot(color = SignalEmerald, label = "زيادة")
                     LegendDot(color = SignalAmber, label = "تناقص")
-                    LegendDot(
-                        color = accentColor,
-                        label = stringResource(R.string.chart_sudden_increase),
-                    )
+                    LegendDot(color = accentColor, label = stringResource(R.string.chart_sudden_increase))
                     LegendDot(color = GeminiSapphire, label = "ثابت")
+                    if (peakSurgeHours.any { it }) {
+                        PeakLegendSwatch(color = SignalAmber, label = stringResource(R.string.chart_peak_hours))
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))

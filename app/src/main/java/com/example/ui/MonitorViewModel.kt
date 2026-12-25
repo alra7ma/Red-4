@@ -190,15 +190,10 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
             val lastCheck = prefs.lastCheckTimestampMs
             if (lastCheck != null && System.currentTimeMillis() - lastCheck < 5_000L) return@launch
 
-            if (runtime.isServiceRunning) {
-                RedMonitorService.triggerImmediateCheck(
-                    context = app,
-                    showPersistentNotification = prefs.showPersistentNotification,
-                    counterKey = prefs.activeCounterKey,
-                )
-            } else {
-                repository.performCounterCheck(forceSingleActiveOnly = true)
-            }
+            repository.performCounterCheck(
+                forceSingleActiveOnly = true,
+                isAppOpenProbe = true,
+            )
         }
     }
 

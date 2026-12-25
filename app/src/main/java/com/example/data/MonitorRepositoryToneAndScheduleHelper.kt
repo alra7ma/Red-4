@@ -184,6 +184,7 @@ internal suspend fun dispatchAlertForCounterIfNeeded(
         newCount = newCount,
         vibrationEnabled = prefs.vibrationEnabled,
         alertToneUriString = effectiveToneUri,
+        autoStartVip = prefs.autoVipSnapshotOnDropEnabled,
     )
     settingsStore.recordLastAlertTimestampMs(target.key, timestampMs)
 }

@@ -81,6 +81,7 @@ internal data class ChartPoint(
     val direction: ChangeDirection,
     val isLiveTail: Boolean = false,
     val isPostZero: Boolean = false,
+    val snapshotId: Long? = null,
 )
 
 fun computeTelemetryChartPointsCount(
@@ -154,6 +155,7 @@ internal fun buildTelemetryChartPoints(
             delta = it.delta,
             direction = it.direction,
             isPostZero = it.timestampMs in excludedSurgeTimestampsMs,
+            snapshotId = it.id.takeIf { id -> id > 0L && !it.isZeroBaselineAnchor() },
         )
     }
     val baseLast = base.lastOrNull()

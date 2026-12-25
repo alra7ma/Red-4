@@ -24,6 +24,7 @@ import com.example.model.ChangeDirection
 import com.example.model.CounterAccentPalette
 import com.example.model.MonitorTarget
 import com.example.ui.MonitorUiState
+import com.example.ui.components.ChartDividerMode
 import com.example.ui.components.ChartTimeWindow
 import com.example.ui.components.CustomChartFilter
 import com.example.ui.components.CustomChartFilterUnit
@@ -67,6 +68,7 @@ fun DashboardScreen(
     onDeleteErrorSnapshots: (counterKey: String, label: String) -> Unit,
     onDeleteSmallIncreases: (counterKey: String, label: String) -> Unit,
     onDeleteAllCleanupSnapshots: ((counterKey: String, label: String) -> Unit)? = null,
+    onDeleteSnapshot: ((snapshotId: Long) -> Unit)? = null,
     onSelectInterval: ((counterKey: String, intervalSeconds: Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -122,7 +124,10 @@ fun DashboardScreen(
         CustomChartFilter(unit = unit, value = customFilterValue).clamped()
     }
     var hideChartDots by rememberSaveable { mutableStateOf(true) }
-    var showChartDayDividers by rememberSaveable { mutableStateOf(true) }
+    var chartDividerModeName by rememberSaveable { mutableStateOf(ChartDividerMode.DAYS.name) }
+    val chartDividerMode = remember(chartDividerModeName) {
+        runCatching { ChartDividerMode.valueOf(chartDividerModeName) }.getOrDefault(ChartDividerMode.DAYS)
+    }
 
     val excludedSurgeTimestampsMs = remember(state.history) {
         MonitorChainAnalytics.findPostZeroReadingTimestamps(state.history)
@@ -141,6 +146,9 @@ fun DashboardScreen(
                         snap.direction == ChangeDirection.INCREASED &&
                         snap.timestampMs == state.firstValidTimestampMs)
             }
+    }
+    val peakSurgeHours = remember(activeHeatmapSnapshots) {
+        com.example.util.RedAutoMonitorScheduler.summarizeSurges(activeHeatmapSnapshots).surgeHours
     }
     val isRedAutoSmart = prefs.activeCounterKey == MonitorTarget.KEY_RED &&
         activeProfile?.config?.autoSmartMonitoringEnabled == true
@@ -197,7 +205,7 @@ fun DashboardScreen(
         }
     }
     val onToggleHideChartDots = remember { { hide: Boolean -> hideChartDots = hide } }
-    val onToggleShowDayDividers = remember { { show: Boolean -> showChartDayDividers = show } }
+    val onChangeDividerMode = remember { { mode: ChartDividerMode -> chartDividerModeName = mode.name } }
     val needsUnifiedPermissions = !isIgnoringBatteryOptimizations ||
         isBackgroundRestricted ||
         !isBackgroundDataUnrestricted ||
@@ -300,8 +308,10 @@ fun DashboardScreen(
                 onUpdateCustomFilter = onUpdateCustomChartFilter,
                 hideDots = hideChartDots,
                 onToggleHideDots = onToggleHideChartDots,
-                showDayDividers = showChartDayDividers,
-                onToggleShowDayDividers = onToggleShowDayDividers,
+                dividerMode = chartDividerMode,
+                onChangeDividerMode = onChangeDividerMode,
+                peakSurgeHours = peakSurgeHours,
+                onDeleteSnapshot = onDeleteSnapshot,
                 excludedSurgeTimestampsMs = excludedSurgeTimestampsMs,
                 bottomContent = {
                     SnapshotCleanupButtonsRow(

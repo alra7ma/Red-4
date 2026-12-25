@@ -26,9 +26,24 @@ internal class MonitorRepositoryCheckHelper(
     private val getPreferences: suspend () -> MonitorPreferences,
     private val getCounters: suspend () -> List<CounterProfile>,
 ) {
+    private data class PendingAppOpenReading(
+        val preset: com.example.model.MonitorPreset,
+        val counterKey: String,
+        val timestampMs: Long,
+        val previousCount: Long?,
+        val totalCount: Long,
+        val delta: Long,
+        val direction: ChangeDirection,
+        val rawText: String,
+        val source: String,
+    )
+
+    private val pendingAppOpenReadings = LinkedHashMap<String, PendingAppOpenReading>()
+
     suspend fun checkSingleCounter(
         target: CounterProfile,
         globalPrefs: MonitorPreferences,
+        isAppOpenProbe: Boolean = false,
     ): CheckOutcome {
         val shouldCaptureVipSnapshot = globalPrefs.autoVipSnapshotOnDropEnabled
         val smartSchedule = resolveRedAutoSchedule(snapshotDao, target, System.currentTimeMillis())
@@ -43,10 +58,99 @@ internal class MonitorRepositoryCheckHelper(
         return stateWriteMutex.withLock {
             val latestPrefs = getPreferences()
             val freshTarget = getCounters().firstOrNull { it.key == target.key } ?: target
+            val probeOnly = isAppOpenProbe && freshTarget.isMonitoringEnabled
             when (fetchResult) {
                 is FetchCounterResult.Success -> {
                     val reading = fetchResult.reading
+                    val validLastKnown = freshTarget.stats.lastKnownCount
+                        ?.takeIf { it >= MonitorTarget.MIN_VALID_COUNT }
                     val previousReadingWasZero = hasPrecedingZeroReadingForCounter(snapshotDao, freshTarget)
+                    val minAlertDelta = freshTarget.effectiveMinAlertDelta
+
+                    if (reading.totalCount < MonitorTarget.MIN_VALID_COUNT) {
+                        if (probeOnly) {
+                            return@withLock CheckOutcome(
+                                direction = ChangeDirection.ERROR,
+                                currentCount = validLastKnown,
+                                previousCount = validLastKnown,
+                                delta = 0L,
+                                rawText = reading.rawCounterText,
+                                errorMessage = "قراءة غير صالحة (${reading.totalCount}) — تم تجاهلها في فحص فتح التطبيق",
+                                counterTitle = freshTarget.title,
+                                minAlertDelta = minAlertDelta,
+                                wasRecorded = false,
+                            )
+                        }
+                        pendingAppOpenReadings.remove(freshTarget.key)
+                        return@withLock recordExtractedReadingLocked(
+                            target = freshTarget,
+                            prefs = latestPrefs,
+                            totalCount = reading.totalCount,
+                            rawText = reading.rawCounterText,
+                            source = reading.extractionSource,
+                            timestampMs = reading.timestampMs,
+                            insertSnapshotOnZero = true,
+                        )
+                    }
+
+                    val pendingReading = pendingAppOpenReadings.remove(freshTarget.key)
+                    val isLargeIncreaseFromSaved = validLastKnown != null &&
+                        !previousReadingWasZero &&
+                        (reading.totalCount - validLastKnown) >= minAlertDelta
+                    val isLargeIncreaseFromPending = pendingReading != null &&
+                        !previousReadingWasZero &&
+                        (reading.totalCount - pendingReading.totalCount) >= minAlertDelta
+                    val isLargeIncrease = isLargeIncreaseFromSaved || isLargeIncreaseFromPending
+
+                    if (probeOnly && !isLargeIncrease) {
+                        val probeDirection = when {
+                            validLastKnown == null -> ChangeDirection.BASELINE
+                            reading.totalCount > validLastKnown -> ChangeDirection.INCREASED
+                            reading.totalCount < validLastKnown -> ChangeDirection.DECREASED
+                            else -> ChangeDirection.UNCHANGED
+                        }
+                        val probeDelta = if (validLastKnown != null) reading.totalCount - validLastKnown else 0L
+                        pendingAppOpenReadings[freshTarget.key] = PendingAppOpenReading(
+                            preset = freshTarget.preset,
+                            counterKey = freshTarget.key,
+                            timestampMs = reading.timestampMs,
+                            previousCount = validLastKnown,
+                            totalCount = reading.totalCount,
+                            delta = probeDelta,
+                            direction = probeDirection,
+                            rawText = reading.rawCounterText,
+                            source = reading.extractionSource,
+                        )
+                        return@withLock CheckOutcome(
+                            direction = probeDirection,
+                            currentCount = reading.totalCount,
+                            previousCount = validLastKnown,
+                            delta = probeDelta,
+                            rawText = reading.rawCounterText,
+                            counterTitle = freshTarget.title,
+                            minAlertDelta = minAlertDelta,
+                            wasRecorded = false,
+                        )
+                    }
+
+                    var baselineCountOverride: Long? = null
+                    if (pendingReading != null && isLargeIncrease) {
+                        snapshotDao.insertSnapshot(
+                            MonitorSnapshotEntity(
+                                monitorPreset = pendingReading.preset,
+                                counterKey = pendingReading.counterKey,
+                                timestampMs = pendingReading.timestampMs,
+                                previousCount = pendingReading.previousCount,
+                                currentCount = pendingReading.totalCount,
+                                delta = pendingReading.delta,
+                                direction = pendingReading.direction,
+                                rawCounterText = pendingReading.rawText,
+                                extractionSource = pendingReading.source,
+                            )
+                        )
+                        baselineCountOverride = pendingReading.totalCount
+                    }
+
                     val outcome = recordExtractedReadingLocked(
                         target = freshTarget,
                         prefs = latestPrefs,
@@ -55,6 +159,7 @@ internal class MonitorRepositoryCheckHelper(
                         source = reading.extractionSource,
                         timestampMs = reading.timestampMs,
                         insertSnapshotOnZero = true,
+                        baselineCountOverride = baselineCountOverride,
                     )
                     saveAutoVipSnapshotIfEligible(
                         shouldCaptureVipSnapshot = shouldCaptureVipSnapshot,
@@ -69,6 +174,19 @@ internal class MonitorRepositoryCheckHelper(
                 is FetchCounterResult.Failure -> {
                     val nowTs = System.currentTimeMillis()
                     val validLastKnown = freshTarget.stats.lastKnownCount?.takeIf { it >= MonitorTarget.MIN_VALID_COUNT }
+                    if (probeOnly) {
+                        return@withLock CheckOutcome(
+                            direction = ChangeDirection.ERROR,
+                            currentCount = validLastKnown,
+                            previousCount = validLastKnown,
+                            delta = 0L,
+                            rawText = "",
+                            errorMessage = fetchResult.reason,
+                            counterTitle = freshTarget.title,
+                            minAlertDelta = freshTarget.effectiveMinAlertDelta,
+                            wasRecorded = false,
+                        )
+                    }
                     settingsStore.recordCheckFailure(freshTarget.key, fetchResult.reason, nowTs)
                     snapshotDao.insertSnapshot(
                         MonitorSnapshotEntity(
@@ -142,9 +260,11 @@ internal class MonitorRepositoryCheckHelper(
         source: String,
         timestampMs: Long,
         insertSnapshotOnZero: Boolean,
+        baselineCountOverride: Long? = null,
     ): CheckOutcome {
         val latestStats = target.stats
-        val validLastKnown = latestStats.lastKnownCount?.takeIf { it >= MonitorTarget.MIN_VALID_COUNT }
+        val validLastKnown = baselineCountOverride?.takeIf { it >= MonitorTarget.MIN_VALID_COUNT }
+            ?: latestStats.lastKnownCount?.takeIf { it >= MonitorTarget.MIN_VALID_COUNT }
         if (totalCount < MonitorTarget.MIN_VALID_COUNT) {
             val invalidReason = if (totalCount <= 0L) {
                 "قراءة غير صالحة (0) — يُرجح خطأ مؤقت في خادم فودافون"

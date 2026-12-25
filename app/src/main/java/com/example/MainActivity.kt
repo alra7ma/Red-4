@@ -154,7 +154,6 @@ class MainActivity : ComponentActivity() {
 
     private fun handleShortcutIntent(incoming: Intent?) {
         val action = incoming?.action ?: return
-        val hasToken = InternalLaunchGuard.hasValidInternalToken(incoming)
         when (action) {
             ACTION_SHORTCUT_VIP_RED -> {
                 incoming.action = null
@@ -162,7 +161,7 @@ class MainActivity : ComponentActivity() {
                     url = MonitorTarget.RED_URL,
                     title = "فودافون ريد",
                     preset = MonitorPreset.VODAFONE_RED,
-                    autoStartOnOpen = hasToken,
+                    autoStartOnOpen = false,
                 )
             }
             ACTION_SHORTCUT_EXPORT_BACKUP -> {
@@ -175,7 +174,7 @@ class MainActivity : ComponentActivity() {
     private fun handleVipLaunchIntent(incoming: Intent?) {
         if (incoming == null) return
         val presetName = incoming.getStringExtra(EXTRA_OPEN_VIP_PRESET) ?: return
-        val autoStart = incoming.getBooleanExtra(EXTRA_AUTO_START_VIP, true)
+        val autoStart = incoming.getBooleanExtra(EXTRA_AUTO_START_VIP, false)
         val extraTargetCount = incoming.getLongExtra(EXTRA_VIP_TARGET_COUNT, -1L).takeIf { it > 0L }
         incoming.removeExtra(EXTRA_OPEN_VIP_PRESET)
         incoming.removeExtra(EXTRA_AUTO_START_VIP)

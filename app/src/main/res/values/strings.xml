@@ -35,6 +35,9 @@
     <string name="chart_style_line">خط</string>
     <string name="chart_hide_dots">بدون نقاط</string>
     <string name="chart_day_dividers">فواصل الأيام</string>
+    <string name="chart_week_dividers">فواصل الأسابيع</string>
+    <string name="chart_peak_hours">ذروة</string>
+    <string name="chart_delete_reading_cd">حذف هذه القراءة</string>
     <string name="chart_sudden_increase">زيادة كبيرة</string>
     <string name="chart_custom_title">تخصيص عرض المخطط</string>
     <string name="chart_custom_subtitle">اختر نطاق العرض حسب عدد القراءات أو الأيام أو عدد الزيادات الكبيرة.</string>

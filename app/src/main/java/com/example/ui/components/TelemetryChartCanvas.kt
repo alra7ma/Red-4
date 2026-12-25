@@ -79,7 +79,8 @@ internal fun PrecisionTelemetryCanvas(
     bounds: ChartAxisBounds,
     plotStyle: ChartPlotStyle,
     hideDots: Boolean,
-    showDayDividers: Boolean = true,
+    dividerMode: ChartDividerMode = ChartDividerMode.DAYS,
+    surgeHours: BooleanArray = BooleanArray(0),
     accentColor: Color,
     minAlertDelta: Long,
     selectedIndex: Int?,
@@ -157,8 +158,15 @@ internal fun PrecisionTelemetryCanvas(
     val visSpanMs = (visEndMs - visStartMs).coerceAtLeast(0L)
 
     val midnightColor = SignalEmerald.copy(alpha = 0.85f)
-    val midnightTimestamps = remember(visStartMs, visEndMs) {
-        computeMidnightTimestampsInRange(visStartMs, visEndMs)
+    val effectiveDividerMode = dividerMode.effectiveFor(visSpanMs)
+    val midnightTimestamps = remember(visStartMs, visEndMs, effectiveDividerMode) {
+        if (effectiveDividerMode == ChartDividerMode.DAYS) computeMidnightTimestampsInRange(visStartMs, visEndMs) else emptyList()
+    }
+    val weekBoundaryTimestamps = remember(visStartMs, visEndMs, effectiveDividerMode) {
+        if (effectiveDividerMode == ChartDividerMode.WEEKS) computeWeekBoundaryTimestampsInRange(visStartMs, visEndMs) else emptyList()
+    }
+    val peakIntervals = remember(visStartMs, visEndMs, surgeHours) {
+        computePeakIntervalsInRange(visStartMs, visEndMs, surgeHours)
     }
 
     val xTickFractions = remember(xTickCount) {
@@ -285,7 +293,9 @@ internal fun PrecisionTelemetryCanvas(
             tickLayouts = tickLayouts,
             xTickFractions = xTickFractions,
             midnightTimestamps = midnightTimestamps,
-            showDayDividers = showDayDividers,
+            weekBoundaryTimestamps = weekBoundaryTimestamps,
+            peakIntervals = peakIntervals,
+            dividerMode = effectiveDividerMode,
             showMinorGrid = showMinorGrid,
             visStartMs = visStartMs,
             visSpanMs = visSpanMs,

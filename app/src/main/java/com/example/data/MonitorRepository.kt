@@ -47,6 +47,7 @@ data class CheckOutcome(
     val errorMessage: String? = null,
     val counterTitle: String = "",
     val minAlertDelta: Long = MonitorTarget.INCREASE_ALERT_MIN_DELTA.toLong(),
+    val wasRecorded: Boolean = true,
 )
 
 data class ActiveCounterSnapshotMetrics(
@@ -258,6 +259,7 @@ class MonitorRepository(
         forceSingleActiveOnly: Boolean = false,
         respectPerCounterIntervals: Boolean = false,
         targetCounterKey: String? = null,
+        isAppOpenProbe: Boolean = false,
     ): CheckOutcome =
         fetchMutex.withLock {
             val prefs = preferencesFlow.first()
@@ -288,16 +290,24 @@ class MonitorRepository(
             }
 
             _runtimeState.update { it.copy(isCheckingNow = true) }
+            var anyRecorded = false
             try {
                 var activeOutcome: CheckOutcome? = null
                 var lastOutcome: CheckOutcome? = null
                 for (target in targetsToCheck) {
                     _runtimeState.update { it.copy(checkingCounterKeys = it.checkingCounterKeys + target.key) }
                     try {
-                        val outcome = checkHelper.checkSingleCounter(target, prefs)
+                        val outcome = checkHelper.checkSingleCounter(
+                            target = target,
+                            globalPrefs = prefs,
+                            isAppOpenProbe = isAppOpenProbe,
+                        )
                         lastOutcome = outcome
                         if (target.key == activeCounter.key) activeOutcome = outcome
-                        onStateChanged()
+                        if (outcome.wasRecorded) {
+                            anyRecorded = true
+                            onStateChanged()
+                        }
                     } finally {
                         _runtimeState.update { it.copy(checkingCounterKeys = it.checkingCounterKeys - target.key) }
                     }
@@ -305,7 +315,9 @@ class MonitorRepository(
                 activeOutcome ?: lastOutcome!!
             } finally {
                 _runtimeState.update { it.copy(isCheckingNow = false, checkingCounterKeys = emptySet()) }
-                onStateChanged()
+                if (anyRecorded) {
+                    onStateChanged()
+                }
             }
         }
 

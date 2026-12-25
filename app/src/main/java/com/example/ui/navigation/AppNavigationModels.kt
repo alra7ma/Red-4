@@ -51,6 +51,6 @@ data class VipNumbersLaunch(
     val title: String,
     val preset: MonitorPreset = MonitorPreset.VODAFONE_RED,
     val targetCount: Long? = null,
-    val autoStartOnOpen: Boolean = true,
+    val autoStartOnOpen: Boolean = false,
     val launchNonce: Long = System.currentTimeMillis(),
 )

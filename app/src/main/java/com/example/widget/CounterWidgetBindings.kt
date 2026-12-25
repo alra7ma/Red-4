@@ -174,7 +174,7 @@ internal fun openVipPendingIntent(
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         attachInternalToken()
         putExtra(MainActivity.EXTRA_OPEN_VIP_PRESET, preset.name)
-        putExtra(MainActivity.EXTRA_AUTO_START_VIP, true)
+        putExtra(MainActivity.EXTRA_AUTO_START_VIP, false)
         if (targetCount != null && targetCount > 0L) {
             putExtra(MainActivity.EXTRA_VIP_TARGET_COUNT, targetCount)
         }

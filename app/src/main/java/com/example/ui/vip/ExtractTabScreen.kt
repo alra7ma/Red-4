@@ -355,6 +355,23 @@ fun ExtractTabScreen(
             }
 
             if (uiState.archivedRuns.isNotEmpty()) {
+                item(key = "extract_archive_totals") {
+                    val mergedSummary = remember(uiState.archivedRuns, uiState.targetUrl) {
+                        VipRunArchiveSerializer.buildMergedRunSummary(
+                            runs = uiState.archivedRuns,
+                            sourceUrl = uiState.targetUrl,
+                        )
+                    }
+                    if (mergedSummary != null) {
+                        val mergedRun = mergedSummary.mergedRun
+                        ExtractArchiveTotalsCard(
+                            mergedRun = mergedRun,
+                            isMergedCurrent = uiState.activeRunId == VipRunArchiveSerializer.ALL_RUNS_MERGED_ID,
+                            onClick = { viewModel.loadArchivedRun(mergedRun) },
+                        )
+                    }
+                }
+
                 item(key = "extract_archive_header") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -383,23 +400,6 @@ fun ExtractTabScreen(
                         ) {
                             Text("مسح الأرشيف")
                         }
-                    }
-                }
-
-                item(key = "extract_archive_totals") {
-                    val mergedSummary = remember(uiState.archivedRuns, uiState.targetUrl) {
-                        VipRunArchiveSerializer.buildMergedRunSummary(
-                            runs = uiState.archivedRuns,
-                            sourceUrl = uiState.targetUrl,
-                        )
-                    }
-                    if (mergedSummary != null) {
-                        val mergedRun = mergedSummary.mergedRun
-                        ExtractArchiveTotalsCard(
-                            mergedRun = mergedRun,
-                            isMergedCurrent = uiState.activeRunId == VipRunArchiveSerializer.ALL_RUNS_MERGED_ID,
-                            onClick = { viewModel.loadArchivedRun(mergedRun) },
-                        )
                     }
                 }
 
