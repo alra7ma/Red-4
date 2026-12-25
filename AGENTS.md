@@ -24,6 +24,7 @@
 - **لا تحذف أو تعيد توليد** `debug.keystore.base64` و**لا تُزِل** `!debug.keystore.base64` من `.gitignore`.
 - **لا تعدّل أو تحذف** `signingConfigs` (`release`, `debugConfig`) أو إسنادها داخل `buildTypes` في `app/build.gradle.kts`، ولا خطوة فك التوقيع في `.github/workflows/blank.yml`.
 - **لا تخزّن أو تنشر** أي أسرار أو محتويات `debug.keystore.base64` أو `.jks` أو `.env` داخل الكود أو `README.md` أو `CHANGELOG.md` أو `local.properties`.
+- **إعدادات الحجم لهاتف Vivo V25e (ثابتة للنسخ القادمة):** أبقِ `ndk.abiFilters` على `arm64-v8a` فقط، و`isDebuggable = false` مع `isMinifyEnabled = true` و`isShrinkResources = true` و`isCrunchPngs = true` في `debug` و`release`، و`android.enableR8.fullMode=true` في `gradle.properties`، و`-allowaccessmodification` و`-repackageclasses ''` في `app/proguard-rules.pro`، ولا تُعِد إضافة كثافات الأيقونات المنخفضة (`mdpi`/`hdpi`/`xhdpi`).
 
 ## 6. دورة حياة WebView والخدمات الخلفية
 - اجعل تدمير `WebView` آمناً وغير متكرر (idempotent) عبر `disposeSafely`.

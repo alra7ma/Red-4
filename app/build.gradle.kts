@@ -16,6 +16,9 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    ndk {
+      abiFilters += listOf("arm64-v8a")
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -47,7 +50,7 @@ android {
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
-      isDebuggable = true
+      isDebuggable = false
       isCrunchPngs = true
       isMinifyEnabled = true
       isShrinkResources = true
@@ -102,6 +105,10 @@ android {
         "**/*.kotlin_module",
         "kotlin-tooling-metadata.json",
         "DebugProbesKt.bin",
+        "META-INF/com.android.tools/**",
+        "META-INF/proguard/**",
+        "META-INF/DEPENDENCIES",
+        "**/*.kotlin_metadata",
       )
     }
   }

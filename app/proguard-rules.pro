@@ -18,7 +18,8 @@
 -keep class * extends androidx.room.RoomDatabase
 -keep @androidx.room.Entity class *
 
-# Flat root package for obfuscated classes and compact source file metadata in Release R8 builds
+# Flat root package for obfuscated classes and compact source file metadata in Release/Optimized R8 builds
+-allowaccessmodification
 -repackageclasses ''
 -renamesourcefileattribute SourceFile
 
