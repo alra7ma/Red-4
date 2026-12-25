@@ -117,6 +117,9 @@ internal fun CustomChartFilterDialog(
     minAlertDelta: Long,
     excludedSurgeTimestampsMs: Set<Long>,
     accentColor: Color,
+    deletedSnapshotsCount: Int = 0,
+    isAllIncludingDeletedActive: Boolean = false,
+    onSelectAllIncludingDeleted: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onApply: (CustomChartFilter) -> Unit,
 ) {
@@ -183,6 +186,66 @@ internal fun CustomChartFilterDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+
+                if (onSelectAllIncludingDeleted != null) {
+                    val liveCount = validSnapshots.size
+                    val totalWithDeleted = liveCount + deletedSnapshotsCount
+                    Surface(
+                        onClick = onSelectAllIncludingDeleted,
+                        shape = MaterialTheme.shapes.medium,
+                        color = if (isAllIncludingDeletedActive) {
+                            accentColor.copy(alpha = 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        },
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (isAllIncludingDeletedActive) {
+                                accentColor.copy(alpha = 0.65f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            },
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("custom_chart_show_all_including_deleted"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.AutoMirrored.Filled.ShowChart,
+                                contentDescription = null,
+                                tint = if (isAllIncludingDeletedActive) accentColor else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.chart_custom_all_including_deleted_title),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isAllIncludingDeletedActive) accentColor else MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.chart_custom_all_including_deleted_subtitle,
+                                        CountFormatter.formatCount(liveCount.toLong()),
+                                        CountFormatter.formatCount(deletedSnapshotsCount.toLong()),
+                                        CountFormatter.formatCount(totalWithDeleted.toLong()),
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFamily,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
 
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),

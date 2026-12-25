@@ -3,6 +3,7 @@ package com.example.data
 import com.example.data.local.MonitorSnapshotDao
 import com.example.data.local.MonitorSnapshotEntity
 import com.example.data.local.SettingsDataStore
+import com.example.data.local.toMonitorSnapshotEntity
 import com.example.data.web.CounterFetcher
 import com.example.model.AppThemeMode
 import com.example.model.AppThemePalette
@@ -174,6 +175,15 @@ class MonitorRepository(
                     ascending = true,
                     projectFirstAsIncrease = true,
                 )
+            }
+        }
+
+    val deletedChartPointsFlow: Flow<List<MonitorSnapshotEntity>> = preferencesFlow
+        .map { it.activeCounterKey }
+        .distinctUntilChanged()
+        .flatMapLatest { key ->
+            snapshotDao.observeDeletedChartSeriesByCounterKey(key).map { list ->
+                list.asReversed().map { it.toMonitorSnapshotEntity() }
             }
         }
 

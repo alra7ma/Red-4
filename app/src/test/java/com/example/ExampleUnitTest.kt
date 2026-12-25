@@ -379,6 +379,7 @@ class ExampleUnitTest {
     assertEquals(
       listOf(
         ChartTimeWindow.ALL,
+        ChartTimeWindow.ALL_INCLUDING_DELETED,
         ChartTimeWindow.LAST_24H,
         ChartTimeWindow.CUSTOM,
         ChartTimeWindow.SINCE_LAST_SURGE,

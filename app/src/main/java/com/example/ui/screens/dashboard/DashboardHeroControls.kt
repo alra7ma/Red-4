@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.ChangeDirection
 import com.example.ui.icons.AppIcons
+import com.example.ui.theme.GeminiViolet
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.SignalAmber
 import com.example.ui.theme.SignalEmerald
@@ -72,16 +73,23 @@ private val StopButtonContainerColor = Color(0xFF2D313D)
 private fun LivePulseDot(
     isPulsing: Boolean,
     dotColor: Color,
+    isEnlarged: Boolean = false,
 ) {
+    val containerSize = if (isEnlarged) 22.dp else 14.dp
+    val ringSize = if (isEnlarged) 20.dp else 10.dp
+    val dotSize = if (isEnlarged) 20.dp else 8.dp
+    val maxScale = if (isEnlarged) 1.42f else 1.65f
     Box(
-        modifier = Modifier.size(14.dp),
+        modifier = Modifier
+            .size(containerSize)
+            .testTag("hero_interval_dot"),
         contentAlignment = Alignment.Center,
     ) {
         if (isPulsing) {
             val transition = rememberInfiniteTransition(label = "radarPulse")
             val pulseScale by transition.animateFloat(
-                initialValue = 0.85f,
-                targetValue = 1.65f,
+                initialValue = 0.90f,
+                targetValue = maxScale,
                 animationSpec = infiniteRepeatable(
                     animation = tween(1200),
                     repeatMode = RepeatMode.Restart,
@@ -89,7 +97,7 @@ private fun LivePulseDot(
                 label = "pulseScale",
             )
             val pulseAlpha by transition.animateFloat(
-                initialValue = 0.65f,
+                initialValue = 0.60f,
                 targetValue = 0f,
                 animationSpec = infiniteRepeatable(
                     animation = tween(1200),
@@ -99,7 +107,7 @@ private fun LivePulseDot(
             )
             Box(
                 modifier = Modifier
-                    .size(10.dp)
+                    .size(ringSize)
                     .graphicsLayer {
                         scaleX = pulseScale
                         scaleY = pulseScale
@@ -111,7 +119,7 @@ private fun LivePulseDot(
         }
         Box(
             modifier = Modifier
-                .size(8.dp)
+                .size(dotSize)
                 .clip(CircleShape)
                 .background(dotColor),
         )
@@ -127,11 +135,14 @@ internal fun HeroIntervalPill(
     availableIntervals: List<Int>,
     selectedIntervalSeconds: Int?,
     onSelectInterval: ((Int) -> Unit)?,
+    isAutoSmartMode: Boolean = false,
+    isAutoSmartPeak: Boolean = false,
 ) {
     val canPickInterval = onSelectInterval != null && availableIntervals.isNotEmpty()
     var showIntervalMenu by remember { mutableStateOf(false) }
     val targetPillColor = when {
         isPausedNoInternet -> SignalAmber.copy(alpha = 0.22f)
+        isMonitoringActive && isAutoSmartMode && isAutoSmartPeak -> GeminiViolet.copy(alpha = 0.22f)
         isMonitoringActive -> SignalEmerald.copy(alpha = 0.16f)
         else -> Color.White.copy(alpha = 0.10f)
     }
@@ -143,6 +154,7 @@ internal fun HeroIntervalPill(
     val dotColor by animateColorAsState(
         targetValue = when {
             isPausedNoInternet -> SignalAmber
+            isMonitoringActive && isAutoSmartMode && isAutoSmartPeak -> GeminiViolet
             isMonitoringActive -> SignalEmerald
             else -> Color.Gray
         },
@@ -168,6 +180,7 @@ internal fun HeroIntervalPill(
                 LivePulseDot(
                     isPulsing = isMonitoringActive && !isPausedNoInternet,
                     dotColor = dotColor,
+                    isEnlarged = isAutoSmartMode && !isPausedNoInternet && isMonitoringActive,
                 )
                 Text(
                     text = when {

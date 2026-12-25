@@ -63,6 +63,7 @@ fun TelemetrySparklineCard(
     onChangeDividerMode: ((ChartDividerMode) -> Unit)? = null,
     peakSurgeHours: BooleanArray = BooleanArray(0),
     onDeleteSnapshot: ((snapshotId: Long) -> Unit)? = null,
+    deletedPoints: List<MonitorSnapshotEntity> = emptyList(),
     excludedSurgeTimestampsMs: Set<Long> = emptySet(),
     bottomContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -87,22 +88,29 @@ fun TelemetrySparklineCard(
             .sortedBy { it.timestampMs }
     }
 
+    val validDeletedSnapshots = remember(deletedPoints) {
+        deletedPoints
+            .filter { (it.currentCount ?: 0L) >= MonitorTarget.MIN_VALID_COUNT }
+            .sortedBy { it.timestampMs }
+    }
+    val effectiveSnapshots = remember(validSnapshots, validDeletedSnapshots, activeWindow) {
+        if (activeWindow == ChartTimeWindow.ALL_INCLUDING_DELETED && validDeletedSnapshots.isNotEmpty()) {
+            (validSnapshots + validDeletedSnapshots).sortedWith(
+                compareBy<MonitorSnapshotEntity> { it.timestampMs }.thenBy { it.id },
+            )
+        } else {
+            validSnapshots
+        }
+    }
+
     val chartPoints = remember(
-        validSnapshots,
-        activeWindow,
-        activeCustomFilter,
-        lastKnownCount,
-        lastCheckTimestampMs,
-        minAlertDelta,
-        excludedSurgeTimestampsMs,
+        effectiveSnapshots, activeWindow, activeCustomFilter,
+        lastKnownCount, lastCheckTimestampMs, minAlertDelta, excludedSurgeTimestampsMs,
     ) {
         buildTelemetryChartPoints(
-            validSnapshots = validSnapshots,
-            lastKnownCount = lastKnownCount,
-            lastCheckTimestampMs = lastCheckTimestampMs,
-            window = activeWindow,
-            customFilter = activeCustomFilter,
-            minAlertDelta = minAlertDelta,
+            validSnapshots = effectiveSnapshots, lastKnownCount = lastKnownCount,
+            lastCheckTimestampMs = lastCheckTimestampMs, window = activeWindow,
+            customFilter = activeCustomFilter, minAlertDelta = minAlertDelta,
             excludedSurgeTimestampsMs = excludedSurgeTimestampsMs,
         )
     }
@@ -116,19 +124,20 @@ fun TelemetrySparklineCard(
             minAlertDelta = minAlertDelta,
             excludedSurgeTimestampsMs = excludedSurgeTimestampsMs,
             accentColor = accentColor,
+            deletedSnapshotsCount = validDeletedSnapshots.size,
+            isAllIncludingDeletedActive = activeWindow == ChartTimeWindow.ALL_INCLUDING_DELETED,
+            onSelectAllIncludingDeleted = {
+                if (onSelectWindow != null) onSelectWindow(ChartTimeWindow.ALL_INCLUDING_DELETED)
+                else internalSelectedWindow = ChartTimeWindow.ALL_INCLUDING_DELETED
+                selectedIndex = null
+                zoomViewport = zoomViewport.reset()
+                showCustomFilterDialog = false
+            },
             onDismiss = { showCustomFilterDialog = false },
             onApply = { updatedFilter ->
                 val clean = updatedFilter.clamped()
-                if (onUpdateCustomFilter != null) {
-                    onUpdateCustomFilter(clean)
-                } else {
-                    internalCustomFilter = clean
-                }
-                if (onSelectWindow != null) {
-                    onSelectWindow(ChartTimeWindow.CUSTOM)
-                } else {
-                    internalSelectedWindow = ChartTimeWindow.CUSTOM
-                }
+                if (onUpdateCustomFilter != null) onUpdateCustomFilter(clean) else internalCustomFilter = clean
+                if (onSelectWindow != null) onSelectWindow(ChartTimeWindow.CUSTOM) else internalSelectedWindow = ChartTimeWindow.CUSTOM
                 selectedIndex = null
                 zoomViewport = zoomViewport.reset()
                 showCustomFilterDialog = false
@@ -204,7 +213,8 @@ fun TelemetrySparklineCard(
                         .padding(horizontal = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val isCustomActive = activeWindow == ChartTimeWindow.CUSTOM
+                    val isIncludingDeletedActive = activeWindow == ChartTimeWindow.ALL_INCLUDING_DELETED
+                    val isCustomActive = activeWindow == ChartTimeWindow.CUSTOM || isIncludingDeletedActive
                     val surfaceColor = MaterialTheme.colorScheme.surface
                     val isDarkSurface = remember(surfaceColor) {
                         (surfaceColor.red * 0.299f + surfaceColor.green * 0.587f + surfaceColor.blue * 0.114f) < 0.5f
@@ -230,7 +240,7 @@ fun TelemetrySparklineCard(
                                 ChartTimeWindow.ALL -> 0.62f
                                 ChartTimeWindow.LAST_24H -> 1.28f
                                 ChartTimeWindow.SINCE_LAST_SURGE -> 1.05f
-                                ChartTimeWindow.CUSTOM -> 1.0f
+                                ChartTimeWindow.CUSTOM, ChartTimeWindow.ALL_INCLUDING_DELETED -> 1.0f
                             }
                             CenteredChartChip(
                                 selected = activeWindow == window,
@@ -256,10 +266,10 @@ fun TelemetrySparklineCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val customLabel = if (isCustomActive) {
-                            "${ChartTimeWindow.CUSTOM.label} (${activeCustomFilter.formatValueUnit()})"
-                        } else {
-                            ChartTimeWindow.CUSTOM.label
+                        val customLabel = when {
+                            isIncludingDeletedActive -> stringResource(R.string.chart_custom_chip_with_deleted)
+                            isCustomActive -> "${ChartTimeWindow.CUSTOM.label} (${activeCustomFilter.formatValueUnit()})"
+                            else -> ChartTimeWindow.CUSTOM.label
                         }
                         CenteredChartChip(
                             selected = isCustomActive,
@@ -434,7 +444,7 @@ fun TelemetrySparklineCard(
                     LegendDot(color = SignalAmber, label = "تناقص")
                     LegendDot(color = accentColor, label = stringResource(R.string.chart_sudden_increase))
                     LegendDot(color = GeminiSapphire, label = "ثابت")
-                    if (peakSurgeHours.any { it }) {
+                    if (peakSurgeHours.any { it } && currentVisSpanMs <= MAX_PEAK_SHADING_SPAN_MS) {
                         PeakLegendSwatch(color = SignalAmber, label = stringResource(R.string.chart_peak_hours))
                     }
                 }

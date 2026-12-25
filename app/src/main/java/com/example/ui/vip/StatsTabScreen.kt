@@ -11,18 +11,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,7 +38,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ui.icons.AppIcons
+import com.example.ui.theme.GeminiSapphire
+import com.example.ui.theme.GeminiViolet
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.SignalAmber
+import com.example.ui.theme.SignalEmerald
 import com.example.util.copyPlainTextToClipboard
 import com.example.vip.AcceptanceStatus
 import com.example.vip.AnalyzedNumber
@@ -61,6 +64,29 @@ private data class SelectedStatNumbers(
     val groups: List<StatNumberGroup> = emptyList(),
 )
 
+private data class FamilyStepRowPair(
+    val stepLabel: String,
+    val chainRow: StatRow20,
+    val pairRow: StatRow20,
+)
+
+private data class StatsComputedData(
+    val groupRows: List<StatRow20>,
+    val sourceRows: List<StatRow20>,
+    val patternRows: List<StatRow20>,
+    val familyPairs: List<FamilyStepRowPair>,
+    val numbersByRowIndex: Map<Int, List<AnalyzedNumber>>,
+    val groupsByRowIndex: Map<Int, List<StatNumberGroup>>,
+    val totalChains: Int,
+    val totalPairs: Int,
+)
+
+private fun resolveStatDisplayLabel(label: String): String = when (label) {
+    "الفريدة" -> "الإجمالي"
+    "مزدوج" -> "مرجعي ونمطي معا"
+    else -> label
+}
+
 @Composable
 fun StatsTabScreen(
     analysisResult: VipAnalysisResult?,
@@ -77,26 +103,39 @@ fun StatsTabScreen(
                 .padding(24.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            Surface(
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
             ) {
-                Icon(
-                    imageVector = AppIcons.Filled.Analytics,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                    modifier = Modifier.size(40.dp),
-                )
-                Text(
-                    text = "لا توجد إحصاءات بعد",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = "ابدأ الفرز من تبويب الاستخراج أولاً.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Column(
+                    modifier = Modifier.padding(28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Filled.Analytics,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(14.dp).size(32.dp),
+                        )
+                    }
+                    Text(
+                        text = "لا توجد إحصاءات بعد",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "ابدأ الفرز من تبويب الاستخراج لعرض ملخص القبول والأنماط والعائلات.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         return
@@ -110,20 +149,17 @@ fun StatsTabScreen(
             .filter { it.isAccepted }
             .sortedBy { it.number }
     }
+    val totalUnique = analysisResult.analyzedNumbers.size
+    val acceptedCount = acceptedSorted.size
+    val rejectedCount = (totalUnique - acceptedCount).coerceAtLeast(0)
 
-    val totalBase = analysisResult.analyzedNumbers.size.coerceAtLeast(1)
-    val (displayedRows, numbersByRowIndex, groupsByRowIndex) = remember(analysisResult, acceptedSorted) {
-        val orderMap = mapOf(
-            8 to 0,   // المقبولون بحسب المجموعة 1
-            9 to 1,   // المقبولون بحسب المجموعة 2
-            10 to 2,  // المقبولون بحسب المجموعة 3
-            5 to 3,   // مرجعي فقط
-            6 to 4,   // نمطي فقط
-            7 to 5,   // مرجعي ونمطي معا
-        )
-        val coreAndPatternRows = analysisResult.statsTable20
-            .filter { it.index in 5..17 }
-            .sortedBy { row -> orderMap[row.index] ?: (row.index + 100) }
+    val computed = remember(analysisResult, acceptedSorted) {
+        val byIdx = analysisResult.statsTable20.associateBy { it.index }
+        val groupRows = listOfNotNull(byIdx[8], byIdx[9], byIdx[10])
+        val sourceRows = listOfNotNull(byIdx[5], byIdx[6], byIdx[7])
+        val patternRows = analysisResult.statsTable20
+            .filter { it.index in 11..17 }
+            .sortedWith(compareByDescending<StatRow20> { it.count > 0 }.thenBy { it.index })
 
         val acceptedNums = acceptedSorted.map { it.number }
         val acceptedByNumber = acceptedSorted.associateBy { it.number }
@@ -145,61 +181,53 @@ fun StatsTabScreen(
         numbersMap[16] = acceptedSorted.filter { PatternId.PATTERN_1 in it.matchedPatterns }
         numbersMap[17] = acceptedSorted.filter { PatternId.PATTERN_7 in it.matchedPatterns }
 
-        val familyRows = listOf(
-            1L to "1",
-            10L to "10",
-            100L to "100",
-            1000L to "1000",
-        ).flatMapIndexed { pairIdx, (step, arabicStep) ->
-            val bucket = buckets[step]
-            val baseIdx = 18 + (pairIdx * 2)
-            val chainGroups = bucket?.chains.orEmpty().map { chain ->
-                StatNumberGroup(
-                    title = "سلسلة بفارق $arabicStep",
-                    numbers = chain.numbers,
-                    tagPrefix = "stats_chain_${step}_${chain.numbers.firstOrNull().orEmpty()}",
+        var totalChains = 0
+        var totalPairs = 0
+        val familyPairs = listOf(1L to "1", 10L to "10", 100L to "100", 1000L to "1000")
+            .mapIndexed { pairIdx, (step, stepLabel) ->
+                val bucket = buckets[step]
+                val baseIdx = 18 + (pairIdx * 2)
+                val chainGroups = bucket?.chains.orEmpty().map { chain ->
+                    StatNumberGroup(
+                        title = "سلسلة بفارق $stepLabel",
+                        numbers = chain.numbers,
+                        tagPrefix = "stats_chain_${step}_${chain.numbers.firstOrNull().orEmpty()}",
+                    )
+                }
+                val pairGroups = bucket?.pairs.orEmpty().map { pair ->
+                    StatNumberGroup(
+                        title = "زوج بفارق $stepLabel",
+                        numbers = pair.numbers,
+                        tagPrefix = "stats_pair_${step}_${pair.numbers.firstOrNull().orEmpty()}",
+                    )
+                }
+                totalChains += chainGroups.size
+                totalPairs += pairGroups.size
+                numbersMap[baseIdx] = bucket?.chains
+                    ?.flatMap { it.numbers }?.distinct()?.mapNotNull { acceptedByNumber[it] }?.sortedBy { it.number }
+                    .orEmpty()
+                numbersMap[baseIdx + 1] = bucket?.pairs
+                    ?.flatMap { it.numbers }?.distinct()?.mapNotNull { acceptedByNumber[it] }?.sortedBy { it.number }
+                    .orEmpty()
+                groupsMap[baseIdx] = chainGroups
+                groupsMap[baseIdx + 1] = pairGroups
+                FamilyStepRowPair(
+                    stepLabel = stepLabel,
+                    chainRow = StatRow20(baseIdx, "سلسلة بفارق $stepLabel", chainGroups.size, "3 أرقام أو أكثر"),
+                    pairRow = StatRow20(baseIdx + 1, "زوج بفارق $stepLabel", pairGroups.size, "خارج السلاسل"),
                 )
             }
-            val pairGroups = bucket?.pairs.orEmpty().map { pair ->
-                StatNumberGroup(
-                    title = "زوج بفارق $arabicStep",
-                    numbers = pair.numbers,
-                    tagPrefix = "stats_pair_${step}_${pair.numbers.firstOrNull().orEmpty()}",
-                )
-            }
-            val chainNumbers = bucket?.chains
-                ?.flatMap { it.numbers }
-                ?.distinct()
-                ?.mapNotNull { acceptedByNumber[it] }
-                ?.sortedBy { it.number }
-                .orEmpty()
-            val pairNumbers = bucket?.pairs
-                ?.flatMap { it.numbers }
-                ?.distinct()
-                ?.mapNotNull { acceptedByNumber[it] }
-                ?.sortedBy { it.number }
-                .orEmpty()
-            numbersMap[baseIdx] = chainNumbers
-            numbersMap[baseIdx + 1] = pairNumbers
-            groupsMap[baseIdx] = chainGroups
-            groupsMap[baseIdx + 1] = pairGroups
-            listOf(
-                StatRow20(
-                    index = baseIdx,
-                    label = "سلسلة بفارق $arabicStep",
-                    count = chainGroups.size,
-                    note = "3 أرقام أو أكثر",
-                ),
-                StatRow20(
-                    index = baseIdx + 1,
-                    label = "زوج بفارق $arabicStep",
-                    count = pairGroups.size,
-                    note = "خارج السلاسل",
-                ),
-            )
-        }
 
-        Triple(coreAndPatternRows + familyRows, numbersMap, groupsMap)
+        StatsComputedData(
+            groupRows = groupRows,
+            sourceRows = sourceRows,
+            patternRows = patternRows,
+            familyPairs = familyPairs,
+            numbersByRowIndex = numbersMap,
+            groupsByRowIndex = groupsMap,
+            totalChains = totalChains,
+            totalPairs = totalPairs,
+        )
     }
 
     val activeDetail = selectedStat
@@ -220,6 +248,17 @@ fun StatsTabScreen(
         return
     }
 
+    val groupAccent = listOf(SignalEmerald, GeminiSapphire, GeminiViolet)
+    val sourceAccent = listOf(GeminiSapphire, GeminiViolet, SignalEmerald)
+
+    val openRow: (StatRow20) -> Unit = { row ->
+        val nums = computed.numbersByRowIndex[row.index].orEmpty()
+        val grps = computed.groupsByRowIndex[row.index].orEmpty()
+        if (nums.isNotEmpty() || grps.isNotEmpty()) {
+            selectedStat = SelectedStatNumbers(resolveStatDisplayLabel(row.label), nums, grps)
+        }
+    }
+
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
@@ -228,111 +267,126 @@ fun StatsTabScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 840.dp),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            itemsIndexed(displayedRows, key = { _, row -> row.index }) { idx, row ->
-                val displayIndex = idx + 1
-                val displayLabel = when (row.label) {
-                    "الفريدة" -> "الإجمالي"
-                    "مزدوج" -> "مرجعي ونمطي معا"
-                    else -> row.label
-                }
-                val rowNumbers = numbersByRowIndex[row.index].orEmpty()
-                val rowGroups = groupsByRowIndex[row.index].orEmpty()
-                val isClickable = rowNumbers.isNotEmpty() || rowGroups.isNotEmpty()
-                val ratio = if (row.index in 2..17) {
-                    (row.count.toFloat() / totalBase.toFloat()).coerceIn(0f, 1f)
-                } else {
-                    0f
-                }
-                Surface(
-                    onClick = {
-                        if (isClickable) {
-                            selectedStat = SelectedStatNumbers(displayLabel, rowNumbers, rowGroups)
-                        }
-                    },
-                    enabled = isClickable,
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("stats_row_${row.index}"),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                            ) {
-                                Text(
-                                    text = displayIndex.toString().padStart(2, '0'),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = JetBrainsMonoFamily,
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = displayLabel,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (row.index <= 10 || row.index >= 18) FontWeight.Bold else FontWeight.Medium,
-                                )
-                                if (row.note.isNotBlank()) {
-                                    Text(
-                                        text = row.note,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                            ) {
-                                Text(
-                                    text = row.count.toString(),
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontFamily = JetBrainsMonoFamily,
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
-                        if (ratio > 0f) {
-                            LinearProgressIndicator(
-                                progress = { ratio },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(3.dp),
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            item(key = "stats_hero") {
+                StatsSummaryHeroCard(
+                    totalUnique = totalUnique,
+                    acceptedCount = acceptedCount,
+                    rejectedCount = rejectedCount,
+                    chainsCount = computed.totalChains,
+                    pairsCount = computed.totalPairs,
+                )
+            }
+
+            item(key = "stats_section_groups") {
+                StatsSectionHeader(
+                    title = "المجموعات ومصدر القبول",
+                    subtitle = "توزيع الأرقام المقبولة ونسبة كل فئة",
+                    icon = AppIcons.Filled.Layers,
+                    accentColor = SignalEmerald,
+                )
+            }
+
+            if (computed.groupRows.isNotEmpty()) {
+                item(key = "stats_dist_groups") {
+                    StatsDistributionCard(
+                        title = "توزيع المجموعات",
+                        segments = computed.groupRows.mapIndexed { idx, r ->
+                            DistributionSegment(
+                                label = "م${idx + 1}",
+                                count = r.count,
+                                color = groupAccent.getOrElse(idx) { SignalEmerald },
                             )
-                        }
-                    }
+                        },
+                    )
                 }
             }
 
-            item(key = "stats_bottom_spacer") { Spacer(modifier = Modifier.height(16.dp)) }
+            itemsIndexed(computed.groupRows, key = { _, r -> "grp_${r.index}" }) { idx, row ->
+                val nums = computed.numbersByRowIndex[row.index].orEmpty()
+                StatsMetricRowCard(
+                    row = row,
+                    displayLabel = resolveStatDisplayLabel(row.label),
+                    accentColor = groupAccent.getOrElse(idx) { SignalEmerald },
+                    denominator = acceptedCount,
+                    isClickable = nums.isNotEmpty(),
+                    onClick = { openRow(row) },
+                )
+            }
+
+            if (computed.sourceRows.isNotEmpty()) {
+                item(key = "stats_dist_source") {
+                    StatsDistributionCard(
+                        title = "توزيع مصدر القبول",
+                        segments = listOf(
+                            DistributionSegment("مرجعي", computed.sourceRows.getOrNull(0)?.count ?: 0, GeminiSapphire),
+                            DistributionSegment("نمطي", computed.sourceRows.getOrNull(1)?.count ?: 0, GeminiViolet),
+                            DistributionSegment("معاً", computed.sourceRows.getOrNull(2)?.count ?: 0, SignalEmerald),
+                        ),
+                    )
+                }
+            }
+
+            itemsIndexed(computed.sourceRows, key = { _, r -> "src_${r.index}" }) { idx, row ->
+                val nums = computed.numbersByRowIndex[row.index].orEmpty()
+                StatsMetricRowCard(
+                    row = row,
+                    displayLabel = resolveStatDisplayLabel(row.label),
+                    accentColor = sourceAccent.getOrElse(idx) { SignalEmerald },
+                    denominator = acceptedCount,
+                    isClickable = nums.isNotEmpty(),
+                    onClick = { openRow(row) },
+                )
+            }
+
+            item(key = "stats_section_patterns") {
+                StatsSectionHeader(
+                    title = "الأنماط المميزة",
+                    subtitle = "الأكثر توفراً تظهر أولاً مع نسبتها من المقبولين",
+                    icon = AppIcons.Filled.AutoAwesome,
+                    accentColor = GeminiSapphire,
+                )
+            }
+
+            items(computed.patternRows, key = { "pat_${it.index}" }) { row ->
+                val nums = computed.numbersByRowIndex[row.index].orEmpty()
+                val patColor = if (row.index % 2 == 0) GeminiSapphire else SignalAmber
+                StatsMetricRowCard(
+                    row = row,
+                    displayLabel = resolveStatDisplayLabel(row.label),
+                    accentColor = patColor,
+                    denominator = acceptedCount,
+                    isClickable = nums.isNotEmpty(),
+                    onClick = { openRow(row) },
+                )
+            }
+
+            item(key = "stats_section_families") {
+                StatsSectionHeader(
+                    title = "السلاسل والأزواج",
+                    subtitle = "مجموعات متسلسلة ومتقاربة حسب الفارق العددي",
+                    icon = AppIcons.Filled.Bolt,
+                    accentColor = GeminiViolet,
+                )
+            }
+
+            items(computed.familyPairs, key = { "fam_${it.stepLabel}" }) { pair ->
+                val chainClickable = computed.groupsByRowIndex[pair.chainRow.index].orEmpty().isNotEmpty()
+                val pairClickable = computed.groupsByRowIndex[pair.pairRow.index].orEmpty().isNotEmpty()
+                StatsFamilyStepPairCard(
+                    stepLabel = pair.stepLabel,
+                    chainRow = pair.chainRow,
+                    pairRow = pair.pairRow,
+                    chainClickable = chainClickable,
+                    pairClickable = pairClickable,
+                    onChainClick = { openRow(pair.chainRow) },
+                    onPairClick = { openRow(pair.pairRow) },
+                )
+            }
+
+            item(key = "stats_bottom_spacer") { Spacer(modifier = Modifier.height(20.dp)) }
         }
     }
 }
@@ -350,7 +404,10 @@ private fun StatsNumbersDetailView(
     val analyzedNumbersByNumber = remember(detail.numbers) {
         detail.numbers.associateBy { it.number }
     }
-    val headerCount = if (detail.groups.isNotEmpty()) detail.groups.size else detail.numbers.size
+    val hasGroups = detail.groups.isNotEmpty()
+    val headerCount = if (hasGroups) detail.groups.size else detail.numbers.size
+    val subtitleText = if (hasGroups) "مجموعات متقاربة" else "أرقام مطابقة"
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -366,15 +423,15 @@ private fun StatsNumbersDetailView(
         ) {
             item(key = "stats_detail_header") {
                 Surface(
-                    shape = MaterialTheme.shapes.medium,
+                    shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -387,26 +444,33 @@ private fun StatsNumbersDetailView(
                                 contentDescription = "رجوع إلى الإحصاءات",
                             )
                         }
-                        Text(
-                            text = detail.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = detail.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = subtitleText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                         ) {
                             Text(
                                 text = headerCount.toString(),
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontFamily = JetBrainsMonoFamily,
                                     fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
                                 ),
                                 color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                             )
                         }
                         Spacer(modifier = Modifier.size(4.dp))
@@ -414,7 +478,7 @@ private fun StatsNumbersDetailView(
                 }
             }
 
-            if (detail.groups.isNotEmpty()) {
+            if (hasGroups) {
                 itemsIndexed(
                     items = detail.groups,
                     key = { idx, group -> "${group.tagPrefix}_$idx" },

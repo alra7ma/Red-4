@@ -208,7 +208,7 @@ class VipReserveAndFamiliesTest {
         composeRule.waitForIdle()
 
         val prefix = "family_pair_1_01022223300"
-        composeRule.onNode(hasText("سلسلة بفارق 1")).assertIsDisplayed()
+        composeRule.onNode(hasText("سلسلة بفارق 1")).assertDoesNotExist()
         composeRule.onNode(hasText("سلسلة بفارق 1 (0)")).assertDoesNotExist()
         composeRule.onNodeWithTag("family_section_toggle_s1_chains").assertDoesNotExist()
         composeRule.onNodeWithTag("family_section_toggle_s1_pairs").assertIsDisplayed()
@@ -249,7 +249,8 @@ class VipReserveAndFamiliesTest {
         val targetRow = listOf(8, 9, 10, 5, 6, 7).first { idx ->
             analysis.statsTable20.firstOrNull { it.index == idx }?.count ?: 0 > 0
         }
-        composeRule.onNodeWithTag("stats_row_$targetRow").performScrollTo().performClick()
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("stats_row_$targetRow"))
+        composeRule.onNodeWithTag("stats_row_$targetRow").performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("stats_card_01043333506").performScrollTo().assertIsDisplayed()

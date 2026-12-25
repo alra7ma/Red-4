@@ -44,12 +44,54 @@ class DirectionConverter {
         runCatching { MonitorPreset.valueOf(value) }.getOrDefault(MonitorPreset.VODAFONE_RED)
 }
 
+@Entity(
+    tableName = "deleted_snapshots",
+    indices = [
+        Index(value = ["counterKey", "timestampMs"]),
+        Index(value = ["timestampMs"]),
+    ],
+)
+data class DeletedSnapshotEntity(
+    @PrimaryKey val id: Long,
+    val monitorPreset: MonitorPreset = MonitorPreset.VODAFONE_RED,
+    val counterKey: String = MonitorPreset.VODAFONE_RED.name,
+    val timestampMs: Long,
+    val previousCount: Long?,
+    val currentCount: Long?,
+    val delta: Long,
+    val direction: ChangeDirection,
+    val rawCounterText: String,
+    val extractionSource: String,
+    val errorMessage: String? = null,
+    val deletedAtMs: Long,
+)
+
 const val ZERO_BASELINE_SOURCE = "ZERO_BASELINE_ANCHOR"
 const val ZERO_BASELINE_RED_ID = -1001L
 const val ZERO_BASELINE_FLEX_ID = -1002L
+const val DELETED_ARCHIVE_SOURCE = "DELETED_ARCHIVE"
+const val DELETED_ARCHIVE_ID_OFFSET = 1_000_000_000_000L
 
 fun MonitorSnapshotEntity.isZeroBaselineAnchor(): Boolean =
     extractionSource == ZERO_BASELINE_SOURCE || id < 0L
+
+fun MonitorSnapshotEntity.isDeletedArchive(): Boolean =
+    extractionSource == DELETED_ARCHIVE_SOURCE
+
+fun DeletedSnapshotEntity.toMonitorSnapshotEntity(): MonitorSnapshotEntity =
+    MonitorSnapshotEntity(
+        id = id + DELETED_ARCHIVE_ID_OFFSET,
+        monitorPreset = monitorPreset,
+        counterKey = counterKey,
+        timestampMs = timestampMs,
+        previousCount = previousCount,
+        currentCount = currentCount,
+        delta = delta,
+        direction = direction,
+        rawCounterText = rawCounterText,
+        extractionSource = DELETED_ARCHIVE_SOURCE,
+        errorMessage = errorMessage,
+    )
 
 fun zeroBaselineIdFor(counterKey: String): Long = when (counterKey) {
     com.example.model.MonitorTarget.KEY_FLEX -> ZERO_BASELINE_FLEX_ID

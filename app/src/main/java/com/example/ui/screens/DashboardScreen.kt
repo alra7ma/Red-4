@@ -164,11 +164,10 @@ fun DashboardScreen(
         ?: activeProfile?.effectiveIntervalSeconds(prefs.intervalSeconds)
         ?: prefs.intervalSeconds
     val monitoringIntervalLabel = remember(activeIntervalSeconds, redAutoSchedule) {
-        val base = IntervalDurationHelper.formatEveryArabic(activeIntervalSeconds)
         if (redAutoSchedule != null) {
-            "تلقائي (${redAutoSchedule.phaseLabel}) • $base"
+            IntervalDurationHelper.formatCompactCheckArabic(activeIntervalSeconds)
         } else {
-            base
+            IntervalDurationHelper.formatEveryArabic(activeIntervalSeconds)
         }
     }
 
@@ -276,6 +275,8 @@ fun DashboardScreen(
                 availableIntervals = availableIntervals,
                 selectedIntervalSeconds = activeIntervalSeconds,
                 onSelectInterval = onSelectIntervalForActive,
+                isAutoSmartMode = redAutoSchedule != null,
+                isAutoSmartPeak = redAutoSchedule?.isPeak == true,
             )
         }
 
@@ -312,6 +313,7 @@ fun DashboardScreen(
                 onChangeDividerMode = onChangeDividerMode,
                 peakSurgeHours = peakSurgeHours,
                 onDeleteSnapshot = onDeleteSnapshot,
+                deletedPoints = state.deletedChartPoints,
                 excludedSurgeTimestampsMs = excludedSurgeTimestampsMs,
                 bottomContent = {
                     SnapshotCleanupButtonsRow(

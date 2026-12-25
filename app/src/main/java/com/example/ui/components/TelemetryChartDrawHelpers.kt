@@ -38,7 +38,7 @@ internal fun DrawScope.drawChartGridAndSpines(
     yForValue: (Double) -> Float,
 ) {
     if (visSpanMs > 0L && peakIntervals.isNotEmpty()) {
-        val peakFillColor = SignalAmber.copy(alpha = if (isDarkSurface) 0.11f else 0.085f)
+        val peakFillColor = SignalAmber.copy(alpha = if (isDarkSurface) 0.21f else 0.165f)
         val spanF = visSpanMs.toFloat()
         peakIntervals.forEach { (bandStartMs, bandEndMs) ->
             val fStart = ((bandStartMs - visStartMs).toFloat() / spanF).coerceIn(0f, 1f)

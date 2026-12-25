@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.MonitorRepository
 import com.example.data.local.AppDatabase
 import com.example.data.local.SettingsDataStore
+import com.example.data.local.isDeletedArchive
 import com.example.data.local.isZeroBaselineAnchor
 import com.example.data.web.CounterFetcher
 import com.example.model.ChangeDirection
@@ -15,10 +16,12 @@ import com.example.model.MonitorPreset
 import com.example.model.MonitorTarget
 import com.example.notifications.NotificationHelper
 import com.example.ui.components.ChartDividerMode
+import com.example.ui.components.MAX_PEAK_SHADING_SPAN_MS
 import com.example.ui.components.WEEK_DIVIDER_MIN_SPAN_MS
 import com.example.ui.components.computePeakIntervalsInRange
 import com.example.ui.components.computeWeekBoundaryTimestampsInRange
 import com.example.ui.navigation.VipNumbersLaunch
+import com.example.util.IntervalDurationHelper
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -219,6 +222,72 @@ class UserRequestedEnhancementsTest {
         assertEquals(ChangeDirection.INCREASED, surgeProbe.direction)
         assertEquals(300L + minAlert, surgeProbe.currentCount)
         assertEquals(20_000L, repo.preferencesFlow.first().lastCheckTimestampMs)
+
+        db.close()
+    }
+
+    @Test
+    fun `peak shading is disabled when visible span exceeds 96 hours and enabled at exactly 96 hours`() {
+        val zone = ZoneOffset.UTC
+        val surgeHours = BooleanArray(24) { h -> h == 12 }
+        val startMs = LocalDateTime.of(2026, 12, 20, 0, 0).toInstant(zone).toEpochMilli()
+
+        assertEquals(96L * 3600_000L, MAX_PEAK_SHADING_SPAN_MS)
+        val atLimit = computePeakIntervalsInRange(startMs, startMs + MAX_PEAK_SHADING_SPAN_MS, surgeHours, zone)
+        assertTrue(atLimit.isNotEmpty())
+
+        val overLimit = computePeakIntervalsInRange(startMs, startMs + MAX_PEAK_SHADING_SPAN_MS + 1L, surgeHours, zone)
+        assertTrue(overLimit.isEmpty())
+    }
+
+    @Test
+    fun `formatCompactCheckArabic produces compact interval labels`() {
+        assertEquals("فحص كل 30ث", IntervalDurationHelper.formatCompactCheckArabic(30))
+        assertEquals("فحص كل 3د", IntervalDurationHelper.formatCompactCheckArabic(180))
+        assertEquals("فحص كل 10د", IntervalDurationHelper.formatCompactCheckArabic(600))
+        assertEquals("فحص كل 1س", IntervalDurationHelper.formatCompactCheckArabic(3600))
+        assertEquals("فحص كل 1ي", IntervalDurationHelper.formatCompactCheckArabic(86400))
+    }
+
+    @Test
+    fun `deleting a snapshot archives it into deleted_snapshots for all-including-deleted chart mode`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val settings = SettingsDataStore(context)
+        settings.resetStats(MonitorPreset.VODAFONE_RED)
+        settings.setCounterMonitoringEnabled(MonitorTarget.KEY_RED, false)
+
+        val readings = ArrayDeque(
+            listOf(
+                FetchCounterResult.Success(CounterReading(200L, "200", "TEST", "#c", "https://example.com", 10_000L)),
+                FetchCounterResult.Success(CounterReading(220L, "220", "TEST", "#c", "https://example.com", 20_000L)),
+            )
+        )
+        val fakeFetcher = object : CounterFetcher {
+            override suspend fun fetchCounter(url: String, customSelector: String): FetchCounterResult =
+                readings.removeFirst()
+        }
+        val repo = MonitorRepository(
+            snapshotDao = db.monitorSnapshotDao(),
+            settingsStore = settings,
+            counterFetcher = fakeFetcher,
+            notificationHelper = NotificationHelper(context),
+        )
+
+        repo.performCounterCheck()
+        repo.performCounterCheck()
+        val firstSnapshot = repo.snapshotsFlow.first().first { it.currentCount == 200L }
+
+        assertTrue(repo.deleteSnapshotById(firstSnapshot.id))
+        val activeAfter = repo.snapshotsFlow.first().filter { !it.isZeroBaselineAnchor() }
+        assertEquals(listOf(220L), activeAfter.map { it.currentCount })
+
+        val deletedAfter = repo.deletedChartPointsFlow.first()
+        assertEquals(1, deletedAfter.size)
+        assertEquals(200L, deletedAfter[0].currentCount)
+        assertTrue(deletedAfter[0].isDeletedArchive())
 
         db.close()
     }

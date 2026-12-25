@@ -153,6 +153,18 @@ object IntervalDurationHelper {
         }
     }
 
+    fun formatCompactCheckArabic(seconds: Int): String {
+        val safe = seconds.coerceAtLeast(1)
+        val unit = when {
+            safe >= 86_400 && safe % 86_400 == 0 -> "${safe / 86_400}ي"
+            safe >= 3_600 && safe % 3_600 == 0 -> "${safe / 3_600}س"
+            safe >= 60 && safe % 60 == 0 -> "${safe / 60}د"
+            safe >= 60 -> formatArabic(safe)
+            else -> "${safe}ث"
+        }
+        return "فحص كل $unit"
+    }
+
     fun formatCountdownArabic(remainingSeconds: Long): String {
         val safe = remainingSeconds.coerceAtLeast(0L)
         val hours = safe / 3_600L

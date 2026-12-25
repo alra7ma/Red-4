@@ -48,7 +48,7 @@ import java.util.Calendar
 import java.util.TimeZone
 
 const val WEEK_DIVIDER_MIN_SPAN_MS = 7L * 24L * 3600_000L
-private const val MAX_PEAK_SHADING_SPAN_MS = 90L * 24L * 3600_000L
+const val MAX_PEAK_SHADING_SPAN_MS = 96L * 3600_000L
 
 enum class ChartDividerMode {
     OFF,
@@ -244,6 +244,20 @@ internal fun ChartSelectedPointBar(
                     color = deltaColor,
                     maxLines = 1,
                 )
+                if (point.isDeleted) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.chart_deleted_point_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            maxLines = 1,
+                        )
+                    }
+                }
                 Text(
                     text = timeLabel,
                     style = MaterialTheme.typography.labelSmall.copy(

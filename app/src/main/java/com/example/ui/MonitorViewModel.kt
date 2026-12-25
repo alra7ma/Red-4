@@ -32,6 +32,7 @@ data class MonitorUiState(
     val history: List<MonitorSnapshotEntity> = emptyList(),
     val allHistory: List<MonitorSnapshotEntity> = emptyList(),
     val chartPoints: List<MonitorSnapshotEntity> = emptyList(),
+    val deletedChartPoints: List<MonitorSnapshotEntity> = emptyList(),
     val decreasedSinceLastSuddenIncrease: Long? = null,
     val lastSuddenIncreaseDelta: Long? = null,
     val unchangedCount: Int = 0,
@@ -59,8 +60,9 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
         repository.runtimeState,
         _pendingBackupPreview,
         _pendingBatchBackupPreview,
-    ) { (prefs, counters), runtime, pendingBackup, pendingBatchBackup ->
-        BaseStateBundle(prefs, runtime, counters, pendingBackup, pendingBatchBackup)
+        repository.deletedChartPointsFlow,
+    ) { (prefs, counters), runtime, pendingBackup, pendingBatchBackup, deletedChartPoints ->
+        BaseStateBundle(prefs, runtime, counters, pendingBackup, pendingBatchBackup, deletedChartPoints)
     }
 
     private data class BaseStateBundle(
@@ -69,6 +71,7 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
         val counters: List<CounterProfile>,
         val pendingBackupPreview: PendingBackupPreview?,
         val pendingBatchBackupPreview: PendingBatchBackupPreview?,
+        val deletedChartPoints: List<MonitorSnapshotEntity>,
     )
 
     val uiState: StateFlow<MonitorUiState> = combine(
@@ -85,6 +88,7 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
             history = history,
             allHistory = allHistory,
             chartPoints = chart,
+            deletedChartPoints = base.deletedChartPoints,
             decreasedSinceLastSuddenIncrease = metrics.decreasedSinceLastSuddenIncrease,
             lastSuddenIncreaseDelta = metrics.lastSuddenIncreaseDelta,
             unchangedCount = metrics.unchangedCount,
@@ -163,16 +167,11 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
     fun checkNow() {
         val state = uiState.value
         val targetKey = state.prefs.activeCounterKey
-        if (state.runtime.isServiceRunning) {
-            RedMonitorService.triggerImmediateCheck(
-                context = app,
-                showPersistentNotification = state.prefs.showPersistentNotification,
-                counterKey = targetKey,
+        viewModelScope.launch {
+            repository.performCounterCheck(
+                targetCounterKey = targetKey,
+                isAppOpenProbe = true,
             )
-        } else {
-            viewModelScope.launch {
-                repository.performCounterCheck(targetCounterKey = targetKey)
-            }
         }
     }
 

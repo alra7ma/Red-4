@@ -82,6 +82,8 @@ fun HeroCounterCard(
     availableIntervals: List<Int> = emptyList(),
     selectedIntervalSeconds: Int? = null,
     onSelectInterval: ((Int) -> Unit)? = null,
+    isAutoSmartMode: Boolean = false,
+    isAutoSmartPeak: Boolean = false,
 ) {
     val isDarkTheme = LocalIsDarkTheme.current
     val isOledMode = LocalOledProMode.current
@@ -199,6 +201,8 @@ fun HeroCounterCard(
                         availableIntervals = availableIntervals,
                         selectedIntervalSeconds = selectedIntervalSeconds,
                         onSelectInterval = onSelectInterval,
+                        isAutoSmartMode = isAutoSmartMode,
+                        isAutoSmartPeak = isAutoSmartPeak,
                     )
 
                     Row(

@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import com.example.R
 import com.example.data.local.MonitorSnapshotEntity
+import com.example.data.local.isDeletedArchive
 import com.example.data.local.isZeroBaselineAnchor
 import com.example.model.ChangeDirection
 import com.example.model.MonitorTarget
@@ -9,6 +10,7 @@ import com.example.util.CountFormatter
 
 enum class ChartTimeWindow(val label: String) {
     ALL("الكل"),
+    ALL_INCLUDING_DELETED("الكل مع المحذوفة"),
     LAST_24H("آخر 24 ساعة"),
     CUSTOM("مخصص"),
     SINCE_LAST_SURGE("آخر زيادة"),
@@ -81,6 +83,7 @@ internal data class ChartPoint(
     val direction: ChangeDirection,
     val isLiveTail: Boolean = false,
     val isPostZero: Boolean = false,
+    val isDeleted: Boolean = false,
     val snapshotId: Long? = null,
 )
 
@@ -149,13 +152,15 @@ internal fun buildTelemetryChartPoints(
 
     val base = effectiveSnapshots.mapNotNull {
         val count = it.currentCount?.takeIf { c -> c >= MonitorTarget.MIN_VALID_COUNT } ?: return@mapNotNull null
+        val deleted = it.isDeletedArchive()
         ChartPoint(
             timestampMs = it.timestampMs,
             count = count,
             delta = it.delta,
             direction = it.direction,
             isPostZero = it.timestampMs in excludedSurgeTimestampsMs,
-            snapshotId = it.id.takeIf { id -> id > 0L && !it.isZeroBaselineAnchor() },
+            isDeleted = deleted,
+            snapshotId = it.id.takeIf { id -> id > 0L && !it.isZeroBaselineAnchor() && !deleted },
         )
     }
     val baseLast = base.lastOrNull()
@@ -219,7 +224,7 @@ private fun filterSnapshotsByWindow(
 ): List<MonitorSnapshotEntity> {
     if (sorted.isEmpty()) return emptyList()
     return when (window) {
-        ChartTimeWindow.ALL -> sorted
+        ChartTimeWindow.ALL, ChartTimeWindow.ALL_INCLUDING_DELETED -> sorted
         ChartTimeWindow.LAST_24H -> filterSinceWithAnchor(sorted, nowMs - 24L * 3600_000L)
         ChartTimeWindow.SINCE_LAST_SURGE -> {
             val lastSurgeIdx = findLastSuddenSurgeIndex(

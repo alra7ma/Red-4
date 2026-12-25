@@ -9,8 +9,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [MonitorSnapshotEntity::class],
-    version = 7,
+    entities = [MonitorSnapshotEntity::class, DeletedSnapshotEntity::class],
+    version = 8,
     exportSchema = false,
 )
 @TypeConverters(DirectionConverter::class)
@@ -97,6 +97,35 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS deleted_snapshots (
+                        id INTEGER NOT NULL PRIMARY KEY,
+                        monitorPreset TEXT NOT NULL,
+                        counterKey TEXT NOT NULL,
+                        timestampMs INTEGER NOT NULL,
+                        previousCount INTEGER,
+                        currentCount INTEGER,
+                        delta INTEGER NOT NULL,
+                        direction TEXT NOT NULL,
+                        rawCounterText TEXT NOT NULL,
+                        extractionSource TEXT NOT NULL,
+                        errorMessage TEXT,
+                        deletedAtMs INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_deleted_snapshots_counterKey_timestampMs ON deleted_snapshots(counterKey, timestampMs)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_deleted_snapshots_timestampMs ON deleted_snapshots(timestampMs)"
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -110,6 +139,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
+                    MIGRATION_7_8,
                 )
                 .build()
     }

@@ -120,8 +120,11 @@ fun LazyListScope.familyExplorerItems(
         listOf(familyStepFilter)
     }
 
-    visibleFilters.forEachIndexed { index, stepFilter ->
-        val step = stepFilter.step ?: return@forEachIndexed
+    val isAllFilter = familyStepFilter == FamilyStepFilter.ALL
+    var renderedAnySection = false
+
+    visibleFilters.forEach { stepFilter ->
+        val step = stepFilter.step ?: return@forEach
         val arabicStep = stepFilter.arabicStep
         val bucket = familyBuckets[step] ?: FamilyStepBucket(step, emptyList(), emptyList())
         val chainsSectionKey = "s${step}_chains"
@@ -129,104 +132,130 @@ fun LazyListScope.familyExplorerItems(
         val isChainsExpanded = expandedSections[chainsSectionKey] ?: true
         val isPairsExpanded = expandedSections[pairsSectionKey] ?: true
 
-        item(key = "fam_s${step}_chains_header") {
-            if (index > 0) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                Spacer(modifier = Modifier.height(6.dp))
-            }
-            FamilySectionHeader(
-                title = if (bucket.chains.isEmpty()) {
-                    "سلسلة بفارق $arabicStep"
-                } else {
-                    "سلسلة بفارق $arabicStep (${bucket.chains.size})"
-                },
-                collapsible = bucket.chains.isNotEmpty(),
-                expanded = isChainsExpanded,
-                onToggle = { onToggleSection(chainsSectionKey) },
-                testTag = "family_section_toggle_$chainsSectionKey",
-            )
-        }
+        val showChains = !isAllFilter || bucket.chains.isNotEmpty()
+        val showPairs = !isAllFilter || bucket.pairs.isNotEmpty()
 
-        if (bucket.chains.isEmpty()) {
-            item(key = "fam_s${step}_chains_empty") {
-                Text(
-                    text = "لا يوجد",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (showChains) {
+            val needsTopDivider = renderedAnySection
+            renderedAnySection = true
+            item(key = "fam_s${step}_chains_header") {
+                if (needsTopDivider) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+                FamilySectionHeader(
+                    title = if (bucket.chains.isEmpty()) {
+                        "سلسلة بفارق $arabicStep"
+                    } else {
+                        "سلسلة بفارق $arabicStep (${bucket.chains.size})"
+                    },
+                    collapsible = bucket.chains.isNotEmpty(),
+                    expanded = isChainsExpanded,
+                    onToggle = { onToggleSection(chainsSectionKey) },
+                    testTag = "family_section_toggle_$chainsSectionKey",
                 )
             }
-        } else if (isChainsExpanded) {
-            itemsIndexed(
-                items = bucket.chains,
-                key = { _, chain -> "chain_${step}_${chain.numbers.firstOrNull().orEmpty()}_${chain.length}" },
-            ) { chainIdx, chain ->
-                val groupTag = "family_chain_${step}_${chain.numbers.firstOrNull().orEmpty()}"
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    if (chainIdx > 0) {
-                        FamilyGroupSeparator(testTag = "family_chain_divider_${step}_$chainIdx")
-                    }
-                    FamilyGroupCard(
-                        title = "سلسلة بفارق $arabicStep",
-                        numbers = chain.numbers,
-                        analyzedNumbersByNumber = analyzedNumbersByNumber,
-                        newlyArrivedNumbers = newlyArrivedNumbers,
-                        starredNumbers = starredNumbers,
-                        cardTagPrefix = groupTag,
-                        onToggleStar = onToggleStar,
-                        onCopy = onCopyNumber,
-                        onReserve = onReserveNumber,
+
+            if (bucket.chains.isEmpty()) {
+                item(key = "fam_s${step}_chains_empty") {
+                    Text(
+                        text = "لا يوجد",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            } else if (isChainsExpanded) {
+                itemsIndexed(
+                    items = bucket.chains,
+                    key = { _, chain -> "chain_${step}_${chain.numbers.firstOrNull().orEmpty()}_${chain.length}" },
+                ) { chainIdx, chain ->
+                    val groupTag = "family_chain_${step}_${chain.numbers.firstOrNull().orEmpty()}"
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (chainIdx > 0) {
+                            FamilyGroupSeparator(testTag = "family_chain_divider_${step}_$chainIdx")
+                        }
+                        FamilyGroupCard(
+                            title = "سلسلة بفارق $arabicStep",
+                            numbers = chain.numbers,
+                            analyzedNumbersByNumber = analyzedNumbersByNumber,
+                            newlyArrivedNumbers = newlyArrivedNumbers,
+                            starredNumbers = starredNumbers,
+                            cardTagPrefix = groupTag,
+                            onToggleStar = onToggleStar,
+                            onCopy = onCopyNumber,
+                            onReserve = onReserveNumber,
+                        )
+                    }
                 }
             }
         }
 
-        item(key = "fam_s${step}_pairs_header") {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
-            Spacer(modifier = Modifier.height(4.dp))
-            FamilySectionHeader(
-                title = if (bucket.pairs.isEmpty()) {
-                    "زوج بفارق $arabicStep"
-                } else {
-                    "زوج بفارق $arabicStep (${bucket.pairs.size})"
-                },
-                collapsible = bucket.pairs.isNotEmpty(),
-                expanded = isPairsExpanded,
-                onToggle = { onToggleSection(pairsSectionKey) },
-                testTag = "family_section_toggle_$pairsSectionKey",
-            )
-        }
-
-        if (bucket.pairs.isEmpty()) {
-            item(key = "fam_s${step}_pairs_empty") {
-                Text(
-                    text = "لا يوجد",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (showPairs) {
+            val needsTopDivider = renderedAnySection
+            renderedAnySection = true
+            item(key = "fam_s${step}_pairs_header") {
+                if (needsTopDivider) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+                FamilySectionHeader(
+                    title = if (bucket.pairs.isEmpty()) {
+                        "زوج بفارق $arabicStep"
+                    } else {
+                        "زوج بفارق $arabicStep (${bucket.pairs.size})"
+                    },
+                    collapsible = bucket.pairs.isNotEmpty(),
+                    expanded = isPairsExpanded,
+                    onToggle = { onToggleSection(pairsSectionKey) },
+                    testTag = "family_section_toggle_$pairsSectionKey",
                 )
             }
-        } else if (isPairsExpanded) {
-            itemsIndexed(
-                items = bucket.pairs,
-                key = { _, pair -> "pair_${step}_${pair.numbers.firstOrNull().orEmpty()}_${pair.numbers.lastOrNull().orEmpty()}" },
-            ) { pairIdx, pair ->
-                val groupTag = "family_pair_${step}_${pair.numbers.firstOrNull().orEmpty()}"
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    if (pairIdx > 0) {
-                        FamilyGroupSeparator(testTag = "family_pair_divider_${step}_$pairIdx")
-                    }
-                    FamilyGroupCard(
-                        title = "زوج بفارق $arabicStep",
-                        numbers = pair.numbers,
-                        analyzedNumbersByNumber = analyzedNumbersByNumber,
-                        newlyArrivedNumbers = newlyArrivedNumbers,
-                        starredNumbers = starredNumbers,
-                        cardTagPrefix = groupTag,
-                        onToggleStar = onToggleStar,
-                        onCopy = onCopyNumber,
-                        onReserve = onReserveNumber,
+
+            if (bucket.pairs.isEmpty()) {
+                item(key = "fam_s${step}_pairs_empty") {
+                    Text(
+                        text = "لا يوجد",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            } else if (isPairsExpanded) {
+                itemsIndexed(
+                    items = bucket.pairs,
+                    key = { _, pair -> "pair_${step}_${pair.numbers.firstOrNull().orEmpty()}_${pair.numbers.lastOrNull().orEmpty()}" },
+                ) { pairIdx, pair ->
+                    val groupTag = "family_pair_${step}_${pair.numbers.firstOrNull().orEmpty()}"
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (pairIdx > 0) {
+                            FamilyGroupSeparator(testTag = "family_pair_divider_${step}_$pairIdx")
+                        }
+                        FamilyGroupCard(
+                            title = "زوج بفارق $arabicStep",
+                            numbers = pair.numbers,
+                            analyzedNumbersByNumber = analyzedNumbersByNumber,
+                            newlyArrivedNumbers = newlyArrivedNumbers,
+                            starredNumbers = starredNumbers,
+                            cardTagPrefix = groupTag,
+                            onToggleStar = onToggleStar,
+                            onCopy = onCopyNumber,
+                            onReserve = onReserveNumber,
+                        )
+                    }
+                }
             }
+        }
+    }
+
+    if (isAllFilter && !renderedAnySection) {
+        item(key = "fam_all_empty") {
+            Text(
+                text = "لا توجد سلاسل أو أزواج حالياً.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(vertical = 12.dp)
+                    .testTag("family_all_empty_notice"),
+            )
         }
     }
 }

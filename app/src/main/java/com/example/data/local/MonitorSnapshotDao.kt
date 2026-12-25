@@ -69,14 +69,60 @@ interface MonitorSnapshotDao {
     )
     suspend fun getLatestSnapshotIdByCounterKey(counterKey: String): Long?
 
+    @Query(
+        "SELECT * FROM deleted_snapshots WHERE counterKey = :counterKey AND currentCount IS NOT NULL AND currentCount > 0 ORDER BY timestampMs DESC LIMIT 300"
+    )
+    fun observeDeletedChartSeriesByCounterKey(counterKey: String): Flow<List<DeletedSnapshotEntity>>
+
+    @Query(
+        "SELECT * FROM deleted_snapshots WHERE counterKey = :counterKey ORDER BY timestampMs ASC, id ASC"
+    )
+    suspend fun getDeletedByCounterKeyAscOnce(counterKey: String): List<DeletedSnapshotEntity>
+
+    @Query(
+        """
+        INSERT OR REPLACE INTO deleted_snapshots (id, monitorPreset, counterKey, timestampMs, previousCount, currentCount, delta, direction, rawCounterText, extractionSource, errorMessage, deletedAtMs)
+        SELECT id, monitorPreset, counterKey, timestampMs, previousCount, currentCount, delta, direction, rawCounterText, extractionSource, errorMessage, :deletedAtMs
+        FROM monitor_snapshots WHERE id = :snapshotId
+        """
+    )
+    suspend fun archiveSnapshotById(snapshotId: Long, deletedAtMs: Long)
+
     @Query("DELETE FROM monitor_snapshots WHERE id = :snapshotId")
     suspend fun deleteSnapshotById(snapshotId: Long)
+
+    @Query(
+        """
+        INSERT OR REPLACE INTO deleted_snapshots (id, monitorPreset, counterKey, timestampMs, previousCount, currentCount, delta, direction, rawCounterText, extractionSource, errorMessage, deletedAtMs)
+        SELECT id, monitorPreset, counterKey, timestampMs, previousCount, currentCount, delta, direction, rawCounterText, extractionSource, errorMessage, :deletedAtMs
+        FROM monitor_snapshots WHERE counterKey = :counterKey AND direction = 'UNCHANGED' AND id != :excludeId
+        """
+    )
+    suspend fun archiveUnchangedByCounterKey(counterKey: String, excludeId: Long, deletedAtMs: Long)
 
     @Query("DELETE FROM monitor_snapshots WHERE counterKey = :counterKey AND direction = 'UNCHANGED' AND id != :excludeId")
     suspend fun deleteUnchangedByCounterKey(counterKey: String, excludeId: Long): Int
 
+    @Query(
+        """
+        INSERT OR REPLACE INTO deleted_snapshots (id, monitorPreset, counterKey, timestampMs, previousCount, currentCount, delta, direction, rawCounterText, extractionSource, errorMessage, deletedAtMs)
+        SELECT id, monitorPreset, counterKey, timestampMs, previousCount, currentCount, delta, direction, rawCounterText, extractionSource, errorMessage, :deletedAtMs
+        FROM monitor_snapshots WHERE counterKey = :counterKey AND direction = 'ERROR' AND id != :excludeId
+        """
+    )
+    suspend fun archiveErrorsByCounterKey(counterKey: String, excludeId: Long, deletedAtMs: Long)
+
     @Query("DELETE FROM monitor_snapshots WHERE counterKey = :counterKey AND direction = 'ERROR' AND id != :excludeId")
     suspend fun deleteErrorsByCounterKey(counterKey: String, excludeId: Long): Int
+
+    @Query(
+        """
+        INSERT OR REPLACE INTO deleted_snapshots (id, monitorPreset, counterKey, timestampMs, previousCount, currentCount, delta, direction, rawCounterText, extractionSource, errorMessage, deletedAtMs)
+        SELECT id, monitorPreset, counterKey, timestampMs, previousCount, currentCount, delta, direction, rawCounterText, extractionSource, errorMessage, :deletedAtMs
+        FROM monitor_snapshots WHERE counterKey = :counterKey AND id != :excludeId AND direction = 'INCREASED' AND delta >= 1 AND delta <= 9 AND (previousCount IS NULL OR currentCount IS NULL OR (currentCount - previousCount) <= 9)
+        """
+    )
+    suspend fun archiveSmallIncreasesByCounterKey(counterKey: String, excludeId: Long, deletedAtMs: Long)
 
     @Query(
         "DELETE FROM monitor_snapshots WHERE counterKey = :counterKey AND id != :excludeId AND direction = 'INCREASED' AND delta >= 1 AND delta <= 9 AND (previousCount IS NULL OR currentCount IS NULL OR (currentCount - previousCount) <= 9)"
@@ -84,9 +130,27 @@ interface MonitorSnapshotDao {
     suspend fun deleteSmallIncreasesByCounterKey(counterKey: String, excludeId: Long): Int
 
     @Query(
+        """
+        INSERT OR REPLACE INTO deleted_snapshots (id, monitorPreset, counterKey, timestampMs, previousCount, currentCount, delta, direction, rawCounterText, extractionSource, errorMessage, deletedAtMs)
+        SELECT id, monitorPreset, counterKey, timestampMs, previousCount, currentCount, delta, direction, rawCounterText, extractionSource, errorMessage, :deletedAtMs
+        FROM monitor_snapshots WHERE counterKey = :counterKey AND id != :excludeId AND (direction = 'UNCHANGED' OR direction = 'ERROR' OR (direction = 'INCREASED' AND delta >= 1 AND delta <= 9 AND (previousCount IS NULL OR currentCount IS NULL OR (currentCount - previousCount) <= 9)))
+        """
+    )
+    suspend fun archiveAllCleanupByCounterKey(counterKey: String, excludeId: Long, deletedAtMs: Long)
+
+    @Query(
         "DELETE FROM monitor_snapshots WHERE counterKey = :counterKey AND id != :excludeId AND (direction = 'UNCHANGED' OR direction = 'ERROR' OR (direction = 'INCREASED' AND delta >= 1 AND delta <= 9 AND (previousCount IS NULL OR currentCount IS NULL OR (currentCount - previousCount) <= 9)))"
     )
     suspend fun deleteAllCleanupByCounterKey(counterKey: String, excludeId: Long): Int
+
+    @Query(
+        """
+        INSERT OR REPLACE INTO deleted_snapshots (id, monitorPreset, counterKey, timestampMs, previousCount, currentCount, delta, direction, rawCounterText, extractionSource, errorMessage, deletedAtMs)
+        SELECT id, monitorPreset, counterKey, timestampMs, previousCount, currentCount, delta, direction, rawCounterText, extractionSource, errorMessage, :deletedAtMs
+        FROM monitor_snapshots WHERE counterKey = :counterKey AND id != :excludeId
+        """
+    )
+    suspend fun archiveAllByCounterKey(counterKey: String, excludeId: Long, deletedAtMs: Long)
 
     @Query("DELETE FROM monitor_snapshots WHERE counterKey = :counterKey AND id != :excludeId")
     suspend fun clearByCounterKey(counterKey: String, excludeId: Long): Int

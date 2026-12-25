@@ -40,22 +40,26 @@ internal class MonitorRepositoryCleanupHelper(
 
     suspend fun clearHistoryByCounterKey(counterKey: String) {
         deleteKeepingLatest(counterKey) { latestId ->
+            snapshotDao.archiveAllByCounterKey(counterKey, latestId, System.currentTimeMillis())
             snapshotDao.clearByCounterKey(counterKey, latestId)
         }
     }
 
     suspend fun deleteUnchangedSnapshotsByCounterKey(counterKey: String): Int =
         deleteKeepingLatest(counterKey) { latestId ->
+            snapshotDao.archiveUnchangedByCounterKey(counterKey, latestId, System.currentTimeMillis())
             snapshotDao.deleteUnchangedByCounterKey(counterKey, latestId)
         }
 
     suspend fun deleteErrorSnapshotsByCounterKey(counterKey: String): Int =
         deleteKeepingLatest(counterKey) { latestId ->
+            snapshotDao.archiveErrorsByCounterKey(counterKey, latestId, System.currentTimeMillis())
             snapshotDao.deleteErrorsByCounterKey(counterKey, latestId)
         }
 
     suspend fun deleteSmallIncreasesByCounterKey(counterKey: String): Int =
         deleteKeepingLatest(counterKey) { latestId ->
+            snapshotDao.archiveSmallIncreasesByCounterKey(counterKey, latestId, System.currentTimeMillis())
             snapshotDao.deleteSmallIncreasesByCounterKey(counterKey, latestId)
         }
 
@@ -67,6 +71,7 @@ internal class MonitorRepositoryCleanupHelper(
 
         while (true) {
             val latestId = snapshotDao.getLatestSnapshotIdByCounterKey(counterKey) ?: break
+            snapshotDao.archiveAllCleanupByCounterKey(counterKey, latestId, System.currentTimeMillis())
             val deletedCount = snapshotDao.deleteAllCleanupByCounterKey(counterKey, latestId)
             if (deletedCount == 0) {
                 if (recalculatedOnce) break
@@ -113,6 +118,7 @@ internal class MonitorRepositoryCleanupHelper(
         val rawPrefs = settingsStore.rawDataFlow.first()
         val currentStats = settingsStore.readCounterStats(rawPrefs, counterKey)
 
+        snapshotDao.archiveSnapshotById(snapshotId, System.currentTimeMillis())
         snapshotDao.deleteSnapshotById(snapshotId)
         settingsStore.removeQuietAlertEvent(counterKey, target.timestampMs)
 

@@ -216,4 +216,8 @@
     <string name="shortcut_export_backup_long">تصدير نسخة احتياطي</string>
     <string name="shortcut_vip_red_short">فرز أرقام ريد</string>
     <string name="shortcut_vip_red_long">فرز أرقام ريد</string>
+    <string name="chart_custom_all_including_deleted_title">عرض الكل (شاملاً المحذوفة)</string>
+    <string name="chart_custom_all_including_deleted_subtitle">%1$s حالية + %2$s محذوفة = %3$s قراءة</string>
+    <string name="chart_custom_chip_with_deleted">الكل مع المحذوفة</string>
+    <string name="chart_deleted_point_badge">محذوفة</string>
 </resources>
