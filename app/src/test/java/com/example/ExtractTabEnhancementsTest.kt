@@ -96,6 +96,8 @@ class ExtractTabEnhancementsTest {
         assertNotNull(delta)
         assertEquals(2, delta?.addedCount)
         assertEquals(1, delta?.removedCount)
+        assertEquals(listOf("01033333333", "01044444444"), delta?.addedNumbers)
+        assertEquals(listOf("01011111111"), delta?.removedNumbers)
         assertNull(deltaMap["old"])
 
         val cmp = VipExtractionEnhancements.compareTwoRuns(newer, older)
@@ -253,5 +255,90 @@ class ExtractTabEnhancementsTest {
 
         prefs.clearCheckpoint(MonitorTarget.RED_URL)
         assertNull(prefs.readCheckpoint(MonitorTarget.RED_URL))
+    }
+
+    @Test
+    fun `shouldArchiveExtractionRun blocks stopped and incomplete runs below target`() {
+        assertFalse(
+            com.example.vip.shouldArchiveExtractionRun(
+                stoppedManually = true,
+                hasSortedNumbers = true,
+                hasAcceptedNumbers = true,
+                detectedCount = 100,
+                targetCount = 100L,
+            ),
+        )
+        assertFalse(
+            com.example.vip.shouldArchiveExtractionRun(
+                stoppedManually = false,
+                hasSortedNumbers = true,
+                hasAcceptedNumbers = true,
+                detectedCount = 99,
+                targetCount = 100L,
+            ),
+        )
+        assertTrue(
+            com.example.vip.shouldArchiveExtractionRun(
+                stoppedManually = false,
+                hasSortedNumbers = true,
+                hasAcceptedNumbers = true,
+                detectedCount = 100,
+                targetCount = 100L,
+            ),
+        )
+        assertTrue(
+            com.example.vip.shouldArchiveExtractionRun(
+                stoppedManually = false,
+                hasSortedNumbers = true,
+                hasAcceptedNumbers = true,
+                detectedCount = 12,
+                targetCount = null,
+            ),
+        )
+    }
+
+    @Test
+    fun `registryPriorityTier orders Group1 then Dual then accepted then rejected`() {
+        val base = com.example.vip.SpecAnalyzer.analyzeHtml(
+            rawHtml = """
+                <p>01099999999</p>
+                <p>01011111111</p>
+                <p>01022222222</p>
+                <p>01033333333</p>
+            """.trimIndent(),
+        )
+        val nums = base.analyzedNumbers
+        assertTrue(nums.size >= 4)
+
+        val rejected = nums[0].copy(
+            number = "01010000001",
+            primaryRule = null,
+            acceptanceStatus = com.example.vip.AcceptanceStatus.REJECTED,
+        )
+        val refOnly = nums[1].copy(
+            number = "01010000002",
+            primaryRule = com.example.vip.ClassificationRule.RULE_2_1,
+            acceptanceStatus = com.example.vip.AcceptanceStatus.ACCEPTED_REFERENCE_ONLY,
+        )
+        val dual = nums[2].copy(
+            number = "01090000003",
+            primaryRule = com.example.vip.ClassificationRule.RULE_2_1,
+            acceptanceStatus = com.example.vip.AcceptanceStatus.ACCEPTED_DUAL,
+        )
+        val group1 = nums[3].copy(
+            number = "01099999994",
+            primaryRule = com.example.vip.ClassificationRule.RULE_1_1,
+            acceptanceStatus = com.example.vip.AcceptanceStatus.ACCEPTED_PATTERN_ONLY,
+        )
+
+        val ordered = com.example.ui.vip.sortRegistryNumbers(
+            listOf(rejected, refOnly, dual, group1),
+            com.example.ui.vip.RegistrySortOrder.ACCEPTED_FIRST,
+        ).map { it.number }
+
+        assertEquals(
+            listOf("01099999994", "01090000003", "01010000002", "01010000001"),
+            ordered,
+        )
     }
 }

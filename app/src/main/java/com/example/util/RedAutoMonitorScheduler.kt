@@ -26,11 +26,11 @@ object RedAutoMonitorScheduler {
 
     const val INTERVAL_PHASE_1_SEC = 30
     const val INTERVAL_PHASE_2_OFF_PEAK_SEC = 3600
-    const val INTERVAL_PHASE_2_PEAK_SEC = 1800
+    const val INTERVAL_PHASE_2_PEAK_SEC = 900
     const val INTERVAL_PHASE_3_OFF_PEAK_SEC = 900
-    const val INTERVAL_PHASE_3_PEAK_SEC = 180
+    const val INTERVAL_PHASE_3_PEAK_SEC = 120
     const val INTERVAL_PHASE_4_OFF_PEAK_SEC = 600
-    const val INTERVAL_PHASE_4_PEAK_SEC = 120
+    const val INTERVAL_PHASE_4_PEAK_SEC = 60
 
     data class SurgeHistorySummary(
         val surgeHours: BooleanArray,

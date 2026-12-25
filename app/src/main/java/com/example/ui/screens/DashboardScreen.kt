@@ -70,6 +70,7 @@ fun DashboardScreen(
     onDeleteAllCleanupSnapshots: ((counterKey: String, label: String) -> Unit)? = null,
     onDeleteSnapshot: ((snapshotId: Long) -> Unit)? = null,
     onSelectInterval: ((counterKey: String, intervalSeconds: Int) -> Unit)? = null,
+    onSelectAutoSmart: ((counterKey: String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val prefs = state.prefs
@@ -147,10 +148,15 @@ fun DashboardScreen(
                         snap.timestampMs == state.firstValidTimestampMs)
             }
     }
-    val peakSurgeHours = remember(activeHeatmapSnapshots) {
-        com.example.util.RedAutoMonitorScheduler.summarizeSurges(activeHeatmapSnapshots).surgeHours
+    val isRedActive = prefs.activeCounterKey == MonitorTarget.KEY_RED
+    val peakSurgeHours = remember(isRedActive, activeHeatmapSnapshots) {
+        if (isRedActive) {
+            com.example.util.RedAutoMonitorScheduler.summarizeSurges(activeHeatmapSnapshots).surgeHours
+        } else {
+            BooleanArray(0)
+        }
     }
-    val isRedAutoSmart = prefs.activeCounterKey == MonitorTarget.KEY_RED &&
+    val isRedAutoSmart = isRedActive &&
         activeProfile?.config?.autoSmartMonitoringEnabled == true
     val redAutoSchedule = remember(isRedAutoSmart, activeHeatmapSnapshots, nowMs / 30_000L, effectiveLastSuddenIncreaseTimestampMs) {
         if (!isRedAutoSmart) null
@@ -193,6 +199,13 @@ fun DashboardScreen(
     val onSelectIntervalForActive: ((Int) -> Unit)? = remember(onSelectInterval, prefs.activeCounterKey) {
         onSelectInterval?.let { callback ->
             { sec: Int -> callback(prefs.activeCounterKey, sec) }
+        }
+    }
+    val onSelectAutoSmartForActive: (() -> Unit)? = remember(onSelectAutoSmart, prefs.activeCounterKey, isRedActive) {
+        if (isRedActive && onSelectAutoSmart != null) {
+            { onSelectAutoSmart(prefs.activeCounterKey) }
+        } else {
+            null
         }
     }
     val onSelectChartWindow = remember { { window: ChartTimeWindow -> selectedChartWindowName = window.name } }
@@ -275,6 +288,7 @@ fun DashboardScreen(
                 availableIntervals = availableIntervals,
                 selectedIntervalSeconds = activeIntervalSeconds,
                 onSelectInterval = onSelectIntervalForActive,
+                onSelectAutoSmart = onSelectAutoSmartForActive,
                 isAutoSmartMode = redAutoSchedule != null,
                 isAutoSmartPeak = redAutoSchedule?.isPeak == true,
             )

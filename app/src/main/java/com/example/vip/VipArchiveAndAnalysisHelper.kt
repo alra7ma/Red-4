@@ -77,12 +77,27 @@ internal fun applyVipAnalysisToUiState(
     )
 }
 
+internal fun shouldArchiveExtractionRun(
+    stoppedManually: Boolean,
+    hasSortedNumbers: Boolean,
+    hasAcceptedNumbers: Boolean,
+    detectedCount: Int,
+    targetCount: Long?,
+): Boolean {
+    if (stoppedManually || !hasSortedNumbers || !hasAcceptedNumbers) return false
+    val safeTarget = targetCount?.takeIf { it > 0L }
+    return safeTarget == null || detectedCount.toLong() >= safeTarget
+}
+
 internal suspend fun analyzeAndArchiveVipHtml(
     normalizedSource: String,
     html: String,
     archiveStore: VipRunArchiveStore,
     runsForSource: (String) -> List<VipArchivedRun>,
     surgeTimestampsForSource: (String) -> List<Long>,
+    stoppedManually: Boolean = false,
+    detectedCount: Int = 0,
+    targetCount: Long? = null,
     onTelemetry: (VipAnalysisTelemetry) -> Unit,
 ): Triple<VipAnalysisResult, VipArchivedRun?, SourceComparisonState> {
     var lastTelemetryEmitMs = 0L
@@ -100,7 +115,15 @@ internal suspend fun analyzeAndArchiveVipHtml(
     }
     val hasSortedNumbers = result.analyzedNumbers.isNotEmpty()
     val hasAcceptedNumbers = result.acceptedCount > 0
-    val savedRun = if (hasSortedNumbers && hasAcceptedNumbers) {
+    val effectiveDetectedCount = maxOf(detectedCount, result.analyzedNumbers.size)
+    val shouldArchive = shouldArchiveExtractionRun(
+        stoppedManually = stoppedManually,
+        hasSortedNumbers = hasSortedNumbers,
+        hasAcceptedNumbers = hasAcceptedNumbers,
+        detectedCount = effectiveDetectedCount,
+        targetCount = targetCount,
+    )
+    val savedRun = if (shouldArchive) {
         val isFirstAfterIncrease = VipRunArchiveSerializer.shouldMarkNewRunAsFirstAfterIncrease(
             existingRunsForSource = runsForSource(normalizedSource),
             surgeTimestampsMs = surgeTimestampsForSource(normalizedSource),

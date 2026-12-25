@@ -37,7 +37,9 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.icons.AppIcons
 import com.example.ui.theme.SignalAmber
 import com.example.util.copyPlainTextToClipboard
+import com.example.vip.AcceptanceStatus
 import com.example.vip.AnalyzedNumber
+import com.example.vip.ClassificationGroup
 import com.example.vip.VipAnalysisResult
 
 enum class RegistryFilterMode {
@@ -53,6 +55,11 @@ enum class RegistrySortOrder(val label: String) {
     REJECTED_FIRST("المرفوض أولاً"),
 }
 
+enum class RegistryAcceptedDisplayMode(val label: String) {
+    BY_GROUP("مجموعات"),
+    LIST("قائمة"),
+}
+
 enum class RegistrySearchMode(val label: String) {
     CONTAINS("الرقم يشمل"),
     STARTS_WITH("الرقم يبدأ بـ"),
@@ -62,17 +69,25 @@ enum class RegistrySearchMode(val label: String) {
 internal fun isRegistryItemAccepted(item: AnalyzedNumber): Boolean =
     item.isAccepted && item.primaryRule != null
 
+internal fun registryPriorityTier(item: AnalyzedNumber): Int = when {
+    item.primaryGroup == ClassificationGroup.GROUP_1 -> 0
+    item.acceptanceStatus == AcceptanceStatus.ACCEPTED_DUAL -> 1
+    isRegistryItemAccepted(item) -> 2
+    else -> 3
+}
+
 internal fun sortRegistryNumbers(
     items: List<AnalyzedNumber>,
     sortOrder: RegistrySortOrder,
 ): List<AnalyzedNumber> = when (sortOrder) {
     RegistrySortOrder.ASCENDING -> items.sortedBy { it.number }
     RegistrySortOrder.ACCEPTED_FIRST -> items.sortedWith(
-        compareByDescending<AnalyzedNumber> { isRegistryItemAccepted(it) }
+        compareBy<AnalyzedNumber> { registryPriorityTier(it) }
             .thenBy { it.number },
     )
     RegistrySortOrder.REJECTED_FIRST -> items.sortedWith(
         compareBy<AnalyzedNumber> { isRegistryItemAccepted(it) }
+            .thenBy { if (isRegistryItemAccepted(it)) registryPriorityTier(it) else 0 }
             .thenBy { it.number },
     )
 }
@@ -108,7 +123,7 @@ internal fun matchesRegistrySearch(
 }
 
 private val REGISTRY_UNIFIED_COMPARATOR =
-    compareByDescending<AnalyzedNumber> { isRegistryItemAccepted(it) }
+    compareBy<AnalyzedNumber> { registryPriorityTier(it) }
         .thenBy { if (isRegistryItemAccepted(it)) it.primaryGroup.ordinal else Int.MAX_VALUE }
         .thenBy { it.number }
 
@@ -171,6 +186,7 @@ fun RegistryTabScreen(
         )
     }
     var sortOrder by remember { mutableStateOf(RegistrySortOrder.ACCEPTED_FIRST) }
+    var acceptedDisplayMode by remember { mutableStateOf(RegistryAcceptedDisplayMode.BY_GROUP) }
     var searchQuery by remember { mutableStateOf("") }
     var searchMode by remember { mutableStateOf(RegistrySearchMode.CONTAINS) }
 
@@ -187,12 +203,15 @@ fun RegistryTabScreen(
         sortRegistryNumbers(analysisResult.analyzedNumbers, sortOrder)
     }
 
-    val allAcceptedSorted = remember(analysisResult.analyzedNumbers) {
-        analysisResult.analyzedNumbers
+    val allAcceptedSorted = remember(analysisResult.analyzedNumbers, acceptedDisplayMode) {
+        val base = analysisResult.analyzedNumbers
             .asSequence()
             .filter { isRegistryItemAccepted(it) }
-            .sortedWith(REGISTRY_UNIFIED_COMPARATOR)
-            .toList()
+        if (acceptedDisplayMode == RegistryAcceptedDisplayMode.LIST) {
+            base.sortedBy { it.number }.toList()
+        } else {
+            base.sortedWith(REGISTRY_UNIFIED_COMPARATOR).toList()
+        }
     }
 
     val allNewNumbersSorted = remember(analysisResult.analyzedNumbers, allAddedAfterIncreaseNumbers, sortOrder) {
@@ -229,7 +248,7 @@ fun RegistryTabScreen(
         }
     }
 
-    val showStatusBadge = activeMode == RegistryFilterMode.ALL_NUMBERS ||
+    val isAllOrAllNewMode = activeMode == RegistryFilterMode.ALL_NUMBERS ||
         activeMode == RegistryFilterMode.ALL_NEW_NUMBERS
 
     Box(
@@ -266,11 +285,18 @@ fun RegistryTabScreen(
                 )
             }
 
-            if (showStatusBadge) {
+            if (isAllOrAllNewMode) {
                 item(key = "registry_sort_bar_item") {
                     RegistrySortOrderBar(
                         selectedOrder = sortOrder,
                         onSelectOrder = { sortOrder = it },
+                    )
+                }
+            } else {
+                item(key = "registry_accepted_display_bar_item") {
+                    RegistryAcceptedDisplayBar(
+                        selectedMode = acceptedDisplayMode,
+                        onSelectMode = { acceptedDisplayMode = it },
                     )
                 }
             }
@@ -298,7 +324,7 @@ fun RegistryTabScreen(
                 }
             }
 
-            if (allAcceptedSorted.any { it.number !in starredNumbers }) {
+            if (!isAllOrAllNewMode && allAcceptedSorted.any { it.number !in starredNumbers }) {
                 item(key = "registry_add_all_to_vault") {
                     FilledTonalButton(
                         onClick = { onAddAllToVault(allAcceptedSorted) },
@@ -409,7 +435,7 @@ fun RegistryTabScreen(
                             onCopied("تم نسخ ${item.number}")
                         },
                         onReserve = { onReserveNumber(item.number) },
-                        showStatusBadge = showStatusBadge,
+                        showStatusBadge = false,
                     )
                 }
             }

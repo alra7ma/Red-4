@@ -101,7 +101,8 @@ class VipReserveAndFamiliesTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("registry_card_01000007777").assertIsDisplayed()
         composeRule.onNodeWithTag("registry_card_01012345678").performScrollTo().assertIsDisplayed()
-        composeRule.onNode(hasText("مرفوض")).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(hasText("مرفوض")).assertDoesNotExist()
+        composeRule.onNodeWithTag("registry_add_all_to_vault_button").assertDoesNotExist()
 
         // First run after increase: 4 buttons inside ONE unified box
         showFlag.value = true
@@ -116,21 +117,26 @@ class VipReserveAndFamiliesTest {
         composeRule.onNode(hasText("كل الأرقام المقبولة")).assertIsDisplayed()
         composeRule.onNode(hasText("الأرقام الجديدة المقبولة")).assertIsDisplayed()
 
-        // All new numbers shows both accepted and rejected with status badges inline
+        // All new numbers shows both accepted and rejected with clean green/red frames only
         composeRule.onNodeWithTag("registry_filter_all_new_numbers").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("registry_card_01000007777").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("registry_card_01012345678").performScrollTo().assertIsDisplayed()
-        composeRule.onNode(hasText("مرفوض")).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(hasText("مرفوض")).assertDoesNotExist()
+        composeRule.onNodeWithTag("registry_add_all_to_vault_button").assertDoesNotExist()
 
         // New accepted only -> empty because newlyArrivedNumbers wasn't supplied
         composeRule.onNodeWithTag("registry_filter_new_only").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("registry_new_only_empty").assertIsDisplayed()
 
-        // All accepted -> shows only accepted card
+        // All accepted -> shows only accepted card plus groups/list toggle and add-all button
         composeRule.onNodeWithTag("registry_filter_all_accepted").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("registry_accepted_display_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_accepted_display_BY_GROUP").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_accepted_display_LIST").assertIsDisplayed()
+        composeRule.onNodeWithTag("registry_add_all_to_vault_button").assertIsDisplayed()
         composeRule.onNodeWithTag("registry_card_01000007777").assertIsDisplayed()
         composeRule.onNodeWithTag("registry_card_01012345678").assertDoesNotExist()
     }

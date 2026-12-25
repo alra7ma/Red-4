@@ -492,18 +492,25 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch { vaultStore.clearAllForSource(activeSource) }
     }
 
-    private fun runHtmlAnalysis(sourceUrl: String, html: String, completionNotice: String?, stoppedManually: Boolean) {
+    private fun runHtmlAnalysis(sourceUrl: String, html: String, completionNotice: String?, stoppedManually: Boolean, detectedCount: Int, targetCount: Long?) {
         val normalizedSource = normalizeVipSourceUrl(sourceUrl)
         viewModelScope.launch {
             if (normalizeVipSourceUrl(_uiState.value.targetUrl) == normalizedSource) _uiState.update { it.copy(isAnalyzing = true, analysisTelemetry = VipAnalysisTelemetry()) }
-            val (result, savedRun, cmp) = analyzeAndArchiveVipHtml(normalizedSource, html, archiveStore, ::runsForSource, ::surgeTimestampsForSource) { telemetry ->
+            val (result, savedRun, cmp) = analyzeAndArchiveVipHtml(normalizedSource, html, archiveStore, ::runsForSource, ::surgeTimestampsForSource, stoppedManually, detectedCount, targetCount) { telemetry ->
                 if (normalizeVipSourceUrl(_uiState.value.targetUrl) == normalizedSource) {
                     _uiState.update { s -> if (s.analysisTelemetry.analyzedCount == telemetry.analyzedCount && s.analysisTelemetry.totalCount == telemetry.totalCount) s else s.copy(analysisTelemetry = telemetry) }
                 }
             }
-            sessions[normalizedSource] = applyVipAnalysisToSession(sessions[normalizedSource] ?: VipSourceSession(), result, savedRun, cmp, completionNotice, stoppedManually)
+            val safeTarget = targetCount?.takeIf { it > 0L }
+            val effectiveCount = maxOf(detectedCount, result.analyzedNumbers.size)
+            val finalNotice = if (savedRun == null && result.acceptedCount > 0 && !stoppedManually && safeTarget != null && effectiveCount.toLong() < safeTarget) {
+                "لم تُحفظ الجولة في الأرشيف لعدم اكتمال الوصول للعداد ($effectiveCount/$safeTarget)"
+            } else {
+                completionNotice
+            }
+            sessions[normalizedSource] = applyVipAnalysisToSession(sessions[normalizedSource] ?: VipSourceSession(), result, savedRun, cmp, finalNotice, stoppedManually)
             if (normalizeVipSourceUrl(_uiState.value.targetUrl) == normalizedSource) {
-                _uiState.update { s -> applyVipAnalysisToUiState(s, result, savedRun, cmp, completionNotice, stoppedManually) }
+                _uiState.update { s -> applyVipAnalysisToUiState(s, result, savedRun, cmp, finalNotice, stoppedManually) }
             }
             if (result.acceptedCount == 0) autoLoadLatestArchivedRunIfNeeded(normalizedSource)
         }
@@ -536,7 +543,7 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
             val wasManualStop = userStoppedManually
             _uiState.update { it.copy(progress = it.progress.copy(isRunning = false, isPaused = false, hasCheckpoint = false, checkpointDetectedCount = 0, detectedCount = detectedCount, statusText = reason)) }
             viewModelScope.launch { specPrefsStore.clearCheckpoint(runSource) }
-            runHtmlAnalysis(runSource, htmlChunks, reason, wasManualStop)
+            runHtmlAnalysis(runSource, htmlChunks, reason, wasManualStop, detectedCount, expectedTargetCount)
         }
         @JavascriptInterface
         fun onError(errorMessage: String) {

@@ -88,6 +88,17 @@ internal fun AppShellTabContent(
                     ),
                 )
             },
+            onSelectAutoSmart = { counterKey ->
+                if (counterKey == MonitorTarget.KEY_RED) {
+                    val existingCfg = state.counters.firstOrNull { it.key == counterKey }?.config ?: CounterConfig()
+                    viewModel.updateCounterConfig(
+                        counterKey = counterKey,
+                        config = existingCfg.copy(
+                            autoSmartMonitoringEnabled = true,
+                        ),
+                    )
+                }
+            },
         )
 
         AppTab.LIVE_PAGE -> LiveWebViewScreen(

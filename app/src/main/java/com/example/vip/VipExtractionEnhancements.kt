@@ -12,6 +12,8 @@ data class VipRunDeltaSummary(
     val removedCount: Int,
     val hasBaseline: Boolean,
     val usedFullUnique: Boolean,
+    val addedNumbers: List<String> = emptyList(),
+    val removedNumbers: List<String> = emptyList(),
 )
 
 data class VipTwoRunComparison(
@@ -117,13 +119,15 @@ object VipExtractionEnhancements {
             val useFull = prevFull && curFull
             val basePrev = if (useFull) prevSet else prev.acceptedNumbers.toSet()
             val baseCur = if (useFull) curSet else cur.acceptedNumbers.toSet()
-            val added = baseCur.count { it !in basePrev }
-            val removed = basePrev.count { it !in baseCur }
+            val addedList = baseCur.filter { it !in basePrev }.sorted()
+            val removedList = basePrev.filter { it !in baseCur }.sorted()
             result[cur.id] = VipRunDeltaSummary(
-                addedCount = added,
-                removedCount = removed,
+                addedCount = addedList.size,
+                removedCount = removedList.size,
                 hasBaseline = true,
                 usedFullUnique = useFull,
+                addedNumbers = addedList,
+                removedNumbers = removedList,
             )
         }
         return result

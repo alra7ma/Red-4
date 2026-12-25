@@ -135,10 +135,11 @@ internal fun HeroIntervalPill(
     availableIntervals: List<Int>,
     selectedIntervalSeconds: Int?,
     onSelectInterval: ((Int) -> Unit)?,
+    onSelectAutoSmart: (() -> Unit)? = null,
     isAutoSmartMode: Boolean = false,
     isAutoSmartPeak: Boolean = false,
 ) {
-    val canPickInterval = onSelectInterval != null && availableIntervals.isNotEmpty()
+    val canPickInterval = (onSelectInterval != null && availableIntervals.isNotEmpty()) || onSelectAutoSmart != null
     var showIntervalMenu by remember { mutableStateOf(false) }
     val targetPillColor = when {
         isPausedNoInternet -> SignalAmber.copy(alpha = 0.22f)
@@ -213,8 +214,45 @@ internal fun HeroIntervalPill(
                 onDismissRequest = { showIntervalMenu = false },
                 modifier = Modifier.testTag("hero_interval_menu"),
             ) {
+                if (onSelectAutoSmart != null) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "مراقبة تلقائية ذكية",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isAutoSmartMode) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isAutoSmartMode) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface,
+                            )
+                        },
+                        leadingIcon = {
+                            if (isAutoSmartMode) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = AppIcons.Filled.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = GeminiViolet,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        },
+                        onClick = {
+                            showIntervalMenu = false
+                            onSelectAutoSmart()
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("hero_interval_option_auto_smart"),
+                    )
+                }
                 availableIntervals.forEach { sec ->
-                    val isSelected = selectedIntervalSeconds == sec
+                    val isSelected = !isAutoSmartMode && selectedIntervalSeconds == sec
                     val label = IntervalDurationHelper.formatEveryArabic(sec)
                     DropdownMenuItem(
                         text = {
@@ -238,7 +276,7 @@ internal fun HeroIntervalPill(
                         },
                         onClick = {
                             showIntervalMenu = false
-                            onSelectInterval(sec)
+                            onSelectInterval?.invoke(sec)
                         },
                         modifier = Modifier
                             .heightIn(min = 48.dp)

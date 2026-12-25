@@ -108,7 +108,7 @@ fun SettingsMonitoringContent(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "30ث أول 15د • 1س/30د حتى 22س • 15د/3د حتى 46س • 10د/2د بعدها",
+                                text = "30ث أول 15د • 1س/15د حتى 22س • 15د/2د حتى 46س • 10د/1د بعدها",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (profile.config.autoSmartMonitoringEnabled) redAccent
                                 else MaterialTheme.colorScheme.onSurfaceVariant,

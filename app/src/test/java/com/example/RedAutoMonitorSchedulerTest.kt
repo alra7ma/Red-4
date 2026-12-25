@@ -57,25 +57,25 @@ class RedAutoMonitorSchedulerTest {
         assertEquals(30, p1.intervalSeconds)
         assertEquals(1, p1.phaseNumber)
 
-        // Phase 2: 15m..22h => 60m off-peak / 30m peak
+        // Phase 2: 15m..22h => 60m off-peak / 15m peak
         val p2Off = RedAutoMonitorScheduler.resolveScheduleFromSummary(at(20, 12, 0), surgeAt, hours, zone)
         assertEquals(3600, p2Off.intervalSeconds)
         assertFalse(p2Off.isPeak)
         val p2Peak = RedAutoMonitorScheduler.resolveScheduleFromSummary(at(20, 14, 0), surgeAt, hours, zone)
-        assertEquals(1800, p2Peak.intervalSeconds)
+        assertEquals(900, p2Peak.intervalSeconds)
         assertTrue(p2Peak.isPeak)
 
-        // Phase 3: 22h..46h => 15m off-peak / 3m peak
+        // Phase 3: 22h..46h => 15m off-peak / 2m peak
         val p3Off = RedAutoMonitorScheduler.resolveScheduleFromSummary(at(21, 10, 0), surgeAt, hours, zone)
         assertEquals(900, p3Off.intervalSeconds)
         val p3Peak = RedAutoMonitorScheduler.resolveScheduleFromSummary(at(21, 14, 0), surgeAt, hours, zone)
-        assertEquals(180, p3Peak.intervalSeconds)
+        assertEquals(120, p3Peak.intervalSeconds)
 
-        // Phase 4: >46h => 10m off-peak / 2m peak
+        // Phase 4: >46h => 10m off-peak / 1m peak
         val p4Off = RedAutoMonitorScheduler.resolveScheduleFromSummary(at(22, 10, 0), surgeAt, hours, zone)
         assertEquals(600, p4Off.intervalSeconds)
         val p4Peak = RedAutoMonitorScheduler.resolveScheduleFromSummary(at(22, 14, 0), surgeAt, hours, zone)
-        assertEquals(120, p4Peak.intervalSeconds)
+        assertEquals(60, p4Peak.intervalSeconds)
     }
 
     @Test

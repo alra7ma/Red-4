@@ -82,6 +82,7 @@ fun HeroCounterCard(
     availableIntervals: List<Int> = emptyList(),
     selectedIntervalSeconds: Int? = null,
     onSelectInterval: ((Int) -> Unit)? = null,
+    onSelectAutoSmart: (() -> Unit)? = null,
     isAutoSmartMode: Boolean = false,
     isAutoSmartPeak: Boolean = false,
 ) {
@@ -201,6 +202,7 @@ fun HeroCounterCard(
                         availableIntervals = availableIntervals,
                         selectedIntervalSeconds = selectedIntervalSeconds,
                         onSelectInterval = onSelectInterval,
+                        onSelectAutoSmart = onSelectAutoSmart,
                         isAutoSmartMode = isAutoSmartMode,
                         isAutoSmartPeak = isAutoSmartPeak,
                     )
@@ -233,7 +235,7 @@ fun HeroCounterCard(
                                 }
                             }
                         }
-                        if (isMonitoringActive && remainingSeconds != null && !isCheckingNow) {
+                        if (isMonitoringActive && remainingSeconds != null) {
                             val formattedRemaining = IntervalDurationHelper.formatCountdownArabic(remainingSeconds)
                             Surface(
                                 shape = MaterialTheme.shapes.small,

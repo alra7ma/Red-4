@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,6 +37,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ui.icons.AppIcons
 import com.example.ui.theme.LocalOledProMode
@@ -77,15 +80,15 @@ internal fun AnalyzedNumberCard(
 ) {
     val palette = VipColors.statusPalette(item.acceptanceStatus)
     val isOled = LocalOledProMode.current
-    val isElite = item.primaryGroup == ClassificationGroup.GROUP_1
+    val isGroup1 = item.primaryGroup == ClassificationGroup.GROUP_1
     val isDual = item.acceptanceStatus == AcceptanceStatus.ACCEPTED_DUAL
     val isRejected = item.acceptanceStatus == AcceptanceStatus.REJECTED
+    val borderAccent = if (isRejected) palette.content else SignalEmerald
     val cardBorder = when {
-        isRejected -> BorderStroke(1.2.dp, palette.content.copy(alpha = 0.65f))
-        isNewDrop -> BorderStroke(1.3.dp, SignalEmerald.copy(alpha = 0.72f))
-        isOled && isElite -> BorderStroke(1.2.dp, palette.content.copy(alpha = 0.6f))
-        isOled -> BorderStroke(1.dp, palette.content.copy(alpha = 0.38f))
-        else -> BorderStroke(1.dp, palette.content.copy(alpha = 0.25f))
+        isRejected -> BorderStroke(1.3.dp, borderAccent.copy(alpha = 0.72f))
+        isNewDrop -> BorderStroke(1.3.dp, SignalEmerald.copy(alpha = 0.85f))
+        isOled && isGroup1 -> BorderStroke(1.3.dp, SignalEmerald.copy(alpha = 0.78f))
+        else -> BorderStroke(1.2.dp, SignalEmerald.copy(alpha = 0.62f))
     }
 
     Card(
@@ -106,13 +109,7 @@ internal fun AnalyzedNumberCard(
                 modifier = Modifier
                     .width(4.dp)
                     .fillMaxHeight()
-                    .background(
-                        when {
-                            isRejected -> palette.content
-                            isNewDrop -> SignalEmerald
-                            else -> palette.content
-                        },
-                    ),
+                    .background(borderAccent),
             )
             Column(
                 modifier = Modifier
@@ -187,39 +184,34 @@ internal fun AnalyzedNumberCard(
                         }
                     }
 
-                    if (showStatusBadge || isDual || isNewDrop) {
+                    if (isGroup1 || isDual || isNewDrop) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier.padding(bottom = 4.dp),
                         ) {
-                            if (showStatusBadge) {
-                                val statusText = when (item.acceptanceStatus) {
-                                    AcceptanceStatus.ACCEPTED_DUAL -> "مقبول • مرجعي ونمطي معاً"
-                                    AcceptanceStatus.ACCEPTED_REFERENCE_ONLY -> "مقبول • مرجعي فقط"
-                                    AcceptanceStatus.ACCEPTED_PATTERN_ONLY -> "مقبول • نمطي فقط"
-                                    AcceptanceStatus.REJECTED -> "مرفوض"
-                                }
+                            if (isGroup1) {
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = palette.container,
+                                    color = VipColors.GeminiSapphire.copy(alpha = 0.16f),
                                 ) {
                                     Text(
-                                        text = statusText,
-                                        color = palette.content,
+                                        text = "المجموعة 1",
+                                        color = VipColors.GeminiSapphire,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
                                 }
-                            } else if (isDual) {
+                            }
+                            if (isDual) {
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = palette.container,
+                                    color = SignalEmerald.copy(alpha = 0.16f),
                                 ) {
                                     Text(
                                         text = "مرجعي ونمطي معاً",
-                                        color = palette.content,
+                                        color = SignalEmerald,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -279,6 +271,76 @@ internal fun ReserveNumberChipButton(
                 softWrap = false,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
             )
+        }
+    }
+}
+
+@Composable
+internal fun RegistryAcceptedDisplayBar(
+    selectedMode: RegistryAcceptedDisplayMode,
+    onSelectMode: (RegistryAcceptedDisplayMode) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("registry_accepted_display_bar"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RegistryAcceptedDisplayMode.entries.forEach { mode ->
+                val selected = mode == selectedMode
+                val (selBg, selFg, selBorder) = when (mode) {
+                    RegistryAcceptedDisplayMode.BY_GROUP -> Triple(
+                        SignalEmerald.copy(alpha = 0.16f),
+                        SignalEmerald,
+                        SignalEmerald,
+                    )
+                    RegistryAcceptedDisplayMode.LIST -> Triple(
+                        VipColors.GeminiSapphire.copy(alpha = 0.16f),
+                        VipColors.GeminiSapphire,
+                        VipColors.GeminiSapphire,
+                    )
+                }
+                Surface(
+                    onClick = { onSelectMode(mode) },
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (selected) selBg else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                    border = if (selected) {
+                        BorderStroke(1.25.dp, selBorder)
+                    } else {
+                        BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("registry_accepted_display_${mode.name}"),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = mode.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                            color = if (selected) selFg else MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
 }

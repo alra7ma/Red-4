@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -270,6 +271,8 @@ internal fun ExtractArchiveRunCard(
     onLongPressCompare: () -> Unit = {},
     onTogglePin: () -> Unit = {},
     onEditNoteAndTag: () -> Unit = {},
+    onClickAdded: (List<String>) -> Unit = {},
+    onClickRemoved: (List<String>) -> Unit = {},
     onRequestDelete: () -> Unit,
 ) {
     val hasGroup1 = run.group1Count > 0
@@ -419,22 +422,38 @@ internal fun ExtractArchiveRunCard(
             if (deltaSummary != null && deltaSummary.hasBaseline && (deltaSummary.addedCount > 0 || deltaSummary.removedCount > 0)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (deltaSummary.addedCount > 0) {
-                        Surface(shape = RoundedCornerShape(6.dp), color = SignalEmerald.copy(alpha = 0.14f)) {
+                        Surface(
+                            onClick = { onClickAdded(deltaSummary.addedNumbers) },
+                            shape = RoundedCornerShape(6.dp),
+                            color = SignalEmerald.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, SignalEmerald.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("vip_archive_delta_added_${run.id}"),
+                        ) {
                             Text(
                                 text = "+${deltaSummary.addedCount} جديدة",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold),
                                 color = SignalEmerald,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp),
                             )
                         }
                     }
                     if (deltaSummary.removedCount > 0) {
-                        Surface(shape = RoundedCornerShape(6.dp), color = SignalAmber.copy(alpha = 0.14f)) {
+                        Surface(
+                            onClick = { onClickRemoved(deltaSummary.removedNumbers) },
+                            shape = RoundedCornerShape(6.dp),
+                            color = SignalAmber.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, SignalAmber.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("vip_archive_delta_removed_${run.id}"),
+                        ) {
                             Text(
                                 text = "-${deltaSummary.removedCount} اختفت",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold),
                                 color = SignalAmber,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp),
                             )
                         }
                     }

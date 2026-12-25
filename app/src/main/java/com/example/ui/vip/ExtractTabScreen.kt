@@ -24,11 +24,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ui.icons.AppIcons
 import com.example.ui.theme.SignalAmber
+import com.example.ui.theme.SignalEmerald
 import com.example.vip.VipArchivedRun
 import com.example.vip.VipDiagnosticReport
 import com.example.vip.VipExtractionEnhancements
@@ -50,6 +52,7 @@ fun ExtractTabScreen(
     var compareAnchorRunId by remember { mutableStateOf<String?>(null) }
     var activeComparison by remember { mutableStateOf<VipTwoRunComparison?>(null) }
     var diagnosticReport by remember { mutableStateOf<VipDiagnosticReport?>(null) }
+    var activeDeltaDialog by remember { mutableStateOf<Triple<String, List<String>, Color>?>(null) }
     var toggledWeekKeys by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
 
     val pinnedRuns = remember(uiState.archivedRuns) {
@@ -130,6 +133,15 @@ fun ExtractTabScreen(
             report = report,
             onRetry = viewModel::reloadAndStartExtraction,
             onDismiss = { diagnosticReport = null },
+        )
+    }
+
+    activeDeltaDialog?.let { (title, numbers, accent) ->
+        DeltaNumbersListDialog(
+            title = title,
+            numbers = numbers,
+            accentColor = accent,
+            onDismiss = { activeDeltaDialog = null },
         )
     }
 
@@ -267,6 +279,8 @@ fun ExtractTabScreen(
                             onLongPressCompare = { handleCompareTrigger(run) },
                             onTogglePin = { viewModel.togglePinRun(run.id) },
                             onEditNoteAndTag = { noteTargetRun = run },
+                            onClickAdded = { nums -> activeDeltaDialog = Triple("الأرقام الجديدة", nums, SignalEmerald) },
+                            onClickRemoved = { nums -> activeDeltaDialog = Triple("الأرقام المختفية", nums, SignalAmber) },
                             onRequestDelete = {
                                 pendingDeleteRun = run
                                 deleteRunConfirmStep = 1
@@ -306,6 +320,8 @@ fun ExtractTabScreen(
                                 onLongPressCompare = { handleCompareTrigger(run) },
                                 onTogglePin = { viewModel.togglePinRun(run.id) },
                                 onEditNoteAndTag = { noteTargetRun = run },
+                                onClickAdded = { nums -> activeDeltaDialog = Triple("الأرقام الجديدة", nums, SignalEmerald) },
+                                onClickRemoved = { nums -> activeDeltaDialog = Triple("الأرقام المختفية", nums, SignalAmber) },
                                 onRequestDelete = {
                                     pendingDeleteRun = run
                                     deleteRunConfirmStep = 1
