@@ -390,26 +390,6 @@ internal suspend fun runFillUserDetailsLoop(
     }
 }
 
-/** Read-only detector loop: waits for the user to tap "لنفسي" manually, then invokes [onMyselfSelected]. */
-internal suspend fun runMyselfSelectedDetectorLoop(
-    webView: WebView,
-    isPromptShowing: () -> Boolean,
-    isWebViewAlive: () -> Boolean,
-    isPageTrusted: () -> Boolean,
-    isLoading: () -> Boolean,
-    onMyselfSelected: () -> Unit,
-) {
-    val detectMyselfJs = VodafoneReserveScript.buildDetectMyselfSelectedJs()
-    while (isPromptShowing() && isWebViewAlive() && isPageTrusted() && !isLoading()) {
-        delay(100L)
-        val parsed = webView.evaluateJsonObject(detectMyselfJs) ?: continue
-        if (parsed.optBoolean("selected", false)) {
-            onMyselfSelected()
-            break
-        }
-    }
-}
-
 /** Post-payment checkout runner: clicks "المتابعة إلى الدفع" then centers "إتمام عملية الشراء" without clicking. */
 internal suspend fun runCheckoutPhaseLoop(
     webView: WebView,

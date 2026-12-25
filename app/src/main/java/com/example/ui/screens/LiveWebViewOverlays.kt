@@ -74,6 +74,7 @@ internal fun BoxScope.LiveWebViewOverlays(
     isLoading: Boolean,
     loadProgress: Int,
     showChooseMyselfPrompt: Boolean,
+    myselfScreenTapCount: Int = 0,
     showNoUsersBanner: Boolean,
     reserveStatusText: String?,
     pickerUsers: List<ReserveUserProfile>?,
@@ -98,6 +99,7 @@ internal fun BoxScope.LiveWebViewOverlays(
 
     if (showChooseMyselfPrompt) {
         ChooseMyselfPromptCard(
+            screenTapCount = myselfScreenTapCount,
             onDismiss = onDismissMyselfPrompt,
             onContinueNow = onContinueMyselfPrompt,
             modifier = Modifier.align(Alignment.TopCenter),
@@ -136,6 +138,7 @@ internal fun BoxScope.LiveWebViewOverlays(
 
 @Composable
 internal fun ChooseMyselfPromptCard(
+    screenTapCount: Int = 0,
     onDismiss: () -> Unit,
     onContinueNow: () -> Unit,
     modifier: Modifier = Modifier,
@@ -179,7 +182,7 @@ internal fun ChooseMyselfPromptCard(
                 }
             }
             Text(
-                text = "اضغط على خيار «لنفسي» داخل الصفحة ليبدأ إدخال البيانات تلقائياً، أو اضغط متابعة الآن.",
+                text = "بانتظار الضغط على الشاشة مرتين لإكمال الإجراءات تلقائياً (${screenTapCount.coerceIn(0, MyselfStepTapTracker.REQUIRED_TAPS)}/${MyselfStepTapTracker.REQUIRED_TAPS})، أو اضغط متابعة الآن.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -46,7 +46,7 @@ interface MonitorSnapshotDao {
     suspend fun getSnapshotById(snapshotId: Long): MonitorSnapshotEntity?
 
     @Query(
-        "SELECT * FROM monitor_snapshots WHERE counterKey = :counterKey AND currentCount IS NOT NULL AND currentCount > 0 ORDER BY timestampMs DESC LIMIT 300"
+        "SELECT * FROM monitor_snapshots WHERE counterKey = :counterKey AND currentCount IS NOT NULL AND currentCount > 0 ORDER BY timestampMs ASC, id ASC"
     )
     fun observeChartSeriesByCounterKey(counterKey: String): Flow<List<MonitorSnapshotEntity>>
 
@@ -70,7 +70,7 @@ interface MonitorSnapshotDao {
     suspend fun getLatestSnapshotIdByCounterKey(counterKey: String): Long?
 
     @Query(
-        "SELECT * FROM deleted_snapshots WHERE counterKey = :counterKey AND currentCount IS NOT NULL AND currentCount > 0 ORDER BY timestampMs DESC LIMIT 300"
+        "SELECT * FROM deleted_snapshots WHERE counterKey = :counterKey AND currentCount IS NOT NULL AND currentCount > 0 ORDER BY timestampMs ASC, id ASC"
     )
     fun observeDeletedChartSeriesByCounterKey(counterKey: String): Flow<List<DeletedSnapshotEntity>>
 

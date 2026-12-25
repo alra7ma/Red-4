@@ -170,7 +170,7 @@ class MonitorRepository(
         .flatMapLatest { key ->
             snapshotDao.observeChartSeriesByCounterKey(key).map { list ->
                 MonitorChainAnalytics.injectZeroBaselineAnchorForCounter(
-                    snapshots = list.asReversed(),
+                    snapshots = list,
                     counterKey = key,
                     ascending = true,
                     projectFirstAsIncrease = true,
@@ -183,7 +183,7 @@ class MonitorRepository(
         .distinctUntilChanged()
         .flatMapLatest { key ->
             snapshotDao.observeDeletedChartSeriesByCounterKey(key).map { list ->
-                list.asReversed().map { it.toMonitorSnapshotEntity() }
+                list.map { it.toMonitorSnapshotEntity() }
             }
         }
 

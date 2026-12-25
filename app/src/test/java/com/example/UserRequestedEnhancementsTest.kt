@@ -291,4 +291,94 @@ class UserRequestedEnhancementsTest {
 
         db.close()
     }
+
+    @Test
+    fun `myself step tap tracker requires two valid taps and ignores drags or long presses`() {
+        val tracker = com.example.ui.screens.MyselfStepTapTracker(touchSlopPx = 24f, maxTapDurationMs = 600L)
+        assertEquals(0, tracker.tapCount)
+
+        // Drag is ignored
+        assertFalse(tracker.onTouchEvent(android.view.MotionEvent.ACTION_DOWN, 100f, 100f, 0L))
+        assertFalse(tracker.onTouchEvent(android.view.MotionEvent.ACTION_MOVE, 160f, 100f, 50L))
+        assertFalse(tracker.onTouchEvent(android.view.MotionEvent.ACTION_UP, 160f, 100f, 100L))
+        assertEquals(0, tracker.tapCount)
+
+        // Long press is ignored
+        assertFalse(tracker.onTouchEvent(android.view.MotionEvent.ACTION_DOWN, 100f, 100f, 200L))
+        assertFalse(tracker.onTouchEvent(android.view.MotionEvent.ACTION_UP, 105f, 102f, 1_000L))
+        assertEquals(0, tracker.tapCount)
+
+        // Multi-touch pointer down cancels tap
+        assertFalse(tracker.onTouchEvent(android.view.MotionEvent.ACTION_DOWN, 100f, 100f, 1_100L))
+        assertFalse(tracker.onTouchEvent(android.view.MotionEvent.ACTION_POINTER_DOWN, 200f, 200f, 1_150L))
+        assertFalse(tracker.onTouchEvent(android.view.MotionEvent.ACTION_UP, 100f, 100f, 1_200L))
+        assertEquals(0, tracker.tapCount)
+
+        // First valid tap increments to 1 without completing
+        assertFalse(tracker.onTouchEvent(android.view.MotionEvent.ACTION_DOWN, 100f, 100f, 1_300L))
+        assertFalse(tracker.onTouchEvent(android.view.MotionEvent.ACTION_UP, 104f, 103f, 1_420L))
+        assertEquals(1, tracker.tapCount)
+
+        // Second valid tap completes
+        assertFalse(tracker.onTouchEvent(android.view.MotionEvent.ACTION_DOWN, 250f, 300f, 2_200L))
+        assertTrue(tracker.onTouchEvent(android.view.MotionEvent.ACTION_UP, 252f, 301f, 2_310L))
+        assertEquals(2, tracker.tapCount)
+
+        tracker.reset()
+        assertEquals(0, tracker.tapCount)
+    }
+
+    @Test
+    fun `chart series DAO queries return more than 300 readings in ascending order`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val dao = db.monitorSnapshotDao()
+
+        val activeEntities = (1..360).map { i ->
+            com.example.data.local.MonitorSnapshotEntity(
+                monitorPreset = MonitorPreset.VODAFONE_RED,
+                counterKey = MonitorTarget.KEY_RED,
+                timestampMs = i * 60_000L,
+                previousCount = if (i == 1) null else (100L + i - 1),
+                currentCount = 100L + i,
+                delta = if (i == 1) 0L else 1L,
+                direction = if (i == 1) ChangeDirection.BASELINE else ChangeDirection.INCREASED,
+                rawCounterText = "${100 + i}",
+                extractionSource = "TEST",
+            )
+        }
+        dao.insertSnapshots(activeEntities)
+
+        val chartSeries = dao.observeChartSeriesByCounterKey(MonitorTarget.KEY_RED).first()
+        assertEquals(360, chartSeries.size)
+        assertEquals(101L, chartSeries.first().currentCount)
+        assertEquals(460L, chartSeries.last().currentCount)
+
+        // Archive 320 rows into deleted_snapshots and verify no 300-row cap there either
+        (1..320).forEach { i ->
+            val id = chartSeries[i - 1].id
+            dao.archiveSnapshotById(id, 999_999_999L)
+        }
+        val deletedSeries = dao.observeDeletedChartSeriesByCounterKey(MonitorTarget.KEY_RED).first()
+        assertEquals(320, deletedSeries.size)
+        assertEquals(101L, deletedSeries.first().currentCount)
+        assertEquals(420L, deletedSeries.last().currentCount)
+
+        db.close()
+    }
+
+    @Test
+    fun `vip view model never auto-starts when launch nonce is zero`() = runTest {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val vm = com.example.vip.VipNumbersViewModel(app)
+        vm.prepareLaunchIfNeeded(
+            launchNonce = 0L,
+            initialUrl = MonitorTarget.RED_URL,
+            autoStartOnOpen = true,
+            targetCount = 150L,
+        )
+        assertFalse(vm.uiState.value.progress.isRunning)
+    }
 }

@@ -368,7 +368,11 @@ fun RedCounterMonitorRoot(
     val isVipStandaloneActive = currentTab == AppTab.VIP
     val hideMainChrome = currentTab == AppTab.LIVE_PAGE || isVipStandaloneActive
     val selectTab: (AppTab) -> Unit = { tab ->
-        if (tab == AppTab.VIP && currentTab != AppTab.VIP) tabBeforeVip = currentTab
+        if (tab == AppTab.VIP) {
+            if (currentTab != AppTab.VIP) tabBeforeVip = currentTab
+            vipTabLaunch = vipTabLaunch.copy(autoStartOnOpen = false, launchNonce = 0L)
+            vipViewModel.cancelPendingAutoStart()
+        }
         isReserveSessionActive = false
         currentTab = tab
     }
@@ -454,7 +458,14 @@ fun RedCounterMonitorRoot(
                                     scrollToUsersToken += 1L
                                     currentTab = AppTab.SETTINGS
                                 },
-                                onCloseVip = { currentTab = tabBeforeVip },
+                                onCloseVip = {
+                                    vipTabLaunch = vipTabLaunch.copy(autoStartOnOpen = false, launchNonce = 0L)
+                                    vipViewModel.cancelPendingAutoStart()
+                                    currentTab = tabBeforeVip
+                                },
+                                onAutoStartVipConsumed = {
+                                    vipTabLaunch = vipTabLaunch.copy(autoStartOnOpen = false)
+                                },
                                 onReserveNumber = ::handleReserveNumber,
                             )
                         }

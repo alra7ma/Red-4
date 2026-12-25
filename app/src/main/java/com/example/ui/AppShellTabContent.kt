@@ -44,6 +44,7 @@ internal fun AppShellTabContent(
     onExitReserveFlow: () -> Unit,
     onOpenUsersSettings: () -> Unit,
     onCloseVip: () -> Unit,
+    onAutoStartVipConsumed: () -> Unit = {},
     onReserveNumber: (String, String) -> Unit,
 ) {
     when (tab) {
@@ -128,13 +129,14 @@ internal fun AppShellTabContent(
             VipNumbersOverlay(
                 initialUrl = preferredUrl,
                 counterTitle = preferredTitle,
-                autoStartOnOpen = vipTabLaunch.autoStartOnOpen,
-                launchNonce = vipTabLaunch.launchNonce,
+                autoStartOnOpen = matchingLaunch?.autoStartOnOpen == true,
+                launchNonce = matchingLaunch?.launchNonce ?: 0L,
                 expectedTargetCount = preferredTarget,
                 redTargetCount = redTargetCount,
                 flexTargetCount = flexTargetCount,
                 isEmbeddedTab = false,
                 onClose = onCloseVip,
+                onAutoStartConsumed = onAutoStartVipConsumed,
                 onReserveNumber = onReserveNumber,
                 vipViewModel = vipViewModel,
             )

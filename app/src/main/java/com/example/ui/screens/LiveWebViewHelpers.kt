@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
+import android.content.Context
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.webkit.WebView
+import android.widget.FrameLayout
 
 internal enum class ReserveBackAction {
     EXIT_TO_APP,
@@ -92,5 +94,75 @@ internal fun dispatchRealWebViewTap(
                 }
             }
         }, 20L)
+    }
+}
+
+/** Counts valid non-drag single-finger taps while waiting at the "لنفسي" step without blocking touches. */
+internal class MyselfStepTapTracker(
+    private val touchSlopPx: Float = 24f,
+    private val maxTapDurationMs: Long = 600L,
+    val requiredTaps: Int = REQUIRED_TAPS,
+) {
+    private var downX = 0f
+    private var downY = 0f
+    private var downTimeMs = 0L
+    private var trackingTap = false
+    var tapCount: Int = 0
+        private set
+
+    fun reset() {
+        trackingTap = false
+        tapCount = 0
+    }
+
+    /** Returns true when this event completes the required number of screen taps. */
+    fun onTouchEvent(actionMasked: Int, x: Float, y: Float, eventTimeMs: Long): Boolean {
+        when (actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = x
+                downY = y
+                downTimeMs = eventTimeMs
+                trackingTap = true
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
+                trackingTap = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (trackingTap) {
+                    val dx = x - downX
+                    val dy = y - downY
+                    if (dx * dx + dy * dy > touchSlopPx * touchSlopPx) {
+                        trackingTap = false
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (trackingTap) {
+                    trackingTap = false
+                    val dx = x - downX
+                    val dy = y - downY
+                    val elapsed = eventTimeMs - downTimeMs
+                    if (dx * dx + dy * dy <= touchSlopPx * touchSlopPx && elapsed in 0L..maxTapDurationMs) {
+                        tapCount += 1
+                        return tapCount >= requiredTaps
+                    }
+                }
+            }
+        }
+        return false
+    }
+
+    companion object {
+        const val REQUIRED_TAPS = 2
+    }
+}
+
+/** FrameLayout wrapper that observes user taps passively while always forwarding events untouched to WebView. */
+internal class TapObservingFrameLayout(context: Context) : FrameLayout(context) {
+    var onUserTouchEvent: ((MotionEvent) -> Unit)? = null
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        onUserTouchEvent?.invoke(ev)
+        return super.dispatchTouchEvent(ev)
     }
 }

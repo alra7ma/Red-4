@@ -164,8 +164,16 @@ class VipNumbersViewModel(application: Application) : AndroidViewModel(applicati
             updateExpectedTargetCount(targetCount)
             return
         }
+        val effectiveAutoStart = autoStartOnOpen && launchNonce > 0L
         lastHandledLaunchNonce = launchNonce
-        prepareLaunch(initialUrl, autoStartOnOpen, targetCount)
+        prepareLaunch(initialUrl, effectiveAutoStart, targetCount)
+    }
+
+    fun cancelPendingAutoStart() {
+        autoStartDelayJob?.cancel()
+        autoStartDelayJob = null
+        pendingAutoStartAfterPageLoad = false
+        lastAutoStartedLaunchUrl = null
     }
 
     fun prepareLaunch(initialUrl: String?, autoStartOnOpen: Boolean, targetCount: Long? = null) {

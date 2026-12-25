@@ -75,6 +75,7 @@ fun VipNumbersOverlay(
     flexTargetCount: Long? = null,
     isEmbeddedTab: Boolean = false,
     onClose: () -> Unit = {},
+    onAutoStartConsumed: () -> Unit = {},
     onReserveNumber: (number: String, sourceUrl: String) -> Unit = { _, _ -> },
     vipViewModel: VipNumbersViewModel = viewModel(),
 ) {
@@ -122,6 +123,7 @@ fun VipNumbersOverlay(
 
     LaunchedEffect(launchNonce, initialUrl) {
         val normalizedInitial = normalizeVipSourceUrl(initialUrl)
+        val effectiveAutoStart = autoStartOnOpen && launchNonce > 0L
         val resolvedTarget = when (normalizedInitial) {
             MonitorTarget.RED_URL -> redTargetCount ?: expectedTargetCount
             MonitorTarget.FLEX_URL -> flexTargetCount ?: expectedTargetCount
@@ -131,22 +133,25 @@ fun VipNumbersOverlay(
             vipViewModel.prepareLaunchIfNeeded(
                 launchNonce = launchNonce,
                 initialUrl = normalizedInitial,
-                autoStartOnOpen = autoStartOnOpen,
+                autoStartOnOpen = effectiveAutoStart,
                 targetCount = resolvedTarget,
             )
         } else if (normalizeVipSourceUrl(uiState.targetUrl) != normalizedInitial) {
             vipViewModel.prepareLaunch(
                 initialUrl = normalizedInitial,
-                autoStartOnOpen = autoStartOnOpen,
+                autoStartOnOpen = effectiveAutoStart,
                 targetCount = resolvedTarget,
             )
         } else {
             vipViewModel.prepareLaunchIfNeeded(
                 launchNonce = launchNonce,
                 initialUrl = normalizedInitial,
-                autoStartOnOpen = autoStartOnOpen,
+                autoStartOnOpen = effectiveAutoStart,
                 targetCount = resolvedTarget,
             )
+        }
+        if (effectiveAutoStart) {
+            onAutoStartConsumed()
         }
     }
 

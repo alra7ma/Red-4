@@ -2,8 +2,8 @@ package com.example.ui.screens
 
 import android.annotation.SuppressLint
 import android.net.Uri
+import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -78,6 +78,7 @@ fun LiveWebViewScreen(
     var manualResumeStage by remember { mutableStateOf(VodafoneReserveScript.STAGE_START) }
     var isReserveRunnerActive by remember { mutableStateOf(false) }
     var showChooseMyselfPrompt by remember { mutableStateOf(false) }
+    var myselfScreenTapCount by remember { mutableIntStateOf(0) }
     var showNoUsersBanner by remember { mutableStateOf(false) }
     var pickerUsers by remember { mutableStateOf<List<ReserveUserProfile>?>(null) }
     var selectedReserveUser by remember { mutableStateOf<ReserveUserProfile?>(null) }
@@ -108,8 +109,11 @@ fun LiveWebViewScreen(
         lastTriggeredSelectedDigits = null
     }
 
+    val touchSlopPx = remember(context) { ViewConfiguration.get(context).scaledTouchSlop.toFloat().coerceAtLeast(16f) }
+    val myselfTapTracker = remember(touchSlopPx) { MyselfStepTapTracker(touchSlopPx = touchSlopPx) }
+
     val containerLayout = remember(context) {
-        FrameLayout(context).apply {
+        TapObservingFrameLayout(context).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -150,6 +154,7 @@ fun LiveWebViewScreen(
         fillDetailsJob?.cancel(); fillDetailsJob = null; checkoutPhase = null
         manualReserveNumber = null; manualReserveNonce = 0L; selectedReserveUser = null
         myselfReadyForFill = false; pendingAutoFillUser = null; showChooseMyselfPrompt = false
+        myselfTapTracker.reset(); myselfScreenTapCount = 0
     }
     BackHandler(enabled = isReserveBackInterceptActive && webViewAlive) {
         when (resolveReserveBackAction(isReserveBackInterceptActive, pickerUsers != null, runCatching { webView.canGoBack() }.getOrDefault(false))) {
@@ -318,23 +323,56 @@ fun LiveWebViewScreen(
         }
     }
 
-    LaunchedEffect(showChooseMyselfPrompt, webViewAlive, currentPageTrusted, isLoading) {
-        if (!showChooseMyselfPrompt || !webViewAlive || !currentPageTrusted || isLoading) return@LaunchedEffect
-        runMyselfSelectedDetectorLoop(
-            webView = webView, isPromptShowing = { showChooseMyselfPrompt },
-            isWebViewAlive = { webViewAlive }, isPageTrusted = { currentPageTrusted }, isLoading = { isLoading },
-            onMyselfSelected = {
-                showChooseMyselfPrompt = false; myselfReadyForFill = true
-                resolveBuyerAfterMyselfSelected(
-                    alreadySelectedUser = selectedReserveUser,
-                    loadUsers = { loadReserveUsers?.invoke() ?: usersStore.loadUsers() },
-                    onAutoFillUser = { user, msg -> reserveStatusText = msg; startFillingUserDetails(user) },
-                    onSelectSingleUser = { selectedReserveUser = it },
-                    onShowNoUsers = { msg -> reserveStatusText = msg; showNoUsersBanner = true },
-                    onShowPicker = { users, msg -> showNoUsersBanner = false; pickerUsers = users; reserveStatusText = msg },
-                )
-            },
+    fun completeAfterMyselfStep() {
+        showChooseMyselfPrompt = false
+        myselfTapTracker.reset()
+        myselfScreenTapCount = 0
+        myselfReadyForFill = true
+        resolveBuyerAfterMyselfSelected(
+            alreadySelectedUser = selectedReserveUser,
+            loadUsers = { loadReserveUsers?.invoke() ?: usersStore.loadUsers() },
+            onAutoFillUser = { user, msg -> reserveStatusText = msg; startFillingUserDetails(user) },
+            onSelectSingleUser = { selectedReserveUser = it },
+            onShowNoUsers = { msg -> reserveStatusText = msg; showNoUsersBanner = true },
+            onShowPicker = { users, msg -> showNoUsersBanner = false; pickerUsers = users; reserveStatusText = msg },
         )
+    }
+
+    val currentCompleteAfterMyselfStep by rememberUpdatedState(::completeAfterMyselfStep)
+    val isWaitingMyselfTap by rememberUpdatedState(showChooseMyselfPrompt && webViewAlive && currentPageTrusted && !isLoading)
+
+    DisposableEffect(containerLayout, showChooseMyselfPrompt) {
+        if (showChooseMyselfPrompt) {
+            myselfTapTracker.reset()
+            myselfScreenTapCount = 0
+            containerLayout.onUserTouchEvent = { ev ->
+                if (isWaitingMyselfTap) {
+                    val completed = myselfTapTracker.onTouchEvent(
+                        actionMasked = ev.actionMasked,
+                        x = ev.x,
+                        y = ev.y,
+                        eventTimeMs = ev.eventTime,
+                    )
+                    myselfScreenTapCount = myselfTapTracker.tapCount
+                    if (completed) {
+                        containerLayout.onUserTouchEvent = null
+                        scope.launch {
+                            delay(200L)
+                            if (showChooseMyselfPrompt && webViewAlive && currentPageTrusted) {
+                                currentCompleteAfterMyselfStep()
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            containerLayout.onUserTouchEvent = null
+            myselfTapTracker.reset()
+            myselfScreenTapCount = 0
+        }
+        onDispose {
+            containerLayout.onUserTouchEvent = null
+        }
     }
 
     LaunchedEffect(checkoutPhase, webViewAlive, currentPageTrusted) {
@@ -405,11 +443,16 @@ fun LiveWebViewScreen(
             isLoading = isLoading,
             loadProgress = loadProgress,
             showChooseMyselfPrompt = showChooseMyselfPrompt,
+            myselfScreenTapCount = myselfScreenTapCount,
             showNoUsersBanner = showNoUsersBanner,
             reserveStatusText = reserveStatusText,
             pickerUsers = pickerUsers,
             mainFrameError = mainFrameError,
-            onDismissMyselfPrompt = { showChooseMyselfPrompt = false },
+            onDismissMyselfPrompt = {
+                showChooseMyselfPrompt = false
+                myselfTapTracker.reset()
+                myselfScreenTapCount = 0
+            },
             onContinueMyselfPrompt = {
                 val users = loadReserveUsers?.invoke() ?: usersStore.loadUsers()
                 showChooseMyselfPrompt = false
